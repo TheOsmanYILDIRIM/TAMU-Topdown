@@ -7,9 +7,12 @@ func capture() -> void:
 	var game = load("res://voxel3d/main.tscn").instantiate()
 	root.add_child(game)
 	game.paused_game=true
+	game.clock.time_of_day=0.42
+	game.apply_lighting()
 	DirAccess.make_dir_recursive_absolute("res://voxel-captures")
 	for area: String in ["surface","cave"]:
 		if area=="cave": game.switch_region(area,Vector2i.ZERO)
+		game.refresh()
 		var ready := false
 		for i: int in range(480):
 			await physics_frame

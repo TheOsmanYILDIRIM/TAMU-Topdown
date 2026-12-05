@@ -28,12 +28,11 @@ func setup(seed_number: int, is_cave: bool, delta: Dictionary) -> void:
 	heights = delta.duplicate(true)
 	generator = Generator.new()
 	generator.configure(seed_number, cave, heights)
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.roughness = 0.95
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://voxel3d/terrain.gdshader")
 	var library := VoxelBlockyLibrary.new()
 	library.add_model(VoxelBlockyModelEmpty.new())
-	for color: Color in [Color("#7d874f"), Color("#80644a"), Color("#777a72"), Color("#b3a17a"), Color("#575b68"), Color("#596c42")]:
+	for color: Color in [Color("#7b854c"), Color("#806044"), Color("#797c74"), Color("#a69b74"), Color("#62636a"), Color("#536944"), Color("#a38b61")]:
 		var model := VoxelBlockyModelCube.new()
 		model.color = color
 		model.set_material_override(0, material)
@@ -62,16 +61,54 @@ func setup(seed_number: int, is_cave: bool, delta: Dictionary) -> void:
 	add_child(objects_root)
 	if not cave:
 		water = MeshInstance3D.new()
-		var plane := PlaneMesh.new()
-		plane.size = Vector2(64, 64)
-		water.mesh = plane
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(0.16, 0.43, 0.56, 0.62)
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.roughness = 0.4
-		water.material_override = mat
-		water.position = Vector3(0, S.WATER_HEIGHT*S.VOXEL_M+0.02, 0)
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://voxel3d/water.gdshader")
+		water.material_override=mat
+		water.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(water)
+		rebuild_water()
+
+var wet_columns: int = 0
+var water_quads: int = 0
+
+func wet_voxel(p: Vector2i) -> bool:
+	return not cave and S.valid_voxel(p) and voxel_height(p)<=S.WATER_HEIGHT
+
+func river_style(p: Vector2i) -> Color:
+	var depth := clampf(float(S.WATER_HEIGHT-voxel_height(p)+1)/4.0,0.0,1.0)
+	var edge := not wet_voxel(p+Vector2i.LEFT) or not wet_voxel(p+Vector2i.RIGHT) or not wet_voxel(p+Vector2i.UP) or not wet_voxel(p+Vector2i.DOWN)
+	return Color(depth,1.0 if edge else 0.0,0.0)
+
+func rebuild_water() -> void:
+	if cave or not is_instance_valid(water): return
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	wet_columns=0
+	water_quads=0
+	var y := float(S.WATER_HEIGHT)*S.VOXEL_M+0.025
+	for z: int in range(-S.VOXEL_HALF,S.VOXEL_HALF):
+		var x := -S.VOXEL_HALF
+		while x<S.VOXEL_HALF:
+			if not wet_voxel(Vector2i(x,z)):
+				x+=1
+				continue
+			var start := x
+			var style := river_style(Vector2i(x,z))
+			x+=1
+			while x<S.VOXEL_HALF and wet_voxel(Vector2i(x,z)) and river_style(Vector2i(x,z))==style:
+				x+=1
+			var a := Vector3(start*S.VOXEL_M,y,z*S.VOXEL_M)
+			var b := Vector3(x*S.VOXEL_M,y,z*S.VOXEL_M)
+			var c := Vector3(x*S.VOXEL_M,y,(z+1)*S.VOXEL_M)
+			var d := Vector3(start*S.VOXEL_M,y,(z+1)*S.VOXEL_M)
+			for point: Vector3 in [a,b,c,a,c,d]:
+				surface.set_color(style)
+				surface.set_normal(Vector3.UP)
+				surface.add_vertex(point)
+			wet_columns+=x-start
+			water_quads+=1
+	water.mesh=surface.commit() if water_quads>0 else null
+
 
 func base_height_at(p: Vector2i) -> int:
 	return generator.base_height(S.nav_sample(p))
@@ -206,6 +243,14 @@ func edit(p: Vector2i,amount: int) -> bool:
 	else:
 		heights[S.key(p)]=after
 	height_cache.erase(p)
+	# Rebuild the single water mesh only when an edit crosses the water line.
+	var water_changed := false
+	for z: int in range(start.y,start.y+S.NAV_VOXELS):
+		for x: int in range(start.x,start.x+S.NAV_VOXELS):
+			var h := voxel_height(Vector2i(x,z))
+			if mini(h,h-amount)<=S.WATER_HEIGHT:
+				water_changed=true
+	if water_changed: rebuild_water()
 	rebuild_navigation()
 	return true
 

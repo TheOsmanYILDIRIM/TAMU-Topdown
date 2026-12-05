@@ -29,7 +29,32 @@ func run() -> void:
 	var gen = game.world.generator
 	var same = load("res://voxel3d/terrain.gd").new()
 	same.configure(20261205,false,{})
-	check(gen.base_height(Vector2i(117,89))==same.base_height(Vector2i(117,89)),"seed deterministic")
+	check(gen.base_levels==same.base_levels and gen.land_types==same.land_types,"seed deterministic")
+	var wet_count: int = game.world.wet_columns
+	check(wet_count>3000 and wet_count<13000,"water occupies only river corridor")
+	check(game.world.water_quads>0 and game.world.water_quads<wet_count,"river surface merged into row runs")
+	var connected := true
+	var previous: Array[int] = []
+	var paths: int = 0
+	for z: int in range(-S.VOXEL_HALF,S.VOXEL_HALF):
+		var row: Array[int] = []
+		for x: int in range(-S.VOXEL_HALF,S.VOXEL_HALF):
+			var p := Vector2i(x,z)
+			if gen.base_height(p)<=S.WATER_HEIGHT: row.append(x)
+			if gen.surface_type(p,gen.base_height(p))==7: paths+=1
+		if row.is_empty():
+			connected=false
+		else:
+			if row[-1]-row[0]+1!=row.size(): connected=false
+			if not previous.is_empty() and (row[-1]<previous[0] or previous[-1]<row[0]): connected=false
+		previous=row
+	check(connected,"single continuous river across every row")
+	check(paths>1000,"organic path material generated")
+	check(game.world.water.material_override is ShaderMaterial,"real water shader")
+	check(game.world.dry(Vector2i.ZERO),"dry starter clearing")
+	var alternate = load("res://voxel3d/terrain.gd").new()
+	alternate.configure(20261206,false,{})
+	check(alternate.base_levels!=gen.base_levels,"different seed changes landscape")
 	check(is_equal_approx(game.world.terrain.scale.x,0.2),"native terrain voxel is 20cm")
 	check(game.world.terrain.bounds.size.x==320 and game.world.terrain.mesh_block_size==32,"320 voxel map / 32 mesh blocks")
 	check(game.world.cell_at(game.world.center(Vector2i(-2,3)))==Vector2i(-2,3),"negative coordinate roundtrip")
@@ -63,14 +88,15 @@ func run() -> void:
 	game.placement=""
 	game.switch_region("cave",Vector2i.ZERO)
 	check(game.region=="cave" and game.world.cave,"independent cave")
+	check(not is_instance_valid(game.world.water),"separate cave has no surface river")
 	game.switch_region("surface",Vector2i.ZERO)
 	check(game.world.occupied.has(Vector2i(1,1)),"surface placement survives travel")
 	var saved: Dictionary = game.snapshot()
 	check(game.restore(saved)==OK,"snapshot roundtrip")
 	check(game.restore({"format":"old"})!=OK,"old save rejected")
 	var old_format: Dictionary = saved.duplicate(true)
-	old_format["format"]="tamu-voxel-v1"
-	check(game.restore(old_format)!=OK,"old scale save preserved/rejected")
+	old_format["format"]="tamu-voxel-v2"
+	check(game.restore(old_format)!=OK,"previous landscape save preserved/rejected")
 	check(game.save_game(9876)==OK,"disk save")
 	var loaded = game.load_game(9876)
 	print("SAVE_RESTORE_RESULT=",error_string(loaded))

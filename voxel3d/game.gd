@@ -60,12 +60,14 @@ func _ready() -> void:
 	add_child(needs)
 	env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_COLOR
-	env.environment.background_color = Color("#849aa6")
+	env.environment.background_color = Color("#777f70")
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.environment.ambient_light_color = Color("#e0e8fa")
+	env.environment.ambient_light_color = Color("#e0dfca")
 	env.environment.ambient_light_energy = 0.65
 	add_child(env)
 	sun.rotation_degrees = Vector3(-48, -40, 0)
+	sun.light_color = Color("#fff0d5")
+	sun.directional_shadow_max_distance = 28.0
 	sun.shadow_enabled = true
 	add_child(sun)
 	add_child(player)
@@ -146,6 +148,7 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	world.rebuild_navigation()
 	camera_follow()
 	ready_world = true
+	apply_lighting()
 	message("Mağara" if next == "cave" else "Fısıltı Ormanı")
 
 func populate() -> void:
@@ -158,7 +161,7 @@ func populate() -> void:
 		spawn_resource(entry[0], entry[1])
 	for i: int in range(95):
 		var p := Vector2i(rng.randi_range(-34,34),rng.randi_range(-34,34))
-		if p.length() < 10 or not world.passable(p) or (not world.cave and world.base_height_at(p)<=S.WATER_HEIGHT):
+		if p.length() < 7 or not world.passable(p) or (not world.cave and (world.base_height_at(p)<=S.WATER_HEIGHT or world.generator.surface_type(S.nav_sample(p),world.base_height_at(p))==7)):
 			continue
 		var kind := "stone" if region == "cave" or i % 4 == 0 else ("berry" if i % 5 == 0 else "tree")
 		spawn_resource(p, kind)
@@ -399,7 +402,8 @@ func show_map() -> void:
 			if world.inside(p):
 				var color := Color("#568456").lerp(Color("#b9be84"), float(world.height_at(p)-1)/float(S.MAX_HEIGHT-1))
 				if world.cave: color = Color("#676779").lightened(float(world.height_at(p)-1)*0.02)
-				elif not world.dry(p): color = Color("#438fa8")
+				elif not world.dry(p): color = Color("#397d7c")
+				elif world.generator.surface_type(S.nav_sample(p),world.height_at(p))==7: color = Color("#a38b61")
 				if world.reserved.has(p): color = Color("#b48b54")
 				image.set_pixel(x+S.NAV_HALF,z+S.NAV_HALF,color)
 	for value: Variant in world.objects.values():
@@ -625,9 +629,7 @@ func _physics_process(delta: float) -> void:
 	needs.tick(delta)
 	if needs.hunger<=0 or needs.thirst<=0:
 		hp = maxf(0,hp-delta*2.0*(int(needs.hunger<=0)+int(needs.thirst<=0)))
-	sun.light_energy = 0.35 if region=="cave" else clock.light_level()*1.25
-	sun.rotation_degrees.x = -35.0-clock.light_level()*35.0
-	env.environment.ambient_light_energy = 0.55 if region=="cave" else 0.3+clock.light_level()*0.4
+	apply_lighting()
 	crafting.tick(delta)
 	if hp<=0:
 		death = true
@@ -636,6 +638,12 @@ func _physics_process(delta: float) -> void:
 	if refresh_timer>=0.15:
 		refresh_timer=0
 		refresh()
+
+func apply_lighting() -> void:
+	var daylight := clock.light_level()
+	sun.light_energy = 0.38 if region=="cave" else daylight*1.12
+	sun.rotation_degrees.x = -38.0-daylight*28.0
+	env.environment.ambient_light_energy = 0.60 if region=="cave" else 0.38+daylight*0.46
 
 func refresh() -> void:
 	hud.text = "%s | Gün %d %02d:00\nCan %d   Açlık %d   Su %d\nOdun %d  Tahta %d  Taş %d  Meyve %d\nTezgâh %d  | Sv %d XP %d" % ["Mağara" if region=="cave" else "TAMU",clock.day,int(clock.time_of_day*24),hp,needs.hunger,needs.thirst,inventory.count(inventory.bag),inventory.count_item(inventory.bag,&"core:wood_plank"),inventory.count_item(inventory.bag,&"core:stone"),inventory.count_item(inventory.bag,&"tamu:berry"),inventory.count_item(inventory.bag,&"core:workbench"),1+int(xp/25),xp]
@@ -647,9 +655,9 @@ func refresh() -> void:
 		if select_marker.visible: select_marker.position = node.position+Vector3(0,0.08,0)
 
 func snapshot() -> Dictionary:
-	return {"format":"tamu-voxel-v2","seed":SEED,"region":region,"cell":[world.player_cell.x,world.player_cell.y],"return":[surface_return.x,surface_return.y],"regions":regions.duplicate(true),"inventory":inventory.snapshot_all(),"quests":quests.snapshot_all(),"clock":clock.to_save(),"needs":needs.to_save(),"hp":hp,"xp":xp,"points":stat_points,"strength":strength,"serial":serial}
+	return {"format":"tamu-voxel-v3","seed":SEED,"region":region,"cell":[world.player_cell.x,world.player_cell.y],"return":[surface_return.x,surface_return.y],"regions":regions.duplicate(true),"inventory":inventory.snapshot_all(),"quests":quests.snapshot_all(),"clock":clock.to_save(),"needs":needs.to_save(),"hp":hp,"xp":xp,"points":stat_points,"strength":strength,"serial":serial}
 
-func save_game(slot: int = 2) -> Error:
+func save_game(slot: int = 3) -> Error:
 	if crafting.is_active() or not harvest.is_empty() or not route.is_empty():
 		return ERR_BUSY
 	return SaveManager.save_slot(slot,snapshot(),"TAMU Voxel")
@@ -663,7 +671,7 @@ func valid_cell(v: Variant) -> bool:
 	return v is Array and v.size()==2 and (v[0] is int or v[0] is float) and (v[1] is int or v[1] is float) and exact_int(v[0],-S.NAV_HALF,S.NAV_HALF-1) and exact_int(v[1],-S.NAV_HALF,S.NAV_HALF-1) and float(int(v[0]))==float(v[0]) and float(int(v[1]))==float(v[1])
 
 func restore(data: Dictionary) -> Error:
-	if data.get("format")!="tamu-voxel-v2" or not exact_int(data.get("seed"),SEED,SEED) or not data.get("region") in ["surface","cave"] or not valid_cell(data.get("cell")) or not valid_cell(data.get("return")):
+	if data.get("format")!="tamu-voxel-v3" or not exact_int(data.get("seed"),SEED,SEED) or not data.get("region") in ["surface","cave"] or not valid_cell(data.get("cell")) or not valid_cell(data.get("return")):
 		return ERR_INVALID_DATA
 	for k: String in ["inventory","quests","regions","clock","needs"]:
 		if not data.get(k) is Dictionary:
@@ -717,7 +725,7 @@ func restore(data: Dictionary) -> Error:
 	refresh()
 	return OK
 
-func load_game(slot: int = 2) -> Error:
+func load_game(slot: int = 3) -> Error:
 	var result: Dictionary = SaveManager.load_slot(slot)
 	if not result.get("ok",false):
 		return int(result.get("err",ERR_CANT_OPEN)) as Error
