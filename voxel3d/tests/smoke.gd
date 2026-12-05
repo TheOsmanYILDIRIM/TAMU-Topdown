@@ -76,7 +76,7 @@ func run() -> void:
 	if meshed:
 		await physics_frame
 		var ray := PhysicsRayQueryParameters3D.create(Vector3(0.5,12,0.5),Vector3(0.5,-1,0.5),1)
-		var hit := game.get_world_3d().direct_space_state.intersect_ray(ray)
+		var hit: Dictionary = game.get_world_3d().direct_space_state.intersect_ray(ray)
 		check(not hit.is_empty(),"native terrain collision")
 		check(game.world.edit(Vector2i(-1,1),-1),"shallow terrain edit")
 		check(not game.world.edit(Vector2i(-1,1),-1),"dig limit")
