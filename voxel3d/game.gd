@@ -1,5 +1,6 @@
 extends Node3D
 const World = preload("res://voxel3d/world.gd")
+const S = preload("res://voxel3d/scale.gd")
 const Inventory = preload("res://scripts/inventory_bridge.gd")
 const Crafting = preload("res://scripts/crafting_adapter.gd")
 const Quests = preload("res://scripts/quest_bridge.gd")
@@ -40,6 +41,9 @@ var enemy: StaticBody3D
 var enemy_hp: int = 30
 var enemy_mode := "roam"
 var enemy_timer: float = 0.0
+var enemy_route := PackedVector2Array()
+var enemy_repath: float = 0.0
+var enemy_nav_revision: int = -1
 var attack_cooldown: float = 0.0
 var paused_game := false
 var ready_world := false
@@ -67,7 +71,7 @@ func _ready() -> void:
 	add_child(player)
 	add_child(camera)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 24.0
+	camera.size = 22.0
 	camera.current = true
 	make_ui()
 	switch_region("surface", Vector2i.ZERO)
@@ -90,6 +94,9 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	pending_valid = false
 	select_marker = null
 	enemy = null
+	enemy_route.clear()
+	enemy_repath = 0.0
+	enemy_nav_revision = -1
 	if is_instance_valid(world):
 		world.free()
 	region = next
@@ -131,8 +138,8 @@ func populate() -> void:
 	for entry: Array in fixed:
 		spawn_resource(entry[0], entry[1])
 	for i: int in range(95):
-		var p := Vector2i(rng.randi_range(-26,26),rng.randi_range(-26,26))
-		if p.length() < 8 or not world.passable(p) or (not world.cave and world.generator.base_height(p)<=1):
+		var p := Vector2i(rng.randi_range(-34,34),rng.randi_range(-34,34))
+		if p.length() < 10 or not world.passable(p) or (not world.cave and world.base_height_at(p)<=S.WATER_HEIGHT):
 			continue
 		var kind := "stone" if region == "cave" or i % 4 == 0 else ("berry" if i % 5 == 0 else "tree")
 		spawn_resource(p, kind)
@@ -149,7 +156,7 @@ func spawn_resource(p: Vector2i, kind: String) -> void:
 		world.spawn_object(id,kind,p)
 
 func camera_follow() -> void:
-	camera.position = player.position + Vector3(17,17,17)
+	camera.position = player.position + Vector3(17,17.4,17)
 	camera.look_at(player.position + Vector3(0,0.5,0), Vector3.UP)
 	world.viewer.position = player.position
 
@@ -172,10 +179,12 @@ func make_ui() -> void:
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	outer.add_child(col)
 	hud = Label.new()
-	hud.add_theme_font_size_override("font_size", 18)
+	hud.add_theme_font_size_override("font_size", 19)
+	hud.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(hud)
 	notice = Label.new()
+	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(notice)
 	var spacer := Control.new()
@@ -185,9 +194,9 @@ func make_ui() -> void:
 	overlay = VBoxContainer.new()
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(overlay)
+	context = button(col,"Etkileşim",interact)
 	var row := HBoxContainer.new()
 	col.add_child(row)
-	context = button(row, "Etkileşim", interact)
 	button(row,"Çanta",show_bag)
 	button(row,"Üretim",show_craft)
 	button(row,"İnşa",show_build)
@@ -197,14 +206,18 @@ func make_ui() -> void:
 	button(second,"Su iç",drink)
 	button(second,"Ye",eat)
 	button(second,"Harita",show_map)
-	button(second,"Ayar / Kayıt",show_settings)
-	button(second,"−",func(): camera.size = minf(40,camera.size+4))
-	button(second,"+",func(): camera.size = maxf(12,camera.size-4))
+	button(second,"Ayar",show_settings)
+	var zoom := HBoxContainer.new()
+	col.add_child(zoom)
+	button(zoom,"−",func(): camera.size = minf(30,camera.size+2))
+	button(zoom,"+",func(): camera.size = maxf(14,camera.size-2))
 
 func button(parent: Control, title: String, action: Callable) -> Button:
 	var b := Button.new()
 	b.text = title
-	b.custom_minimum_size = Vector2(0,42)
+	b.custom_minimum_size = Vector2(0,52)
+	b.add_theme_font_size_override("font_size",18)
+	b.focus_mode = Control.FOCUS_NONE
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.pressed.connect(action)
 	parent.add_child(b)
@@ -255,9 +268,9 @@ func begin_craft(id: StringName) -> void:
 func show_build() -> void:
 	var box := panel("İnşaat / Yüzey")
 	button(box,"Tezgâh yerleştir",func(): start_placement("bench"))
-	button(box,"Kulübe (8 tahta, 3×3)",func(): start_placement("cabin"))
-	button(box,"Yüzeyi indir (en fazla 1)",func(): start_placement("dig"))
-	button(box,"Yüzeyi yükselt (1 taş)",func(): start_placement("fill"))
+	button(box,"Kulübe (8 tahta, 3×3 hücre)",func(): start_placement("cabin"))
+	button(box,"Yüzeyi indir (20 cm)",func(): start_placement("dig"))
+	button(box,"Yüzeyi yükselt (20 cm, 1 taş)",func(): start_placement("fill"))
 
 func start_placement(kind: String) -> void:
 	if region == "cave":
@@ -282,7 +295,7 @@ func start_placement(kind: String) -> void:
 func make_marker(color: Color) -> MeshInstance3D:
 	var mesh := MeshInstance3D.new()
 	var box := BoxMesh.new()
-	box.size = Vector3(0.98,0.045,0.98)
+	box.size = Vector3(S.NAV_M*0.98,0.025,S.NAV_M*0.98)
 	mesh.mesh = box
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
@@ -358,22 +371,22 @@ func show_quest() -> void:
 
 func show_map() -> void:
 	var box := panel("Harita: " + region)
-	var image := Image.create(64,64,false,Image.FORMAT_RGB8)
+	var image := Image.create(S.NAV_HALF*2,S.NAV_HALF*2,false,Image.FORMAT_RGB8)
 	image.fill(Color("#252e35"))
-	for z: int in range(-31,32):
-		for x: int in range(-31,32):
+	for z: int in range(-S.NAV_HALF,S.NAV_HALF):
+		for x: int in range(-S.NAV_HALF,S.NAV_HALF):
 			var p := Vector2i(x,z)
 			if world.inside(p):
-				var color := Color("#568456").lerp(Color("#b9be84"), float(world.height_at(p)-1)/4.0)
-				if world.cave: color = Color("#676779").lightened(float(world.height_at(p)-1)*0.08)
+				var color := Color("#568456").lerp(Color("#b9be84"), float(world.height_at(p)-1)/float(S.MAX_HEIGHT-1))
+				if world.cave: color = Color("#676779").lightened(float(world.height_at(p)-1)*0.02)
 				elif not world.dry(p): color = Color("#438fa8")
 				if world.reserved.has(p): color = Color("#b48b54")
-				image.set_pixel(x+32,z+32,color)
+				image.set_pixel(x+S.NAV_HALF,z+S.NAV_HALF,color)
 	for value: Variant in world.objects.values():
 		var p: Vector2i = value.get_meta("cell")
 		if String(value.get_meta("kind"))=="portal":
-			image.set_pixel(p.x+32,p.y+32,Color("#bd83ff"))
-	image.set_pixel(world.player_cell.x+32,world.player_cell.y+32,Color.WHITE)
+			image.set_pixel(p.x+S.NAV_HALF,p.y+S.NAV_HALF,Color("#bd83ff"))
+	image.set_pixel(world.player_cell.x+S.NAV_HALF,world.player_cell.y+S.NAV_HALF,Color.WHITE)
 	var map := TextureRect.new()
 	map.texture = ImageTexture.create_from_image(image)
 	map.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -487,11 +500,18 @@ func tick_enemy(delta: float) -> void:
 		enemy_timer = 0.6
 	elif distance < 7.0:
 		enemy_mode = "chase"
-		var p: Vector2i = world.cell_at(enemy.position)
-		var path: PackedVector2Array = world.path(p,world.player_cell)
-		if path.size() > 1:
-			var target: Vector3 = world.center(Vector2i(path[1]))
-			enemy.position = enemy.position.move_toward(target,delta*2.0)
+		enemy_repath -= delta
+		if enemy_repath<=0.0 or enemy_nav_revision!=world.nav_revision:
+			enemy_route = world.path(world.cell_at(enemy.position),world.player_cell)
+			if not enemy_route.is_empty():
+				enemy_route.remove_at(0)
+			enemy_repath = 0.25
+			enemy_nav_revision = world.nav_revision
+		if not enemy_route.is_empty():
+			var target := world.center(Vector2i(enemy_route[0]))
+			enemy.position = world.move_on_surface(enemy.position,target,delta*2.0)
+			if Vector2(enemy.position.x,enemy.position.z).distance_to(Vector2(target.x,target.z))<0.001:
+				enemy_route.remove_at(0)
 			enemy.set_meta("cell",world.cell_at(enemy.position))
 	else:
 		enemy_mode = "roam"
@@ -554,14 +574,14 @@ func _physics_process(delta: float) -> void:
 	elif Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): input = Vector2i(1,0)
 	if route.is_empty() and input != Vector2i.ZERO:
 		var to: Vector2i = world.player_cell+input
-		if world.passable(to) and absi(world.height_at(to)-world.height_at(world.player_cell))<=1:
+		if world.can_step(world.player_cell,to):
 			route.append(Vector2(to))
 			harvest.clear()
 	if not route.is_empty():
 		var next := Vector2i(route[0])
 		var target: Vector3 = world.center(next)
-		player.position = player.position.move_toward(target,delta*(4.5 if world.dry(next) else 2.475))
-		if player.position.distance_to(target)<0.001:
+		player.position = world.move_on_surface(player.position,target,delta*(4.5 if world.dry(next) else 2.475))
+		if Vector2(player.position.x,player.position.z).distance_to(Vector2(target.x,target.z))<0.001:
 			world.player_cell = next
 			route.remove_at(0)
 		camera_follow()
@@ -593,7 +613,7 @@ func _physics_process(delta: float) -> void:
 		refresh()
 
 func refresh() -> void:
-	hud.text = "TAMU | %s • Gün %d %02d:00 • Can %d • Açlık %d • Su %d\nOdun %d  Tahta %d  Taş %d  Meyve %d  Tezgâh %d  | Lv %d XP %d" % [region,clock.day,int(clock.time_of_day*24),hp,needs.hunger,needs.thirst,inventory.count(inventory.bag),inventory.count_item(inventory.bag,&"core:wood_plank"),inventory.count_item(inventory.bag,&"core:stone"),inventory.count_item(inventory.bag,&"tamu:berry"),inventory.count_item(inventory.bag,&"core:workbench"),1+int(xp/25),xp]
+	hud.text = "%s | Gün %d %02d:00\nCan %d   Açlık %d   Su %d\nOdun %d  Tahta %d  Taş %d  Meyve %d\nTezgâh %d  | Sv %d XP %d" % ["Mağara" if region=="cave" else "TAMU",clock.day,int(clock.time_of_day*24),hp,needs.hunger,needs.thirst,inventory.count(inventory.bag),inventory.count_item(inventory.bag,&"core:wood_plank"),inventory.count_item(inventory.bag,&"core:stone"),inventory.count_item(inventory.bag,&"tamu:berry"),inventory.count_item(inventory.bag,&"core:workbench"),1+int(xp/25),xp]
 	context.text = "Etkileşim: "+selected_kind() if not selected.is_empty() else "Etkileşim"
 	context.disabled = not in_range() or death
 	if is_instance_valid(select_marker):
@@ -602,9 +622,9 @@ func refresh() -> void:
 		if select_marker.visible: select_marker.position = node.position+Vector3(0,0.08,0)
 
 func snapshot() -> Dictionary:
-	return {"format":"tamu-voxel-v1","seed":SEED,"region":region,"cell":[world.player_cell.x,world.player_cell.y],"return":[surface_return.x,surface_return.y],"regions":regions.duplicate(true),"inventory":inventory.snapshot_all(),"quests":quests.snapshot_all(),"clock":clock.to_save(),"needs":needs.to_save(),"hp":hp,"xp":xp,"points":stat_points,"strength":strength,"serial":serial}
+	return {"format":"tamu-voxel-v2","seed":SEED,"region":region,"cell":[world.player_cell.x,world.player_cell.y],"return":[surface_return.x,surface_return.y],"regions":regions.duplicate(true),"inventory":inventory.snapshot_all(),"quests":quests.snapshot_all(),"clock":clock.to_save(),"needs":needs.to_save(),"hp":hp,"xp":xp,"points":stat_points,"strength":strength,"serial":serial}
 
-func save_game(slot: int = 1) -> Error:
+func save_game(slot: int = 2) -> Error:
 	if crafting.is_active() or not harvest.is_empty() or not route.is_empty():
 		return ERR_BUSY
 	return SaveManager.save_slot(slot,snapshot(),"TAMU Voxel")
@@ -615,10 +635,10 @@ func exact_int(value: Variant, low: int, high: int) -> bool:
 	return float(value) == float(int(value)) and int(value)>=low and int(value)<=high
 
 func valid_cell(v: Variant) -> bool:
-	return v is Array and v.size()==2 and (v[0] is int or v[0] is float) and (v[1] is int or v[1] is float) and absf(float(v[0]))<32 and absf(float(v[1]))<32 and float(int(v[0]))==float(v[0]) and float(int(v[1]))==float(v[1])
+	return v is Array and v.size()==2 and (v[0] is int or v[0] is float) and (v[1] is int or v[1] is float) and exact_int(v[0],-S.NAV_HALF,S.NAV_HALF-1) and exact_int(v[1],-S.NAV_HALF,S.NAV_HALF-1) and float(int(v[0]))==float(v[0]) and float(int(v[1]))==float(v[1])
 
 func restore(data: Dictionary) -> Error:
-	if data.get("format")!="tamu-voxel-v1" or not exact_int(data.get("seed"),SEED,SEED) or not data.get("region") in ["surface","cave"] or not valid_cell(data.get("cell")) or not valid_cell(data.get("return")):
+	if data.get("format")!="tamu-voxel-v2" or not exact_int(data.get("seed"),SEED,SEED) or not data.get("region") in ["surface","cave"] or not valid_cell(data.get("cell")) or not valid_cell(data.get("return")):
 		return ERR_INVALID_DATA
 	for k: String in ["inventory","quests","regions","clock","needs"]:
 		if not data.get(k) is Dictionary:
@@ -631,7 +651,7 @@ func restore(data: Dictionary) -> Error:
 			return ERR_INVALID_DATA
 		for k: Variant in record.edits:
 			var parts := String(k).split(":")
-			if parts.size()!=2 or not parts[0].is_valid_int() or not parts[1].is_valid_int() or not valid_cell([int(parts[0]),int(parts[1])]) or not (record.edits[k] is int or record.edits[k] is float) or not exact_int(record.edits[k],1,5):
+			if parts.size()!=2 or not parts[0].is_valid_int() or not parts[1].is_valid_int() or not valid_cell([int(parts[0]),int(parts[1])]) or not (record.edits[k] is int or record.edits[k] is float) or not exact_int(record.edits[k],-S.EDIT_DEPTH,S.EDIT_DEPTH):
 				return ERR_INVALID_DATA
 		for p: Variant in record.placed:
 			if not p is Dictionary or not p.get("kind") in ["bench","cabin"] or not valid_cell([p.get("x"),p.get("z")]) or not p.get("id") is String or not exact_int(p.get("rotation"),0,3):
@@ -672,7 +692,7 @@ func restore(data: Dictionary) -> Error:
 	refresh()
 	return OK
 
-func load_game(slot: int = 1) -> Error:
+func load_game(slot: int = 2) -> Error:
 	var result: Dictionary = SaveManager.load_slot(slot)
 	if not result.get("ok",false):
 		return int(result.get("err",ERR_CANT_OPEN)) as Error

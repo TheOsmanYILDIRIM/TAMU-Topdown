@@ -34,7 +34,7 @@ jobs:
       - name: Capture real 3D surface and cave
         run: |
           set -euo pipefail
-          timeout 60 xvfb-run -a -s "-screen 0 900x600x24" godot --path . --resolution 900x600 --windowed --audio-driver Dummy -s res://voxel3d/tests/visual.gd 2>&1 | tee "$RUNNER_TEMP/visual.log"
+          timeout 60 xvfb-run -a -s "-screen 0 540x960x24" godot --path . --resolution 540x960 --windowed --audio-driver Dummy -s res://voxel3d/tests/visual.gd 2>&1 | tee "$RUNNER_TEMP/visual.log"
           grep -F 'CAPTURE_OK surface' "$RUNNER_TEMP/visual.log"
           grep -F 'CAPTURE_OK cave' "$RUNNER_TEMP/visual.log"
           if grep -E 'SCRIPT ERROR|Parse Error|CAPTURE_FAILED|CAPTURE_TERRAIN_NOT_READY' "$RUNNER_TEMP/visual.log"; then exit 1; fi

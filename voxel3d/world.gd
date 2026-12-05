@@ -1,11 +1,15 @@
 extends Node3D
 const Generator = preload("res://voxel3d/terrain.gd")
-const LIMIT := 32
+const S = preload("res://voxel3d/scale.gd")
+const LIMIT := S.NAV_HALF
 var generator: Generator
 var terrain: VoxelTerrain
 var tool: VoxelTool
 var viewer: VoxelViewer
 var grid := AStar2D.new()
+var nav_rect := Rect2i()
+var nav_revision: int = 0
+var height_cache: Dictionary = {}
 var occupied: Dictionary = {}
 var reserved: Dictionary = {}
 var heights: Dictionary = {}
@@ -28,7 +32,7 @@ func setup(seed_number: int, is_cave: bool, delta: Dictionary) -> void:
 	material.roughness = 0.95
 	var library := VoxelBlockyLibrary.new()
 	library.add_model(VoxelBlockyModelEmpty.new())
-	for color: Color in [Color("#78a34f"), Color("#876044"), Color("#737977"), Color("#c6b27d"), Color("#50536a"), Color("#537d47")]:
+	for color: Color in [Color("#7d874f"), Color("#80644a"), Color("#777a72"), Color("#b3a17a"), Color("#575b68"), Color("#596c42")]:
 		var model := VoxelBlockyModelCube.new()
 		model.color = color
 		model.set_material_override(0, material)
@@ -37,8 +41,10 @@ func setup(seed_number: int, is_cave: bool, delta: Dictionary) -> void:
 	var mesher := VoxelMesherBlocky.new()
 	mesher.library = library
 	terrain = VoxelTerrain.new()
-	terrain.bounds = AABB(Vector3(-32,-16,-32), Vector3(64,32,64))
-	terrain.max_view_distance = 96
+	terrain.scale = Vector3.ONE * S.VOXEL_M
+	terrain.bounds = AABB(Vector3(-S.VOXEL_HALF,0,-S.VOXEL_HALF), Vector3(S.VOXEL_HALF*2,32,S.VOXEL_HALF*2))
+	terrain.mesh_block_size = S.MESH_SIZE
+	terrain.max_view_distance = 160
 	terrain.generator = generator
 	terrain.mesher = mesher
 	terrain.stream = VoxelStreamMemory.new()
@@ -48,91 +54,146 @@ func setup(seed_number: int, is_cave: bool, delta: Dictionary) -> void:
 	tool = terrain.get_voxel_tool()
 	tool.channel = VoxelBuffer.CHANNEL_TYPE
 	viewer = VoxelViewer.new()
-	viewer.view_distance = 90
+	viewer.view_distance = S.VIEW_M
 	add_child(viewer)
-	viewer.position = Vector3(0, 6, 0)
+	viewer.position = Vector3(0, 2, 0)
 	objects_root = Node3D.new()
 	add_child(objects_root)
 	if not cave:
 		water = MeshInstance3D.new()
 		var plane := PlaneMesh.new()
-		plane.size = Vector2(62, 62)
+		plane.size = Vector2(64, 64)
 		water.mesh = plane
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(0.16, 0.43, 0.56, 0.62)
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mat.roughness = 0.4
 		water.material_override = mat
-		water.position = Vector3(0, 1.12, 0)
+		water.position = Vector3(0, S.WATER_HEIGHT*S.VOXEL_M+0.02, 0)
 		add_child(water)
 
+func base_height_at(p: Vector2i) -> int:
+	return generator.base_height(S.nav_sample(p))
+
+func voxel_height(p: Vector2i) -> int:
+	return clampi(generator.base_height(p)+int(heights.get(S.key(S.nav_from_voxel(p)),0)),1,S.MAX_HEIGHT)
+
 func height_at(p: Vector2i) -> int:
-	return int(heights.get(Generator.key(p), generator.base_height(p)))
+	if not height_cache.has(p):
+		height_cache[p] = voxel_height(S.nav_sample(p))
+	return int(height_cache[p])
 
 func inside(p: Vector2i) -> bool:
-	return generator.inside(p) and (not cave or (absi(p.x) <= 27 and absi(p.y) <= 27))
+	return S.valid_nav(p) and (not cave or (absi(p.x)<35 and absi(p.y)<35))
 
 func center(p: Vector2i) -> Vector3:
-	return Vector3(p.x + 0.5, height_at(p), p.y + 0.5)
+	var xz := S.nav_center(p)
+	return Vector3(xz.x,height_at(p)*S.VOXEL_M,xz.y)
 
 func cell_at(p: Vector3) -> Vector2i:
-	return Vector2i(floori(p.x), floori(p.z))
+	return S.nav_at(p)
+
+func surface_y_at(p: Vector3) -> float:
+	return voxel_height(S.voxel_at(p))*S.VOXEL_M
+
+func move_on_surface(from: Vector3,to: Vector3,distance: float) -> Vector3:
+	var xz := Vector2(from.x,from.z).move_toward(Vector2(to.x,to.z),distance)
+	var result := Vector3(xz.x,from.y,xz.y)
+	result.y = surface_y_at(result)
+	return result
 
 func id_at(p: Vector2i) -> int:
-	return (p.y + LIMIT) * 64 + p.x + LIMIT
+	return (p.y+LIMIT)*(LIMIT*2)+p.x+LIMIT
 
 func dry(p: Vector2i) -> bool:
-	return cave or height_at(p) > 1
+	return cave or height_at(p)>S.WATER_HEIGHT
 
 func passable(p: Vector2i) -> bool:
 	return inside(p) and not occupied.has(p)
 
-func rebuild_navigation() -> void:
-	grid.clear()
-	for z: int in range(-31, 32):
-		for x: int in range(-31, 32):
-			var p := Vector2i(x, z)
-			if passable(p):
-				grid.add_point(id_at(p), Vector2(p))
-	for z: int in range(-31, 32):
-		for x: int in range(-31, 32):
-			var p := Vector2i(x, z)
-			if not passable(p):
-				continue
-			for offset: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN]:
-				var q := p + offset
-				if passable(q) and absi(height_at(q) - height_at(p)) <= 1:
-					grid.connect_points(id_at(p), id_at(q))
+func can_step(p: Vector2i,q: Vector2i) -> bool:
+	if not passable(p) or not passable(q) or absi(p.x-q.x)+absi(p.y-q.y)!=1:
+		return false
+	return absi(height_at(p)-height_at(q))<=S.MAX_STEP
 
-func path(from: Vector2i, to: Vector2i) -> PackedVector2Array:
+## Invalidate on topology changes, not on every frame or every query.
+func rebuild_navigation() -> void:
+	nav_rect = Rect2i()
+	grid.clear()
+	nav_revision += 1
+
+func build_navigation(area: Rect2i) -> void:
+	grid.clear()
+	nav_rect = area.intersection(S.NAV_BOUNDS)
+	for z: int in range(nav_rect.position.y,nav_rect.end.y):
+		for x: int in range(nav_rect.position.x,nav_rect.end.x):
+			var p := Vector2i(x,z)
+			if passable(p):
+				grid.add_point(id_at(p),Vector2(p))
+	for z: int in range(nav_rect.position.y,nav_rect.end.y):
+		for x: int in range(nav_rect.position.x,nav_rect.end.x):
+			var p := Vector2i(x,z)
+			if not grid.has_point(id_at(p)):
+				continue
+			for offset: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN]:
+				var q := p+offset
+				if nav_rect.has_point(q) and can_step(p,q):
+					grid.connect_points(id_at(p),id_at(q))
+
+func path(from: Vector2i,to: Vector2i) -> PackedVector2Array:
 	if not passable(from) or not passable(to):
 		return PackedVector2Array()
-	if not grid.has_point(id_at(from)) or not grid.has_point(id_at(to)):
-		return PackedVector2Array()
-	return grid.get_point_path(id_at(from), id_at(to))
+	var rect := Rect2i(Vector2i(mini(from.x,to.x),mini(from.y,to.y)),Vector2i(absi(from.x-to.x)+1,absi(from.y-to.y)+1))
+	for margin: int in [8,16,40]:
+		var needed := rect.grow(margin).intersection(S.NAV_BOUNDS)
+		if not nav_rect.encloses(needed):
+			build_navigation(needed)
+		var result := grid.get_point_path(id_at(from),id_at(to))
+		if not result.is_empty():
+			return result
+		if nav_rect==S.NAV_BOUNDS:
+			break
+	return PackedVector2Array()
 
-func adjacent_path(from: Vector2i, to: Vector2i) -> PackedVector2Array:
+func adjacent_path(from: Vector2i,to: Vector2i) -> PackedVector2Array:
 	var best := PackedVector2Array()
-	for offset: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
-		var candidate := path(from, to + offset)
-		if not candidate.is_empty() and (best.is_empty() or candidate.size() < best.size()):
+	for offset: Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+		var candidate := path(from,to+offset)
+		if not candidate.is_empty() and (best.is_empty() or candidate.size()<best.size()):
 			best = candidate
 	return best
 
-func edit(p: Vector2i, amount: int) -> bool:
-	if not passable(p) or reserved.has(p) or p == player_cell or cave or absi(amount) != 1:
+## One edit covers one 0.8m interaction patch, one 0.2m layer only.
+## Native coordinates are never confused with navigation/world coordinates.
+func edit(p: Vector2i,amount: int) -> bool:
+	if not passable(p) or reserved.has(p) or p==player_cell or cave or absi(amount)!=1:
 		return false
-	var before := height_at(p)
-	var after := before + amount
-	if after < maxi(1, generator.base_height(p) - 1) or after > mini(5, generator.base_height(p) + 1):
+	var previous := int(heights.get(S.key(p),0))
+	var after := previous+amount
+	if absi(after)>S.EDIT_DEPTH:
 		return false
-	var box := AABB(Vector3(p.x, 0, p.y), Vector3(1, 6, 1))
-	if not tool.is_area_editable(box):
+	var start := p*S.NAV_VOXELS
+	var area := AABB(Vector3(start.x,0,start.y),Vector3(S.NAV_VOXELS,S.MAX_HEIGHT+1,S.NAV_VOXELS))
+	if not tool.is_area_editable(area):
 		return false
-	# Update every layer so the newly exposed surface has the right material.
-	for layer: int in range(0, 5):
-		tool.set_voxel(Vector3i(p.x, layer, p.y), generator.type_at(p, layer, after))
-	heights[Generator.key(p)] = after
+	for z: int in range(start.y,start.y+S.NAV_VOXELS):
+		for x: int in range(start.x,start.x+S.NAV_VOXELS):
+			var v := Vector2i(x,z)
+			var base := generator.base_height(v)
+			if base+after<1 or base+after>S.MAX_HEIGHT:
+				return false
+	for z: int in range(start.y,start.y+S.NAV_VOXELS):
+		for x: int in range(start.x,start.x+S.NAV_VOXELS):
+			var v := Vector2i(x,z)
+			var old_h := voxel_height(v)
+			var new_h := old_h+amount
+			for y: int in range(maxi(0,mini(old_h,new_h)-1),maxi(old_h,new_h)):
+				tool.set_voxel(Vector3i(x,y,z),generator.type_at(v,y,new_h))
+	if after==0:
+		heights.erase(S.key(p))
+	else:
+		heights[S.key(p)]=after
+	height_cache.erase(p)
 	rebuild_navigation()
 	return true
 
@@ -160,7 +221,7 @@ func spawn_object(id: String, kind: String, p: Vector2i, block: bool = true) -> 
 	root.position = center(p)
 	var pick := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
-	shape.size = Vector3(0.9, 2.0 if kind == "tree" else 1.0, 0.9)
+	shape.size = Vector3(S.NAV_M*0.9, 2.0 if kind == "tree" else 1.0, S.NAV_M*0.9)
 	pick.shape = shape
 	pick.position.y = shape.size.y * 0.5
 	root.add_child(pick)
@@ -177,7 +238,7 @@ func spawn_object(id: String, kind: String, p: Vector2i, block: bool = true) -> 
 		"portal":
 			solid_box(root, Vector3(0.9, 1.2, 0.9), Vector3(0, 0.6, 0), Color("#544183"))
 		"bench":
-			solid_box(root, Vector3(0.9, 0.14, 0.7), Vector3(0, 0.8, 0), Color("#bc8950"))
+			solid_box(root, Vector3(0.72, 0.14, 0.64), Vector3(0, 0.8, 0), Color("#bc8950"))
 			for x: float in [-0.3, 0.3]:
 				for z: float in [-0.22, 0.22]:
 					solid_box(root, Vector3(0.12, 0.75, 0.12), Vector3(x, 0.375, z), Color("#765234"))
@@ -199,12 +260,21 @@ func remove_object(id: String) -> void:
 	body.queue_free()
 	rebuild_navigation()
 
+func flat_patch(p: Vector2i) -> bool:
+	var h := height_at(p)
+	var v := p*S.NAV_VOXELS
+	for z: int in range(v.y,v.y+S.NAV_VOXELS):
+		for x: int in range(v.x,v.x+S.NAV_VOXELS):
+			if voxel_height(Vector2i(x,z))!=h:
+				return false
+	return true
+
 func placement_ok(p: Vector2i, kind: String) -> bool:
 	var extent := 1 if kind == "cabin" else 0
 	for z: int in range(-extent, extent + 1):
 		for x: int in range(-extent, extent + 1):
 			var q := p + Vector2i(x, z)
-			if not passable(q) or reserved.has(q) or q == player_cell or not dry(q) or height_at(q) != height_at(p):
+			if not passable(q) or reserved.has(q) or q == player_cell or not dry(q) or height_at(q) != height_at(p) or not flat_patch(q):
 				return false
 			for value: Variant in objects.values():
 				if value.get_meta("cell") == q:
@@ -224,9 +294,9 @@ func add_structure(id: String, kind: String, p: Vector2i, rotation_steps: int) -
 		objects_root.add_child(root)
 		root.position = center(p)
 		root.rotation.y = rotation_steps * PI * 0.5
-		var roof := solid_box(root, Vector3(3.2, 0.25, 3.2), Vector3(0, 2.2, 0), Color("#594636"))
+		var roof := solid_box(root, Vector3(2.56, 0.25, 2.56), Vector3(0, 2.2, 0), Color("#594636"))
 		roofs[id] = {"node":roof, "center":p}
-		solid_box(root, Vector3(3, 0.08, 3), Vector3(0, 0.04, 0), Color("#b18a5d"))
+		solid_box(root, Vector3(2.4, 0.08, 2.4), Vector3(0, 0.04, 0), Color("#b18a5d"))
 		for x: int in range(-1, 2):
 			for z: int in range(-1, 2):
 				if (x == 0 and z == 0) or (x == 0 and z == 1):
@@ -235,7 +305,7 @@ func add_structure(id: String, kind: String, p: Vector2i, rotation_steps: int) -
 				for i: int in range(rotation_steps):
 					local = Vector2i(local.y, -local.x)
 				occupied[p + local] = id
-				solid_box(root, Vector3(0.9, 2.0, 0.9), Vector3(x, 1.0, z), Color("#a57a4e"))
+				solid_box(root, Vector3(S.NAV_M*0.9, 2.0, S.NAV_M*0.9), Vector3(x*S.NAV_M, 1.0, z*S.NAV_M), Color("#a57a4e"))
 	rebuild_navigation()
 
 func update_roofs(p: Vector2i) -> void:

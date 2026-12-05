@@ -1,4 +1,5 @@
 extends SceneTree
+const S = preload("res://voxel3d/scale.gd")
 var failures := 0
 func check(ok: bool, description: String) -> void:
 	if not ok:
@@ -23,12 +24,20 @@ func run() -> void:
 	var gen = game.world.generator
 	var same = load("res://voxel3d/terrain.gd").new()
 	same.configure(20261205,false,{})
-	check(gen.base_height(Vector2i(17,9))==same.base_height(Vector2i(17,9)),"seed deterministic")
+	check(gen.base_height(Vector2i(117,89))==same.base_height(Vector2i(117,89)),"seed deterministic")
+	check(is_equal_approx(game.world.terrain.scale.x,0.2),"native terrain voxel is 20cm")
+	check(game.world.terrain.bounds.size.x==320 and game.world.terrain.mesh_block_size==32,"320 voxel map / 32 mesh blocks")
+	check(game.world.cell_at(game.world.center(Vector2i(-2,3)))==Vector2i(-2,3),"negative coordinate roundtrip")
+	check(is_equal_approx(game.world.center(Vector2i(1,0)).x-game.world.center(Vector2i.ZERO).x,0.8),"navigation cell is 80cm")
 	var buffer := VoxelBuffer.new()
 	buffer.create(16,16,16)
 	gen.generate_block(buffer,Vector3i(0,0,0),0)
-	check(buffer.get_voxel(0,0,0,VoxelBuffer.CHANNEL_TYPE)==3 and buffer.get_voxel(0,7,0,VoxelBuffer.CHANNEL_TYPE)==0,"shallow native voxel generation")
+	check(buffer.get_voxel(0,0,0,VoxelBuffer.CHANNEL_TYPE)==3 and buffer.get_voxel(0,15,0,VoxelBuffer.CHANNEL_TYPE)==0,"shallow native voxel generation")
 	check(not game.world.path(Vector2i.ZERO,Vector2i(1,0)).is_empty(),"3D surface path")
+	check(game.world.grid.get_point_count()<1000,"nearby path does not build entire map")
+	var rev: int = game.world.nav_revision
+	game.world.path(Vector2i.ZERO,Vector2i(1,0))
+	check(game.world.nav_revision==rev,"repeat path preserves topology revision")
 	check(game.finish_harvest("surface:tree:2:0","tree"),"harvest")
 	check(game.inventory.count(game.inventory.bag)==3,"wood credit")
 	check(not game.finish_harvest("surface:tree:2:0","tree"),"duplicate harvest rejected")
@@ -53,6 +62,9 @@ func run() -> void:
 	var saved: Dictionary = game.snapshot()
 	check(game.restore(saved)==OK,"snapshot roundtrip")
 	check(game.restore({"format":"old"})!=OK,"old save rejected")
+	var old_format: Dictionary = saved.duplicate(true)
+	old_format["format"]="tamu-voxel-v1"
+	check(game.restore(old_format)!=OK,"old scale save preserved/rejected")
 	check(game.save_game(9876)==OK,"disk save")
 	var loaded = game.load_game(9876)
 	print("SAVE_RESTORE_RESULT=",error_string(loaded))
@@ -69,21 +81,24 @@ func run() -> void:
 	var meshed := false
 	for attempt: int in range(360):
 		await physics_frame
-		if game.world.terrain.is_area_meshed(AABB(Vector3(-2,0,-2),Vector3(5,6,5))):
+		if game.world.terrain.is_area_meshed(AABB(Vector3(-10,0,-10),Vector3(25,16,25))):
 			meshed=true
 			break
 	check(meshed,"native terrain mesh loaded")
 	if meshed:
 		await physics_frame
-		var ray := PhysicsRayQueryParameters3D.create(Vector3(0.5,12,0.5),Vector3(0.5,-1,0.5),1)
+		var ray := PhysicsRayQueryParameters3D.create(Vector3(0.4,12,0.4),Vector3(0.4,-1,0.4),1)
 		var hit: Dictionary = game.get_world_3d().direct_space_state.intersect_ray(ray)
 		check(not hit.is_empty(),"native terrain collision")
+		if not hit.is_empty(): check(absf(float(hit.position.y)-2.0)<0.08,"scaled terrain collision height")
+		var before: int = game.world.height_at(Vector2i(-1,1))
 		check(game.world.edit(Vector2i(-1,1),-1),"shallow terrain edit")
 		check(not game.world.edit(Vector2i(-1,1),-1),"dig limit")
 		game.state()["edits"]=game.world.heights.duplicate(true)
 		game.switch_region("cave",Vector2i.ZERO)
 		game.switch_region("surface",Vector2i.ZERO)
-		check(game.world.height_at(Vector2i(-1,1))==2,"edit persisted across regions")
+		check(game.world.height_at(Vector2i(-1,1))==before-1,"edit persisted across regions")
+		check(is_equal_approx(game.world.center(Vector2i(-1,1)).y,(before-1)*0.2),"edit is exactly 20cm")
 	print("TAMU_VOXEL_SMOKE_FAILURES=",failures)
 	game.free()
 	quit(1 if failures else 0)

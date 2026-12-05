@@ -13,7 +13,7 @@ func capture() -> void:
 		var ready := false
 		for i: int in range(480):
 			await physics_frame
-			if game.world.terrain.is_area_meshed(AABB(Vector3(-10,0,-10),Vector3(20,6,20))):
+			if game.world.terrain.is_area_meshed(AABB(Vector3(-50,0,-50),Vector3(100,16,100))):
 				ready=true
 				break
 		if not ready:
@@ -23,7 +23,7 @@ func capture() -> void:
 		for i: int in range(5):
 			await RenderingServer.frame_post_draw
 		var image := root.get_texture().get_image()
-		if image==null or image.is_empty() or image.save_png("res://voxel-captures/"+area+".png")!=OK:
+		if image==null or image.is_empty() or image.get_width()>=image.get_height() or image.save_png("res://voxel-captures/"+area+".png")!=OK:
 			push_error("CAPTURE_FAILED "+area)
 			quit(1)
 			return
