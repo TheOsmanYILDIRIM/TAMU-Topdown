@@ -330,7 +330,6 @@ func update_roofs(p: Vector2i) -> void:
 ## The trunk, interaction collision and world state stay intact.
 func update_tree_visibility(camera_pos: Vector3, actor_pos: Vector3) -> void:
 	var focus := actor_pos+Vector3(0,0.8,0)
-	var direction := (camera_pos-focus).normalized()
 	for value: Variant in tree_canopies.values():
 		var canopy := value as MeshInstance3D
 		if not is_instance_valid(canopy):
@@ -339,6 +338,6 @@ func update_tree_visibility(camera_pos: Vector3, actor_pos: Vector3) -> void:
 		if offset.length_squared()>25.0:
 			canopy.visible=true
 			continue
-		var along := offset.dot(direction)
-		var perpendicular := (offset-direction*along).length_squared()
-		canopy.visible = not (along>0.0 and perpendicular<1.05)
+		# Test the actual canopy bounds, expanded for the projected radius of the Core.
+		var bounds := canopy.get_aabb().grow(0.25)
+		canopy.visible = bounds.intersects_segment(canopy.to_local(focus),canopy.to_local(camera_pos)) == null
