@@ -32,7 +32,7 @@ func setup(seed_number: int, is_cave: bool, delta: Dictionary) -> void:
 	material.shader = preload("res://voxel3d/terrain.gdshader")
 	var library := VoxelBlockyLibrary.new()
 	library.add_model(VoxelBlockyModelEmpty.new())
-	for color: Color in [Color("#7b854c"), Color("#806044"), Color("#797c74"), Color("#a69b74"), Color("#62636a"), Color("#536944"), Color("#a38b61")]:
+	for color: Color in [Color("#697344"), Color("#74563e"), Color("#73756d"), Color("#887957"), Color("#52545e"), Color("#4d6241"), Color("#8c7250")]:
 		var model := VoxelBlockyModelCube.new()
 		model.color = color
 		model.set_material_override(0, material)
@@ -44,7 +44,7 @@ func setup(seed_number: int, is_cave: bool, delta: Dictionary) -> void:
 	terrain.scale = Vector3.ONE * S.VOXEL_M
 	terrain.bounds = AABB(Vector3(-S.VOXEL_HALF,0,-S.VOXEL_HALF), Vector3(S.VOXEL_HALF*2,32,S.VOXEL_HALF*2))
 	terrain.mesh_block_size = S.MESH_SIZE
-	terrain.max_view_distance = 160
+	terrain.max_view_distance = 208
 	terrain.generator = generator
 	terrain.mesher = mesher
 	terrain.stream = VoxelStreamMemory.new()

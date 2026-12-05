@@ -10,7 +10,7 @@ const WATER_HEIGHT: int = 5
 const MAX_STEP: int = 2
 const EDIT_DEPTH: int = 1
 const MESH_SIZE: int = 32
-const VIEW_M: int = 30
+const VIEW_M: int = 38
 const NAV_BOUNDS := Rect2i(-NAV_HALF,-NAV_HALF,NAV_HALF*2,NAV_HALF*2)
 
 static func key(p: Vector2i) -> String:

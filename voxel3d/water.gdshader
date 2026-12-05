@@ -11,11 +11,11 @@ void fragment() {
 	float a=sin(p.x*3.8+p.y*2.1-TIME*0.7);
 	float b=sin(p.x*1.7-p.y*4.2+TIME*0.44);
 	float ripple=0.5+0.25*(a+b);
-	vec3 shallow=vec3(0.25,0.49,0.44);
-	vec3 deep=vec3(0.065,0.25,0.27);
+	vec3 shallow=vec3(0.17,0.38,0.35);
+	vec3 deep=vec3(0.045,0.19,0.21);
 	vec3 water=mix(shallow,deep,depth);
-	float glint=smoothstep(0.76,0.98,ripple)*0.10;
+	float glint=smoothstep(0.76,0.98,ripple)*0.055;
 	float foam=bank*smoothstep(0.63,0.96,0.5+0.5*sin(p.y*7.0+p.x*2.7-TIME*1.15));
-	ALBEDO=mix(water+glint,vec3(0.55,0.70,0.61),foam*0.38);
+	ALBEDO=mix(water+glint,vec3(0.55,0.70,0.61),foam*0.27);
 	ROUGHNESS=0.9;
 }

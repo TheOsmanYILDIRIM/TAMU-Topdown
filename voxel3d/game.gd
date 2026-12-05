@@ -73,7 +73,7 @@ func _ready() -> void:
 	add_child(player)
 	add_child(camera)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 22.0
+	camera.size = 20.0
 	camera.current = true
 	make_ui()
 	switch_region("surface", Vector2i.ZERO)
@@ -232,7 +232,7 @@ func make_ui() -> void:
 	button(second,"Ayar",show_settings)
 	var zoom := HBoxContainer.new()
 	col.add_child(zoom)
-	button(zoom,"−",func(): camera.size = minf(30,camera.size+2))
+	button(zoom,"−",func(): camera.size = minf(24,camera.size+2))
 	button(zoom,"+",func(): camera.size = maxf(14,camera.size-2))
 
 func button(parent: Control, title: String, action: Callable) -> Button:
@@ -641,9 +641,9 @@ func _physics_process(delta: float) -> void:
 
 func apply_lighting() -> void:
 	var daylight := clock.light_level()
-	sun.light_energy = 0.38 if region=="cave" else daylight*1.12
+	sun.light_energy = 0.38 if region=="cave" else daylight*0.82
 	sun.rotation_degrees.x = -38.0-daylight*28.0
-	env.environment.ambient_light_energy = 0.60 if region=="cave" else 0.38+daylight*0.46
+	env.environment.ambient_light_energy = 0.45 if region=="cave" else 0.30+daylight*0.32
 
 func refresh() -> void:
 	hud.text = "%s | Gün %d %02d:00\nCan %d   Açlık %d   Su %d\nOdun %d  Tahta %d  Taş %d  Meyve %d\nTezgâh %d  | Sv %d XP %d" % ["Mağara" if region=="cave" else "TAMU",clock.day,int(clock.time_of_day*24),hp,needs.hunger,needs.thirst,inventory.count(inventory.bag),inventory.count_item(inventory.bag,&"core:wood_plank"),inventory.count_item(inventory.bag,&"core:stone"),inventory.count_item(inventory.bag,&"tamu:berry"),inventory.count_item(inventory.bag,&"core:workbench"),1+int(xp/25),xp]
