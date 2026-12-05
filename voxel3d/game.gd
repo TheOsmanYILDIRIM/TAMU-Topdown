@@ -107,16 +107,35 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	select_marker.hide()
 	for child: Node in player.get_children():
 		child.free()
-	var capsule := CapsuleMesh.new()
-	capsule.radius = 0.31
-	capsule.height = 1.6
+	# Minimal recognisable TAMU core, not final character art.
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.38
+	sphere.height = 0.76
+	sphere.radial_segments = 12
+	sphere.rings = 6
 	var mesh := MeshInstance3D.new()
-	mesh.mesh = capsule
+	mesh.mesh = sphere
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("#f4db9b")
+	mat.albedo_color = Color("#53616a")
+	mat.roughness = 0.65
 	mesh.material_override = mat
 	mesh.position.y = 0.8
 	player.add_child(mesh)
+	var core := MeshInstance3D.new()
+	var inner := SphereMesh.new()
+	inner.radius=0.24
+	inner.height=0.48
+	inner.radial_segments=12
+	inner.rings=6
+	core.mesh=inner
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color=Color("#67d9dd")
+	glow.emission_enabled=true
+	glow.emission=Color("#3ebbc9")
+	glow.emission_energy_multiplier=0.65
+	core.material_override=glow
+	core.position=Vector3(0.23,0.89,0.23)
+	player.add_child(core)
 	populate()
 	for value: Variant in state()["placed"]:
 		world.add_structure(String(value["id"]), String(value["kind"]), Vector2i(int(value["x"]),int(value["z"])), int(value["rotation"]))
@@ -159,6 +178,7 @@ func camera_follow() -> void:
 	camera.position = player.position + Vector3(17,17.4,17)
 	camera.look_at(player.position + Vector3(0,0.5,0), Vector3.UP)
 	world.viewer.position = player.position
+	world.update_tree_visibility(camera.position,player.position)
 
 func message(value: String) -> void:
 	if is_instance_valid(notice):
@@ -579,6 +599,11 @@ func _physics_process(delta: float) -> void:
 			harvest.clear()
 	if not route.is_empty():
 		var next := Vector2i(route[0])
+		if not world.can_step(world.player_cell,next):
+			route.clear()
+			player.position=world.center(world.player_cell)
+			camera_follow()
+			return
 		var target: Vector3 = world.center(next)
 		player.position = world.move_on_surface(player.position,target,delta*(4.5 if world.dry(next) else 2.475))
 		if Vector2(player.position.x,player.position.z).distance_to(Vector2(target.x,target.z))<0.001:

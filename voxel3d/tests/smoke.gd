@@ -21,6 +21,11 @@ func run() -> void:
 	if not game.ready_world:
 		quit(1)
 		return
+	var canopy: MeshInstance3D = game.world.tree_canopies.get("surface:tree:2:0")
+	check(is_instance_valid(canopy) and not canopy.visible,"camera hides player-occluding canopy")
+	game.world.update_tree_visibility(Vector3(-17,17,-17),game.player.position)
+	check(canopy.visible,"canopy restored when not occluding")
+	game.camera_follow()
 	var gen = game.world.generator
 	var same = load("res://voxel3d/terrain.gd").new()
 	same.configure(20261205,false,{})
@@ -34,6 +39,7 @@ func run() -> void:
 	gen.generate_block(buffer,Vector3i(0,0,0),0)
 	check(buffer.get_voxel(0,0,0,VoxelBuffer.CHANNEL_TYPE)==3 and buffer.get_voxel(0,15,0,VoxelBuffer.CHANNEL_TYPE)==0,"shallow native voxel generation")
 	check(not game.world.path(Vector2i.ZERO,Vector2i(1,0)).is_empty(),"3D surface path")
+	check(game.world.can_step(Vector2i.ZERO,Vector2i(1,0)) and not game.world.can_step(Vector2i.ZERO,Vector2i(2,0)),"only adjacent walkable patches connect")
 	check(game.world.grid.get_point_count()<1000,"nearby path does not build entire map")
 	var rev: int = game.world.nav_revision
 	game.world.path(Vector2i.ZERO,Vector2i(1,0))
@@ -99,6 +105,19 @@ func run() -> void:
 		game.switch_region("surface",Vector2i.ZERO)
 		check(game.world.height_at(Vector2i(-1,1))==before-1,"edit persisted across regions")
 		check(is_equal_approx(game.world.center(Vector2i(-1,1)).y,(before-1)*0.2),"edit is exactly 20cm")
+		var native_ready := false
+		for attempt: int in range(360):
+			await physics_frame
+			if game.world.terrain.is_area_meshed(AABB(Vector3(-10,0,-10),Vector3(25,16,25))):
+				native_ready=true
+				break
+		check(native_ready,"edited native mesh reloaded")
+		if native_ready:
+			await physics_frame
+			var edit_center: Vector3 = game.world.center(Vector2i(-1,1))
+			var edit_ray := PhysicsRayQueryParameters3D.create(edit_center+Vector3(0,4,0),edit_center-Vector3(0,4,0),1)
+			var edit_hit: Dictionary = game.get_world_3d().direct_space_state.intersect_ray(edit_ray)
+			check(not edit_hit.is_empty() and absf(float(edit_hit.position.y)-edit_center.y)<0.08,"persisted edit agrees with native collider")
 	print("TAMU_VOXEL_SMOKE_FAILURES=",failures)
 	game.free()
 	quit(1 if failures else 0)

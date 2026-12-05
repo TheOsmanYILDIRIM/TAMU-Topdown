@@ -15,6 +15,7 @@ var reserved: Dictionary = {}
 var heights: Dictionary = {}
 var objects: Dictionary = {}
 var roofs: Dictionary = {}
+var tree_canopies: Dictionary = {}
 var objects_root: Node3D
 var player_cell := Vector2i.ZERO
 var cave := false
@@ -114,7 +115,18 @@ func passable(p: Vector2i) -> bool:
 func can_step(p: Vector2i,q: Vector2i) -> bool:
 	if not passable(p) or not passable(q) or absi(p.x-q.x)+absi(p.y-q.y)!=1:
 		return false
-	return absi(height_at(p)-height_at(q))<=S.MAX_STEP
+	if absi(height_at(p)-height_at(q))>S.MAX_STEP:
+		return false
+	# A fine ridge or ditch between two walkable navigation centres can still block travel.
+	var direction := q-p
+	var v := S.nav_sample(p)
+	var previous := height_at(p)
+	for i: int in range(1,S.NAV_VOXELS+1):
+		var h := voxel_height(v+direction*i)
+		if absi(h-previous)>S.MAX_STEP:
+			return false
+		previous=h
+	return true
 
 ## Invalidate on topology changes, not on every frame or every query.
 func rebuild_navigation() -> void:
@@ -228,7 +240,7 @@ func spawn_object(id: String, kind: String, p: Vector2i, block: bool = true) -> 
 	match kind:
 		"tree":
 			solid_box(root, Vector3(0.27, 1.8, 0.27), Vector3(0, 0.9, 0), Color("#795035"))
-			solid_box(root, Vector3(1.6, 1.55, 1.6), Vector3(0, 2.1, 0), Color("#3e703c"))
+			tree_canopies[id] = solid_box(root, Vector3(1.6, 1.55, 1.6), Vector3(0, 2.1, 0), Color("#3e703c"))
 		"stone":
 			solid_box(root, Vector3(0.8, 0.65, 0.8), Vector3(0, 0.325, 0), Color("#929995"))
 		"berry":
@@ -257,6 +269,7 @@ func remove_object(id: String) -> void:
 	if occupied.get(p) == id:
 		occupied.erase(p)
 	objects.erase(id)
+	tree_canopies.erase(id)
 	body.queue_free()
 	rebuild_navigation()
 
@@ -312,3 +325,20 @@ func update_roofs(p: Vector2i) -> void:
 	for value: Variant in roofs.values():
 		var q: Vector2i = value["center"]
 		value["node"].visible = absi(p.x-q.x) > 1 or absi(p.y-q.y) > 1
+
+## Only hide a canopy intersecting the camera-to-character sight line.
+## The trunk, interaction collision and world state stay intact.
+func update_tree_visibility(camera_pos: Vector3, actor_pos: Vector3) -> void:
+	var focus := actor_pos+Vector3(0,0.8,0)
+	var direction := (camera_pos-focus).normalized()
+	for value: Variant in tree_canopies.values():
+		var canopy := value as MeshInstance3D
+		if not is_instance_valid(canopy):
+			continue
+		var offset := canopy.global_position-focus
+		if offset.length_squared()>25.0:
+			canopy.visible=true
+			continue
+		var along := offset.dot(direction)
+		var perpendicular := (offset-direction*along).length_squared()
+		canopy.visible = not (along>0.0 and perpendicular<1.05)

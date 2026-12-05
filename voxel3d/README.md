@@ -7,3 +7,5 @@ Isolated experiment branch; old 2D scene and main branch retained. Godot 4.7.2 C
 ## Phase 1: fine-scale portrait foundation
 
 Godot world units are metres. `scale.gd` defines native voxel vs navigation/world transforms. Mesh blocks span 32 voxels (native data blocks remain 16); viewer distance is 30 m, tested through native mesh/collision capture. Navigation builds an AStar graph for the requested area with adaptive expansion and invalidates only on topology edits; enemy route recalculation is limited to 4 Hz or topology change. 540×960 portrait and temporary button layout; original final art, shader library, river generation, batching and renderer benchmarks remain later phases. Debug package uses a separate ID to retain the first pilot on device; no existing save migration attempted.
+
+Phase 1 visibility: temporary metallic/cyan Core replaces capsule; camera-side canopy is hidden only when it obstructs the sight line, without changing interaction collision. Fine-column height discontinuities are checked along coarse navigation edges. Final model library and terrain/water shader work are still phase 2+.
