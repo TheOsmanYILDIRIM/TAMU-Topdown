@@ -1,12 +1,13 @@
 extends Node3D
 const Generator = preload("res://voxel3d/terrain.gd")
 const LIMIT := 32
-var generator: VoxelGeneratorScript
+var generator: Generator
 var terrain: VoxelTerrain
 var tool: VoxelTool
 var viewer: VoxelViewer
 var grid := AStar2D.new()
 var occupied: Dictionary = {}
+var reserved: Dictionary = {}
 var heights: Dictionary = {}
 var objects: Dictionary = {}
 var roofs: Dictionary = {}
@@ -119,13 +120,12 @@ func adjacent_path(from: Vector2i, to: Vector2i) -> PackedVector2Array:
 	return best
 
 func edit(p: Vector2i, amount: int) -> bool:
-	if not passable(p) or p == player_cell or cave or absi(amount) != 1:
+	if not passable(p) or reserved.has(p) or p == player_cell or cave or absi(amount) != 1:
 		return false
 	var before := height_at(p)
 	var after := before + amount
 	if after < maxi(1, generator.base_height(p) - 1) or after > mini(5, generator.base_height(p) + 1):
 		return false
-	var y := mini(before, after)
 	var box := AABB(Vector3(p.x, 0, p.y), Vector3(1, 6, 1))
 	if not tool.is_area_editable(box):
 		return false
@@ -204,7 +204,7 @@ func placement_ok(p: Vector2i, kind: String) -> bool:
 	for z: int in range(-extent, extent + 1):
 		for x: int in range(-extent, extent + 1):
 			var q := p + Vector2i(x, z)
-			if not passable(q) or q == player_cell or not dry(q) or height_at(q) != height_at(p):
+			if not passable(q) or reserved.has(q) or q == player_cell or not dry(q) or height_at(q) != height_at(p):
 				return false
 			for value: Variant in objects.values():
 				if value.get_meta("cell") == q:
@@ -213,10 +213,14 @@ func placement_ok(p: Vector2i, kind: String) -> bool:
 
 func add_structure(id: String, kind: String, p: Vector2i, rotation_steps: int) -> void:
 	if kind == "bench":
+		reserved[p] = id
 		var bench := spawn_object(id, "bench", p)
 		bench.rotation.y = rotation_steps * PI * 0.5
 	else:
 		var root := Node3D.new()
+		for a: int in range(-1,2):
+			for b: int in range(-1,2):
+				reserved[p+Vector2i(a,b)] = id
 		objects_root.add_child(root)
 		root.position = center(p)
 		root.rotation.y = rotation_steps * PI * 0.5

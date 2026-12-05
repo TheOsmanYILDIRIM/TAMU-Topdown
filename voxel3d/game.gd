@@ -10,7 +10,7 @@ var crafting := Crafting.new(inventory)
 var quests := Quests.new()
 var clock := DayNightClock.new()
 var needs := SurvivalStats.new()
-var world: Node3D
+var world: World
 var player := Node3D.new()
 var camera := Camera3D.new()
 var sun := DirectionalLight3D.new()
@@ -24,6 +24,9 @@ var route := PackedVector2Array()
 var placement := ""
 var rotation_steps := 0
 var preview: MeshInstance3D
+var pending_cell := Vector2i.ZERO
+var pending_valid := false
+var select_marker: MeshInstance3D
 var region := "surface"
 var regions: Dictionary = {"surface":{"edits":{},"removed":{},"placed":[]}, "cave":{"edits":{},"removed":{},"placed":[]}}
 var surface_return := Vector2i.ZERO
@@ -84,6 +87,8 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	placement = ""
 	harvest.clear()
 	preview = null
+	pending_valid = false
+	select_marker = null
 	enemy = null
 	if is_instance_valid(world):
 		world.free()
@@ -91,6 +96,8 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	world = World.new()
 	add_child(world)
 	world.setup(SEED + (71 if next == "cave" else 0), next == "cave", state()["edits"])
+	select_marker = make_marker(Color(1.0,0.8,0.18,0.7))
+	select_marker.hide()
 	for child: Node in player.get_children():
 		child.free()
 	var capsule := CapsuleMesh.new()
@@ -125,7 +132,7 @@ func populate() -> void:
 		spawn_resource(entry[0], entry[1])
 	for i: int in range(95):
 		var p := Vector2i(rng.randi_range(-26,26),rng.randi_range(-26,26))
-		if p.length() < 8 or not world.passable(p) or not world.dry(p):
+		if p.length() < 8 or not world.passable(p) or (not world.cave and world.generator.base_height(p)<=1):
 			continue
 		var kind := "stone" if region == "cave" or i % 4 == 0 else ("berry" if i % 5 == 0 else "tree")
 		spawn_resource(p, kind)
@@ -263,8 +270,44 @@ func start_placement(kind: String) -> void:
 	harvest.clear()
 	var box := panel("Zeminde konum seç")
 	button(box,"Döndür",func(): rotation_steps = (rotation_steps+1)%4; message("Dönüş: %d°" % (rotation_steps*90)))
-	button(box,"İptal",func(): placement=""; clear_panel())
+	button(box,"Onayla",func():
+		if pending_valid: place(pending_cell))
+	button(box,"İptal",cancel_placement)
+	pending_valid = false
+	if is_instance_valid(preview): preview.queue_free()
+	preview = make_marker(Color(0.2,0.9,0.5,0.55))
+	preview.hide()
 	message("Konumu seçmek için zemine dokun.")
+
+func make_marker(color: Color) -> MeshInstance3D:
+	var mesh := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(0.98,0.045,0.98)
+	mesh.mesh = box
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mesh.material_override = mat
+	world.add_child(mesh)
+	return mesh
+
+func cancel_placement() -> void:
+	placement = ""
+	pending_valid = false
+	if is_instance_valid(preview):
+		preview.queue_free()
+	preview = null
+	clear_panel()
+
+func stage_placement(p: Vector2i) -> void:
+	pending_cell = p
+	pending_valid = world.inside(p)
+	if not pending_valid: return
+	preview.position = world.center(p)+Vector3(0,0.06,0)
+	preview.scale = Vector3(3,1,3) if placement=="cabin" else Vector3.ONE
+	preview.show()
+	message("Konum %s — onayla veya iptal et." % str(p))
 
 func place(p: Vector2i) -> bool:
 	if player.position.distance_to(world.center(p)) > 4.5 or not world.inside(p):
@@ -300,8 +343,7 @@ func place(p: Vector2i) -> bool:
 		state()["placed"].append({"id":id,"kind":kind,"x":p.x,"z":p.y,"rotation":rotation_steps})
 		world.add_structure(id,kind,p,rotation_steps)
 		award_xp(8)
-	placement = ""
-	clear_panel()
+	cancel_placement()
 	message("Tamamlandı.")
 	return true
 
@@ -373,6 +415,9 @@ func interact() -> void:
 			show_craft()
 
 func finish_harvest(id: String, kind: String) -> bool:
+	var node: Node3D = world.objects.get(id)
+	if not is_instance_valid(node) or state()["removed"].has(id) or String(node.get_meta("kind"))!=kind or player.position.distance_to(node.position)>RANGE:
+		return false
 	var item: StringName = &"core:wood_log" if kind == "tree" else (&"core:stone" if kind == "stone" else &"tamu:berry")
 	var amount := 3 if kind == "tree" else 2
 	if inventory.add_item_to_bag_atomic(item,amount) != amount:
@@ -430,7 +475,7 @@ func tick_enemy(delta: float) -> void:
 
 func drink() -> void:
 	for d: Vector2i in [Vector2i.ZERO,Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
-		if not world.dry(world.player_cell+d):
+		if world.inside(world.player_cell+d) and not world.dry(world.player_cell+d):
 			needs.restore(&"thirst",40)
 			message("Su içildi.")
 			return
@@ -444,23 +489,21 @@ func eat() -> void:
 		message("Meyve yok.")
 
 func award_xp(amount: int) -> void:
-	var old := xp / 25
+	var old := floori(float(xp) / 25.0)
 	xp += amount
-	stat_points += int(xp / 25) - int(old)
+	stat_points += floori(float(xp) / 25.0) - int(old)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not ready_world or paused_game or death:
 		return
 	var screen := Vector2.ZERO
-	if event is InputEventScreenTouch and event.pressed:
-		screen = event.position
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		screen = event.position
 	else:
 		return
 	var start := camera.project_ray_origin(screen)
 	var end := start + camera.project_ray_normal(screen)*150.0
-	var query := PhysicsRayQueryParameters3D.create(start,end,3)
+	var query := PhysicsRayQueryParameters3D.create(start,end,3 if placement.is_empty() else 1)
 	var result := get_world_3d().direct_space_state.intersect_ray(query)
 	if result.is_empty():
 		return
@@ -470,7 +513,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	var hit: Vector3 = result.position
 	var cell: Vector2i = world.cell_at(hit-Vector3(0,0.01,0))
 	if not placement.is_empty():
-		place(cell)
+		stage_placement(cell)
 		return
 	selected = ""
 	harvest.clear()
@@ -530,6 +573,10 @@ func refresh() -> void:
 	hud.text = "TAMU | %s • Gün %d %02d:00 • Can %d • Açlık %d • Su %d\nOdun %d  Tahta %d  Taş %d  Meyve %d  Tezgâh %d  | Lv %d XP %d" % [region,clock.day,int(clock.time_of_day*24),hp,needs.hunger,needs.thirst,inventory.count(inventory.bag),inventory.count_item(inventory.bag,&"core:wood_plank"),inventory.count_item(inventory.bag,&"core:stone"),inventory.count_item(inventory.bag,&"tamu:berry"),inventory.count_item(inventory.bag,&"core:workbench"),1+int(xp/25),xp]
 	context.text = "Etkileşim: "+selected_kind() if not selected.is_empty() else "Etkileşim"
 	context.disabled = not in_range() or death
+	if is_instance_valid(select_marker):
+		var node: Node3D = world.objects.get(selected)
+		select_marker.visible = is_instance_valid(node) and placement.is_empty()
+		if select_marker.visible: select_marker.position = node.position+Vector3(0,0.08,0)
 
 func snapshot() -> Dictionary:
 	return {"format":"tamu-voxel-v1","seed":SEED,"region":region,"cell":[world.player_cell.x,world.player_cell.y],"return":[surface_return.x,surface_return.y],"regions":regions.duplicate(true),"inventory":inventory.snapshot_all(),"quests":quests.snapshot_all(),"clock":clock.to_save(),"needs":needs.to_save(),"hp":hp,"xp":xp,"points":stat_points,"strength":strength,"serial":serial}

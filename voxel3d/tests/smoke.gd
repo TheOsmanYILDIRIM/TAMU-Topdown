@@ -12,13 +12,13 @@ func _initialize() -> void:
 
 func run() -> void:
 	var scene := load("res://voxel3d/main.tscn") as PackedScene
-	var game: Node3D = scene.instantiate()
+	var game = scene.instantiate()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
 	check(game.ready_world,"world startup")
-	var gen: VoxelGeneratorScript = game.world.generator
-	var same: VoxelGeneratorScript = load("res://voxel3d/terrain.gd").new()
+	var gen = game.world.generator
+	var same = load("res://voxel3d/terrain.gd").new()
 	same.configure(20261205,false,{})
 	check(gen.base_height(Vector2i(17,9))==same.base_height(Vector2i(17,9)),"seed deterministic")
 	var buffer := VoxelBuffer.new()
@@ -28,6 +28,7 @@ func run() -> void:
 	check(not game.world.path(Vector2i.ZERO,Vector2i(1,0)).is_empty(),"3D surface path")
 	check(game.finish_harvest("surface:tree:2:0","tree"),"harvest")
 	check(game.inventory.count(game.inventory.bag)==3,"wood credit")
+	check(not game.finish_harvest("surface:tree:2:0","tree"),"duplicate harvest rejected")
 	game.begin_craft(&"core:planks_from_log")
 	for i: int in range(6):
 		game.crafting.tick(0.1)
