@@ -1,6 +1,8 @@
 extends Node3D
 const Generator = preload("res://voxel3d/terrain.gd")
 const S = preload("res://voxel3d/scale.gd")
+const Models = preload("res://voxel3d/models.gd")
+const Foliage = preload("res://voxel3d/foliage_cards.gd")
 const LIMIT := S.NAV_HALF
 var generator: Generator
 var terrain: VoxelTerrain
@@ -16,11 +18,15 @@ var heights: Dictionary = {}
 var objects: Dictionary = {}
 var roofs: Dictionary = {}
 var tree_canopies: Dictionary = {}
+var pine_bark_uv_scale: float = 0.5
 var objects_root: Node3D
 var player_cell := Vector2i.ZERO
 var cave := false
 var seed_value := 20261205
 var water: MeshInstance3D
+var grass_material: ShaderMaterial
+var decor_root: Node3D
+var decoration_count: int = 0
 
 func setup(seed_number: int, is_cave: bool, delta: Dictionary) -> void:
 	seed_value = seed_number
@@ -30,12 +36,17 @@ func setup(seed_number: int, is_cave: bool, delta: Dictionary) -> void:
 	generator.configure(seed_number, cave, heights)
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://voxel3d/terrain.gdshader")
+	grass_material = ShaderMaterial.new()
+	grass_material.shader = material.shader
+	grass_material.set_shader_parameter("grass_detail",preload("res://voxel3d/grass_detail.png"))
+	grass_material.set_shader_parameter("grass_detail_strength",1.0)
+	grass_material.set_shader_parameter("grass_tile_metres",2.0)
 	var library := VoxelBlockyLibrary.new()
 	library.add_model(VoxelBlockyModelEmpty.new())
 	for color: Color in [Color("#697344"), Color("#74563e"), Color("#73756d"), Color("#887957"), Color("#52545e"), Color("#4d6241"), Color("#8c7250")]:
 		var model := VoxelBlockyModelCube.new()
 		model.color = color
-		model.set_material_override(0, material)
+		model.set_material_override(0, grass_material if color==Color("#697344") or color==Color("#4d6241") else material)
 		library.add_model(model)
 	library.bake()
 	var mesher := VoxelMesherBlocky.new()
@@ -251,6 +262,7 @@ func edit(p: Vector2i,amount: int) -> bool:
 			if mini(h,h-amount)<=S.WATER_HEIGHT:
 				water_changed=true
 	if water_changed: rebuild_water()
+	rebuild_decor()
 	rebuild_navigation()
 	return true
 
@@ -278,27 +290,40 @@ func spawn_object(id: String, kind: String, p: Vector2i, block: bool = true) -> 
 	root.position = center(p)
 	var pick := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
-	shape.size = Vector3(S.NAV_M*0.9, 2.0 if kind == "tree" else 1.0, S.NAV_M*0.9)
+	shape.size = Vector3(S.NAV_M*0.9, 3.1 if kind == "tree" else (1.45 if kind=="portal" else 1.0), S.NAV_M*0.9)
 	pick.shape = shape
 	pick.position.y = shape.size.y * 0.5
 	root.add_child(pick)
 	match kind:
 		"tree":
-			solid_box(root, Vector3(0.27, 1.8, 0.27), Vector3(0, 0.9, 0), Color("#795035"))
-			tree_canopies[id] = solid_box(root, Vector3(1.6, 1.55, 1.6), Vector3(0, 2.1, 0), Color("#3e703c"))
+			# Stable family selection; the first tutorial tree is the broadleaf variant.
+			var family: String = ["oak","pine","autumn"][posmod(p.x*17+p.y*11,3)]
+			if p==Vector2i(2,0): family="oak"
+			if family=="oak":
+				Foliage.trunk(root)
+				root.rotation.y=posmod(p.x*3+p.y*7,4)*PI*0.5
+				tree_canopies[id]=Foliage.instance(root)
+			elif family=="pine":
+				Foliage.pine_trunk(root,pine_bark_uv_scale)
+				shape.size.y=4.0
+				pick.position.y=2.0
+				tree_canopies[id]=Foliage.pine_crown(root)
+			else:
+				Models.instance(root,family+"_trunk")
+				tree_canopies[id]=Models.instance(root,family+"_canopy")
+				root.rotation.y=posmod(p.x*3+p.y*7,4)*PI*0.5
+			root.set_meta("tree_family",family)
+			var visual_scale := 1.0 if p==Vector2i(2,0) else 0.87+float(posmod(p.x*11+p.y*23,5))*0.065
+			for child: Node in root.get_children():
+				if child is MeshInstance3D: child.scale=Vector3.ONE*visual_scale
 		"stone":
-			solid_box(root, Vector3(0.8, 0.65, 0.8), Vector3(0, 0.325, 0), Color("#929995"))
-		"berry":
-			solid_box(root, Vector3(0.7, 0.55, 0.7), Vector3(0, 0.275, 0), Color("#9b4359"))
-		"chest":
-			solid_box(root, Vector3(0.9, 0.65, 0.7), Vector3(0, 0.325, 0), Color("#a46c35"))
-		"portal":
-			solid_box(root, Vector3(0.9, 1.2, 0.9), Vector3(0, 0.6, 0), Color("#544183"))
-		"bench":
-			solid_box(root, Vector3(0.72, 0.14, 0.64), Vector3(0, 0.8, 0), Color("#bc8950"))
-			for x: float in [-0.3, 0.3]:
-				for z: float in [-0.22, 0.22]:
-					solid_box(root, Vector3(0.12, 0.75, 0.12), Vector3(x, 0.375, z), Color("#765234"))
+			var rock_kind: String = "rock" if cave else (["rock","rock_moss","rock_large"][posmod(p.x*17+p.y*11,3)])
+			if not cave and p==Vector2i(0,3): rock_kind="rock_moss"
+			Models.instance(root,rock_kind)
+			root.set_meta("rock_family",rock_kind)
+			root.rotation.y=posmod(p.x+p.y*3,4)*PI*0.5
+		"berry", "chest", "portal", "bench", "enemy":
+			Models.instance(root,kind)
 		_:
 			solid_box(root, Vector3(0.7, 1.1, 0.7), Vector3(0, 0.55, 0), Color("#b04b48"))
 	objects[id] = root
@@ -364,7 +389,45 @@ func add_structure(id: String, kind: String, p: Vector2i, rotation_steps: int) -
 					local = Vector2i(local.y, -local.x)
 				occupied[p + local] = id
 				solid_box(root, Vector3(S.NAV_M*0.9, 2.0, S.NAV_M*0.9), Vector3(x*S.NAV_M, 1.0, z*S.NAV_M), Color("#a57a4e"))
+	rebuild_decor()
 	rebuild_navigation()
+
+## Noninteractive ground detail is grouped into spatial batches. No physics or per-frame nodes.
+func rebuild_decor() -> void:
+	if cave: return
+	if is_instance_valid(decor_root): decor_root.free()
+	decor_root=Node3D.new()
+	decor_root.name="GroundDetail"
+	add_child(decor_root)
+	decoration_count=0
+	var batches: Dictionary={}
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=seed_value+501
+	for attempt: int in range(1900):
+		var p:=Vector2i(rng.randi_range(-39,39),rng.randi_range(-39,39))
+		if p.length()<2.5 or not passable(p) or reserved.has(p) or not dry(p): continue
+		var position_xz:=S.nav_center(p)+Vector2(rng.randf_range(-0.27,0.27),rng.randf_range(-0.27,0.27))
+		var voxel:=S.voxel_at(Vector3(position_xz.x,0,position_xz.y))
+		var h:=voxel_height(voxel)
+		if not generator.surface_type(voxel,h) in [1,6]: continue
+		var kind: String="flowers" if attempt%11==0 else ("mushrooms" if attempt%31==0 else "grass")
+		var tile:=Vector2i(floori(position_xz.x/12.8),floori(position_xz.y/12.8))
+		var key: String=kind+":"+str(tile)
+		if not batches.has(key): batches[key]={"kind":kind,"transforms":[]}
+		var scale_value:=rng.randf_range(0.7,1.15)
+		var basis:=Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3.ONE*scale_value)
+		batches[key].transforms.append(Transform3D(basis,Vector3(position_xz.x,h*S.VOXEL_M,position_xz.y)))
+		decoration_count+=1
+	for data: Variant in batches.values():
+		var mm:=MultiMesh.new()
+		mm.transform_format=MultiMesh.TRANSFORM_3D
+		mm.mesh=Models.get_mesh(data.kind)
+		mm.instance_count=data.transforms.size()
+		for i: int in range(mm.instance_count): mm.set_instance_transform(i,data.transforms[i])
+		var node:=MultiMeshInstance3D.new()
+		node.multimesh=mm
+		node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		decor_root.add_child(node)
 
 func update_roofs(p: Vector2i) -> void:
 	for value: Variant in roofs.values():
@@ -382,6 +445,9 @@ func update_tree_visibility(camera_pos: Vector3, actor_pos: Vector3) -> void:
 		var offset := canopy.global_position-focus
 		if offset.length_squared()>25.0:
 			canopy.visible=true
+			continue
+		if canopy.has_meta("foliage_cards"):
+			canopy.visible = not Foliage.occludes(canopy,focus,camera_pos)
 			continue
 		# Test the actual canopy bounds, expanded for the projected radius of the Core.
 		var bounds := canopy.get_aabb().grow(0.25)

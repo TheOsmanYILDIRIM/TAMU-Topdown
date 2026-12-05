@@ -146,6 +146,7 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	player.position = world.center(spawn)
 	world.player_cell = spawn
 	world.rebuild_navigation()
+	world.rebuild_decor()
 	camera_follow()
 	ready_world = true
 	apply_lighting()

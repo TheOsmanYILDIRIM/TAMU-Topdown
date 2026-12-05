@@ -18,9 +18,26 @@ func run() -> void:
 	await process_frame
 	await physics_frame
 	check(game.ready_world,"world startup")
+	check(is_equal_approx(float(game.world.grass_material.get_shader_parameter("grass_detail_strength")),1.0),"approved grass detail at full strength")
+	check(game.world.decoration_count>0 and game.world.decor_root.get_child_count()<150,"spatial MultiMesh vegetation batches")
+	var all_multimesh:=true
+	for child: Node in game.world.decor_root.get_children():
+		if not child is MultiMeshInstance3D: all_multimesh=false
+	check(all_multimesh,"decor uses native MultiMesh, not per-plant nodes")
 	if not game.ready_world:
 		quit(1)
 		return
+	var pine_count:=0
+	var valid_pines:=true
+	for value: Variant in game.world.objects.values():
+		var node:=value as StaticBody3D
+		if node.get_meta("tree_family","")!="pine": continue
+		pine_count+=1
+		var pine_crown:=node.get_node_or_null("PineCrown") as MeshInstance3D
+		var pine_trunk:=node.get_node_or_null("PineTrunk") as MeshInstance3D
+		if pine_crown==null or pine_trunk==null or not pine_crown.has_meta("foliage_cards") or pine_crown.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size()!=114:
+			valid_pines=false
+	check(pine_count>0 and valid_pines,"spawned pine trees use real radial 3D crowns")
 	var canopy: MeshInstance3D = game.world.tree_canopies.get("surface:tree:2:0")
 	check(is_instance_valid(canopy) and not canopy.visible,"camera hides player-occluding canopy")
 	game.world.update_tree_visibility(Vector3(-17,17,-17),game.player.position)
@@ -88,6 +105,7 @@ func run() -> void:
 	game.placement=""
 	game.switch_region("cave",Vector2i.ZERO)
 	check(game.region=="cave" and game.world.cave,"independent cave")
+	check(game.world.decoration_count==0,"no surface plants in cave")
 	check(not is_instance_valid(game.world.water),"separate cave has no surface river")
 	game.switch_region("surface",Vector2i.ZERO)
 	check(game.world.occupied.has(Vector2i(1,1)),"surface placement survives travel")
