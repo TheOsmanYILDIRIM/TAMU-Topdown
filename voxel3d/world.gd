@@ -37,7 +37,7 @@ func setup(seed_number: int, is_cave: bool, delta: Dictionary) -> void:
 	var mesher := VoxelMesherBlocky.new()
 	mesher.library = library
 	terrain = VoxelTerrain.new()
-	terrain.bounds = AABB(-32, -16, -32, 64, 32, 64)
+	terrain.bounds = AABB(Vector3(-32,-16,-32), Vector3(64,32,64))
 	terrain.max_view_distance = 96
 	terrain.generator = generator
 	terrain.mesher = mesher
