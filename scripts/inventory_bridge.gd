@@ -4,22 +4,30 @@ class_name TamuInventoryBridge
 const WOOD_LOG_STABLE_ID: StringName = &"core:wood_log"
 const WOOD_PLANK_STABLE_ID: StringName = &"core:wood_plank"
 const WORKBENCH_STABLE_ID: StringName = &"core:workbench"
+const STONE_ID: StringName = &"core:stone"
+const BERRY_ID: StringName = &"tamu:berry"
 const WOOD_LOG_PLUGIN_ID: int = 0
 const WOOD_PLANK_PLUGIN_ID: int = 1
 const WORKBENCH_PLUGIN_ID: int = 2
 const BAG_STABLE_ID := "inventory:bag"
 const CHEST_STABLE_ID := "inventory:chest"
 const ITEM_PATHS: Dictionary = {
+	STONE_ID: "res://voxel3d/data/stone.json",
+	BERRY_ID: "res://voxel3d/data/berry.json",
 	WOOD_LOG_STABLE_ID: "res://data/catalog/definitions/wood_log.json",
 	WOOD_PLANK_STABLE_ID: "res://data/catalog/definitions/wood_plank.json",
 	WORKBENCH_STABLE_ID: "res://data/catalog/definitions/workbench.json",
 }
 const PLUGIN_IDS: Dictionary = {
+	STONE_ID: 3,
+	BERRY_ID: 4,
 	WOOD_LOG_STABLE_ID: WOOD_LOG_PLUGIN_ID,
 	WOOD_PLANK_STABLE_ID: WOOD_PLANK_PLUGIN_ID,
 	WORKBENCH_STABLE_ID: WORKBENCH_PLUGIN_ID,
 }
 const PLUGIN_STABLE_IDS: Dictionary = {
+	3: STONE_ID,
+	4: BERRY_ID,
 	WOOD_LOG_PLUGIN_ID: WOOD_LOG_STABLE_ID,
 	WOOD_PLANK_PLUGIN_ID: WOOD_PLANK_STABLE_ID,
 	WORKBENCH_PLUGIN_ID: WORKBENCH_STABLE_ID,
@@ -83,6 +91,10 @@ func stable_id_for_plugin_id(plugin_id: int) -> StringName:
 
 func item_display_name(stable_id: StringName) -> String:
 	match stable_id:
+		STONE_ID:
+			return "Taş"
+		BERRY_ID:
+			return "Meyve"
 		WOOD_LOG_STABLE_ID:
 			return "Odun"
 		WOOD_PLANK_STABLE_ID:

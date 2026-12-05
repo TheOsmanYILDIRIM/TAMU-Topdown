@@ -1,0 +1,1 @@
+{"schema_version":1,"id":"tamu:berry","kind":"item","name_key":"item.berry","tags":["tamu:food"],"components":{"core:stackable":{"max_count":99}}}

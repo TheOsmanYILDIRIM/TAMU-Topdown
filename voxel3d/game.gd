@@ -1,0 +1,593 @@
+extends Node3D
+const World = preload("res://voxel3d/world.gd")
+const Inventory = preload("res://scripts/inventory_bridge.gd")
+const Crafting = preload("res://scripts/crafting_adapter.gd")
+const Quests = preload("res://scripts/quest_bridge.gd")
+const SEED := 20261205
+const RANGE := 2.8
+var inventory := Inventory.new(4, 4)
+var crafting := Crafting.new(inventory)
+var quests := Quests.new()
+var clock := DayNightClock.new()
+var needs := SurvivalStats.new()
+var world: Node3D
+var player := Node3D.new()
+var camera := Camera3D.new()
+var sun := DirectionalLight3D.new()
+var env := WorldEnvironment.new()
+var hud: Label
+var notice: Label
+var context: Button
+var overlay: VBoxContainer
+var selected := ""
+var route := PackedVector2Array()
+var placement := ""
+var rotation_steps := 0
+var preview: MeshInstance3D
+var region := "surface"
+var regions: Dictionary = {"surface":{"edits":{},"removed":{},"placed":[]}, "cave":{"edits":{},"removed":{},"placed":[]}}
+var surface_return := Vector2i.ZERO
+var hp: float = 100.0
+var xp: int = 0
+var stat_points: int = 0
+var strength: int = 0
+var serial: int = 0
+var harvest: Dictionary = {}
+var enemy: StaticBody3D
+var enemy_hp: int = 30
+var enemy_mode := "roam"
+var enemy_timer: float = 0.0
+var attack_cooldown: float = 0.0
+var paused_game := false
+var ready_world := false
+var refresh_timer: float = 0.0
+var death := false
+
+func _ready() -> void:
+	clock.auto_tick = false
+	needs.auto_tick = false
+	needs.hunger_per_sec = 0.12
+	needs.thirst_per_sec = 0.20
+	clock.day_length_sec = 480.0
+	add_child(clock)
+	add_child(needs)
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color("#849aa6")
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color("#e0e8fa")
+	env.environment.ambient_light_energy = 0.65
+	add_child(env)
+	sun.rotation_degrees = Vector3(-48, -40, 0)
+	sun.shadow_enabled = true
+	add_child(sun)
+	add_child(player)
+	add_child(camera)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 24.0
+	camera.current = true
+	make_ui()
+	switch_region("surface", Vector2i.ZERO)
+	crafting.craft_finished.connect(func(result: Dictionary):
+		if result.get("ok", false):
+			award_xp(4)
+		message("Üretim: " + String(result.get("status", ""))))
+	refresh()
+
+func state() -> Dictionary:
+	return regions[region]
+
+func switch_region(next: String, spawn: Vector2i) -> void:
+	ready_world = false
+	route.clear()
+	selected = ""
+	placement = ""
+	harvest.clear()
+	preview = null
+	enemy = null
+	if is_instance_valid(world):
+		world.free()
+	region = next
+	world = World.new()
+	add_child(world)
+	world.setup(SEED + (71 if next == "cave" else 0), next == "cave", state()["edits"])
+	for child: Node in player.get_children():
+		child.free()
+	var capsule := CapsuleMesh.new()
+	capsule.radius = 0.31
+	capsule.height = 1.6
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = capsule
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("#f4db9b")
+	mesh.material_override = mat
+	mesh.position.y = 0.8
+	player.add_child(mesh)
+	populate()
+	for value: Variant in state()["placed"]:
+		world.add_structure(String(value["id"]), String(value["kind"]), Vector2i(int(value["x"]),int(value["z"])), int(value["rotation"]))
+	if not world.passable(spawn):
+		spawn = Vector2i.ZERO
+	player.position = world.center(spawn)
+	world.player_cell = spawn
+	world.rebuild_navigation()
+	camera_follow()
+	ready_world = true
+	message("Mağara" if next == "cave" else "Fısıltı Ormanı")
+
+func populate() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = SEED + (71 if region == "cave" else 0)
+	var fixed := [[Vector2i(2,0),"tree"],[Vector2i(0,3),"stone"],[Vector2i(-3,0),"berry"],[Vector2i(0,-3),"chest"],[Vector2i(5,0),"portal"]]
+	if region == "cave":
+		fixed = [[Vector2i(2,0),"stone"],[Vector2i(0,3),"stone"],[Vector2i(-3,0),"portal"]]
+	for entry: Array in fixed:
+		spawn_resource(entry[0], entry[1])
+	for i: int in range(95):
+		var p := Vector2i(rng.randi_range(-26,26),rng.randi_range(-26,26))
+		if p.length() < 8 or not world.passable(p) or not world.dry(p):
+			continue
+		var kind := "stone" if region == "cave" or i % 4 == 0 else ("berry" if i % 5 == 0 else "tree")
+		spawn_resource(p, kind)
+	var enemy_id := region + ":enemy"
+	enemy_hp = 30
+	enemy_mode = "roam"
+	enemy_timer = 0.0
+	if not state()["removed"].has(enemy_id):
+		enemy = world.spawn_object(enemy_id, "enemy", Vector2i(4,3), false)
+
+func spawn_resource(p: Vector2i, kind: String) -> void:
+	var id := "%s:%s:%d:%d" % [region,kind,p.x,p.y]
+	if not state()["removed"].has(id) and not world.occupied.has(p):
+		world.spawn_object(id,kind,p)
+
+func camera_follow() -> void:
+	camera.position = player.position + Vector3(17,17,17)
+	camera.look_at(player.position + Vector3(0,0.5,0), Vector3.UP)
+	world.viewer.position = player.position
+
+func message(value: String) -> void:
+	if is_instance_valid(notice):
+		notice.text = value
+
+func make_ui() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var outer := MarginContainer.new()
+	outer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	outer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	outer.add_theme_constant_override("margin_left", 12)
+	outer.add_theme_constant_override("margin_right", 12)
+	outer.add_theme_constant_override("margin_top", 8)
+	outer.add_theme_constant_override("margin_bottom", 8)
+	layer.add_child(outer)
+	var col := VBoxContainer.new()
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	outer.add_child(col)
+	hud = Label.new()
+	hud.add_theme_font_size_override("font_size", 18)
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(hud)
+	notice = Label.new()
+	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(notice)
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(spacer)
+	overlay = VBoxContainer.new()
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(overlay)
+	var row := HBoxContainer.new()
+	col.add_child(row)
+	context = button(row, "Etkileşim", interact)
+	button(row,"Çanta",show_bag)
+	button(row,"Üretim",show_craft)
+	button(row,"İnşa",show_build)
+	button(row,"Görev",show_quest)
+	var second := HBoxContainer.new()
+	col.add_child(second)
+	button(second,"Su iç",drink)
+	button(second,"Ye",eat)
+	button(second,"Harita",show_map)
+	button(second,"Ayar / Kayıt",show_settings)
+	button(second,"−",func(): camera.size = minf(40,camera.size+4))
+	button(second,"+",func(): camera.size = maxf(12,camera.size-4))
+
+func button(parent: Control, title: String, action: Callable) -> Button:
+	var b := Button.new()
+	b.text = title
+	b.custom_minimum_size = Vector2(0,42)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.pressed.connect(action)
+	parent.add_child(b)
+	return b
+
+func clear_panel() -> void:
+	for c: Node in overlay.get_children():
+		overlay.remove_child(c)
+		c.queue_free()
+
+func panel(title: String) -> VBoxContainer:
+	clear_panel()
+	var frame := PanelContainer.new()
+	overlay.add_child(frame)
+	var box := VBoxContainer.new()
+	frame.add_child(box)
+	var label := Label.new()
+	label.text = title
+	box.add_child(label)
+	button(box,"Kapat",clear_panel)
+	return box
+
+func show_bag() -> void:
+	var box := panel("Çanta / Sandık")
+	for id: Variant in inventory.ITEM_PATHS:
+		var name_text := inventory.item_display_name(id)
+		var label := Label.new()
+		label.text = "%s: %d | Sandık %d" % [name_text, inventory.count_item(inventory.bag,id), inventory.count_item(inventory.chest,id)]
+		box.add_child(label)
+	if selected_kind() == "chest" and in_range():
+		button(box,"1 odun → sandık",func(): inventory.bag_to_chest(1); show_bag())
+		button(box,"1 odun → çanta",func(): inventory.chest_to_bag(1); show_bag())
+
+func show_craft() -> void:
+	var box := panel("Üretim kitabı")
+	button(box,"1 odun → 4 tahta (0,5 sn)",func(): begin_craft(&"core:planks_from_log"))
+	button(box,"4 tahta → 1 tezgâh (1 sn)",func(): begin_craft(&"core:bench_from_planks"))
+	var hint := Label.new()
+	hint.text = "Şema: Balta — henüz keşfedilmedi (taslak)"
+	box.add_child(hint)
+
+func begin_craft(id: StringName) -> void:
+	serial += 1
+	var result := crafting.begin("craft:%d" % serial,id)
+	message("Üretim: " + String(result.get("status","")))
+	clear_panel()
+
+func show_build() -> void:
+	var box := panel("İnşaat / Yüzey")
+	button(box,"Tezgâh yerleştir",func(): start_placement("bench"))
+	button(box,"Kulübe (8 tahta, 3×3)",func(): start_placement("cabin"))
+	button(box,"Yüzeyi indir (en fazla 1)",func(): start_placement("dig"))
+	button(box,"Yüzeyi yükselt (1 taş)",func(): start_placement("fill"))
+
+func start_placement(kind: String) -> void:
+	if region == "cave":
+		message("Mağarada yüzey inşası kapalı.")
+		return
+	placement = kind
+	rotation_steps = 0
+	selected = ""
+	route.clear()
+	harvest.clear()
+	var box := panel("Zeminde konum seç")
+	button(box,"Döndür",func(): rotation_steps = (rotation_steps+1)%4; message("Dönüş: %d°" % (rotation_steps*90)))
+	button(box,"İptal",func(): placement=""; clear_panel())
+	message("Konumu seçmek için zemine dokun.")
+
+func place(p: Vector2i) -> bool:
+	if player.position.distance_to(world.center(p)) > 4.5 or not world.inside(p):
+		message("Menzil dışında.")
+		return false
+	var kind := placement
+	if kind == "dig" or kind == "fill":
+		if kind == "fill" and inventory.count_item(inventory.bag,&"core:stone") < 1:
+			message("Taş gerekli.")
+			return false
+		if kind == "dig" and inventory.bag_remaining_capacity_for(&"core:stone") < 1:
+			message("Çanta dolu.")
+			return false
+		if not world.edit(p,-1 if kind == "dig" else 1):
+			message("Yüzey değiştirilemez veya chunk yükleniyor.")
+			return false
+		if kind == "fill":
+			inventory.remove_item_from_bag_atomic(&"core:stone",1)
+		else:
+			inventory.add_item_to_bag_atomic(&"core:stone",1)
+		state()["edits"] = world.heights.duplicate(true)
+	else:
+		if not world.placement_ok(p,kind):
+			message("Düz ve boş zemin gerekli.")
+			return false
+		var item: StringName = &"core:workbench" if kind == "bench" else &"core:wood_plank"
+		var cost := 1 if kind == "bench" else 8
+		if inventory.remove_item_from_bag_atomic(item,cost) != cost:
+			message("Malzeme yetersiz.")
+			return false
+		serial += 1
+		var id := "placed:%d" % serial
+		state()["placed"].append({"id":id,"kind":kind,"x":p.x,"z":p.y,"rotation":rotation_steps})
+		world.add_structure(id,kind,p,rotation_steps)
+		award_xp(8)
+	placement = ""
+	clear_panel()
+	message("Tamamlandı.")
+	return true
+
+func show_quest() -> void:
+	var box := panel("Odun görevi: %d/%d" % [quests.progress(),quests.target()])
+	button(box,"Ödülü al",func(): message("Ödül: %d" % quests.claim_reward(inventory)); show_quest())
+	button(box,"Güç +1 (%d puan)" % stat_points,func():
+		if stat_points > 0:
+			stat_points -= 1
+			strength += 1
+		show_quest())
+
+func show_map() -> void:
+	var box := panel("Harita: " + region)
+	var label := Label.new()
+	label.text = "Konum %s • seed %d\nMor yapı: mağara giriş/çıkışı" % [str(world.player_cell),SEED]
+	box.add_child(label)
+
+func show_settings() -> void:
+	var box := panel("Ayarlar / Kayıt")
+	button(box,"Kaydet",func(): message("Kayıt: " + error_string(save_game())))
+	button(box,"Yükle",func(): message("Yükleme: " + error_string(load_game())))
+	button(box,"Duraklat / Sürdür",func(): paused_game = not paused_game; message("Duraklatıldı" if paused_game else "Sürüyor"))
+	button(box,"Sesi aç / kapat",func(): AudioServer.set_bus_mute(0,not AudioServer.is_bus_mute(0)))
+
+func selected_kind() -> String:
+	var node: Node3D = world.objects.get(selected)
+	return "" if not is_instance_valid(node) else String(node.get_meta("kind"))
+
+func in_range() -> bool:
+	var node: Node3D = world.objects.get(selected)
+	return is_instance_valid(node) and player.position.distance_to(node.position) <= RANGE
+
+func select_object(id: String) -> void:
+	selected = id
+	var node: Node3D = world.objects.get(id)
+	if not is_instance_valid(node):
+		return
+	harvest.clear()
+	route.clear()
+	if not in_range():
+		route = world.adjacent_path(world.player_cell,node.get_meta("cell"))
+		if not route.is_empty():
+			route.remove_at(0)
+	message("Seçili: "+selected_kind())
+	refresh()
+
+func interact() -> void:
+	if paused_game or death or not in_range():
+		message("Hedefe yaklaş.")
+		return
+	var kind := selected_kind()
+	match kind:
+		"tree", "stone", "berry":
+			if harvest.is_empty():
+				harvest = {"id":selected,"kind":kind,"elapsed":0.0,"duration":2.0 if kind == "stone" else 1.5}
+				message("Toplanıyor…")
+		"chest":
+			show_bag()
+		"portal":
+			if region == "surface":
+				surface_return = world.player_cell
+				switch_region("cave",Vector2i.ZERO)
+			else:
+				switch_region("surface",surface_return)
+		"enemy":
+			attack()
+		"bench":
+			show_craft()
+
+func finish_harvest(id: String, kind: String) -> bool:
+	var item: StringName = &"core:wood_log" if kind == "tree" else (&"core:stone" if kind == "stone" else &"tamu:berry")
+	var amount := 3 if kind == "tree" else 2
+	if inventory.add_item_to_bag_atomic(item,amount) != amount:
+		message("Çanta dolu.")
+		return false
+	quests.record_collection(item,amount)
+	state()["removed"][id] = true
+	world.remove_object(id)
+	award_xp(3)
+	selected = ""
+	message("Toplandı: %d %s" % [amount,inventory.item_display_name(item)])
+	return true
+
+func attack() -> void:
+	if attack_cooldown > 0 or not is_instance_valid(enemy):
+		return
+	attack_cooldown = 0.65
+	enemy_hp -= 10 + strength*2
+	if enemy_hp <= 0:
+		var id := String(enemy.get_meta("id"))
+		state()["removed"][id] = true
+		world.remove_object(id)
+		enemy = null
+		selected = ""
+		award_xp(15)
+	message("Saldırı")
+
+func tick_enemy(delta: float) -> void:
+	if not is_instance_valid(enemy):
+		return
+	enemy_timer = maxf(0,enemy_timer-delta)
+	var distance := enemy.position.distance_to(player.position)
+	if enemy_mode == "windup":
+		if enemy_timer <= 0:
+			if distance < 2.2:
+				hp = maxf(0,hp-8)
+			enemy_mode = "recover"
+			enemy_timer = 1.2
+		return
+	if enemy_mode == "recover" and enemy_timer > 0:
+		return
+	if distance < 1.8:
+		enemy_mode = "windup"
+		enemy_timer = 0.6
+	elif distance < 7.0:
+		enemy_mode = "chase"
+		var p: Vector2i = world.cell_at(enemy.position)
+		var path: PackedVector2Array = world.path(p,world.player_cell)
+		if path.size() > 1:
+			var target: Vector3 = world.center(Vector2i(path[1]))
+			enemy.position = enemy.position.move_toward(target,delta*2.0)
+			enemy.set_meta("cell",world.cell_at(enemy.position))
+	else:
+		enemy_mode = "roam"
+
+func drink() -> void:
+	for d: Vector2i in [Vector2i.ZERO,Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+		if not world.dry(world.player_cell+d):
+			needs.restore(&"thirst",40)
+			message("Su içildi.")
+			return
+	message("Suya yaklaş.")
+
+func eat() -> void:
+	if inventory.remove_item_from_bag_atomic(&"tamu:berry",1) == 1:
+		needs.restore(&"hunger",35)
+		message("Meyve yenildi.")
+	else:
+		message("Meyve yok.")
+
+func award_xp(amount: int) -> void:
+	var old := xp / 25
+	xp += amount
+	stat_points += int(xp / 25) - int(old)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not ready_world or paused_game or death:
+		return
+	var screen := Vector2.ZERO
+	if event is InputEventScreenTouch and event.pressed:
+		screen = event.position
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		screen = event.position
+	else:
+		return
+	var start := camera.project_ray_origin(screen)
+	var end := start + camera.project_ray_normal(screen)*150.0
+	var query := PhysicsRayQueryParameters3D.create(start,end,3)
+	var result := get_world_3d().direct_space_state.intersect_ray(query)
+	if result.is_empty():
+		return
+	if result.collider.has_meta("id") and placement.is_empty():
+		select_object(String(result.collider.get_meta("id")))
+		return
+	var hit: Vector3 = result.position
+	var cell: Vector2i = world.cell_at(hit-Vector3(0,0.01,0))
+	if not placement.is_empty():
+		place(cell)
+		return
+	selected = ""
+	harvest.clear()
+	route = world.path(world.player_cell,cell)
+	if not route.is_empty():
+		route.remove_at(0)
+
+func _physics_process(delta: float) -> void:
+	if not ready_world or paused_game or death:
+		return
+	var input := Vector2i.ZERO
+	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP): input = Vector2i(0,-1)
+	elif Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): input = Vector2i(0,1)
+	elif Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): input = Vector2i(-1,0)
+	elif Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): input = Vector2i(1,0)
+	if route.is_empty() and input != Vector2i.ZERO:
+		var to: Vector2i = world.player_cell+input
+		if world.passable(to) and absi(world.height_at(to)-world.height_at(world.player_cell))<=1:
+			route.append(Vector2(to))
+			harvest.clear()
+	if not route.is_empty():
+		var next := Vector2i(route[0])
+		var target: Vector3 = world.center(next)
+		player.position = player.position.move_toward(target,delta*(4.5 if world.dry(next) else 2.475))
+		if player.position.distance_to(target)<0.001:
+			world.player_cell = next
+			route.remove_at(0)
+		camera_follow()
+		world.update_roofs(world.player_cell)
+	if not harvest.is_empty():
+		if not in_range() or selected != harvest["id"]:
+			harvest.clear()
+		else:
+			harvest["elapsed"] = float(harvest["elapsed"])+delta
+			if harvest["elapsed"] >= harvest["duration"]:
+				finish_harvest(harvest["id"],harvest["kind"])
+				harvest.clear()
+	attack_cooldown = maxf(0,attack_cooldown-delta)
+	tick_enemy(delta)
+	clock.tick(delta)
+	needs.tick(delta)
+	if needs.hunger<=0 or needs.thirst<=0:
+		hp = maxf(0,hp-delta*2.0*(int(needs.hunger<=0)+int(needs.thirst<=0)))
+	sun.light_energy = 0.35 if region=="cave" else clock.light_level()*1.25
+	sun.rotation_degrees.x = -35.0-clock.light_level()*35.0
+	env.environment.ambient_light_energy = 0.55 if region=="cave" else 0.3+clock.light_level()*0.4
+	crafting.tick(delta)
+	if hp<=0:
+		death = true
+		message("Öldün. Ayarlar → yükle.")
+	refresh_timer += delta
+	if refresh_timer>=0.15:
+		refresh_timer=0
+		refresh()
+
+func refresh() -> void:
+	hud.text = "TAMU | %s • Gün %d %02d:00 • Can %d • Açlık %d • Su %d\nOdun %d  Tahta %d  Taş %d  Meyve %d  Tezgâh %d  | Lv %d XP %d" % [region,clock.day,int(clock.time_of_day*24),hp,needs.hunger,needs.thirst,inventory.count(inventory.bag),inventory.count_item(inventory.bag,&"core:wood_plank"),inventory.count_item(inventory.bag,&"core:stone"),inventory.count_item(inventory.bag,&"tamu:berry"),inventory.count_item(inventory.bag,&"core:workbench"),1+int(xp/25),xp]
+	context.text = "Etkileşim: "+selected_kind() if not selected.is_empty() else "Etkileşim"
+	context.disabled = not in_range() or death
+
+func snapshot() -> Dictionary:
+	return {"format":"tamu-voxel-v1","seed":SEED,"region":region,"cell":[world.player_cell.x,world.player_cell.y],"return":[surface_return.x,surface_return.y],"regions":regions.duplicate(true),"inventory":inventory.snapshot_all(),"quests":quests.snapshot_all(),"clock":clock.to_save(),"needs":needs.to_save(),"hp":hp,"xp":xp,"points":stat_points,"strength":strength,"serial":serial}
+
+func save_game(slot: int = 1) -> Error:
+	if crafting.is_active() or not harvest.is_empty() or not route.is_empty():
+		return ERR_BUSY
+	return SaveManager.save_slot(slot,snapshot(),"TAMU Voxel")
+
+func valid_cell(v: Variant) -> bool:
+	return v is Array and v.size()==2 and (v[0] is int or v[0] is float) and (v[1] is int or v[1] is float) and absf(float(v[0]))<32 and absf(float(v[1]))<32 and float(int(v[0]))==float(v[0]) and float(int(v[1]))==float(v[1])
+
+func restore(data: Dictionary) -> Error:
+	if data.get("format")!="tamu-voxel-v1" or data.get("seed")!=SEED or not data.get("region") in ["surface","cave"] or not valid_cell(data.get("cell")) or not valid_cell(data.get("return")):
+		return ERR_INVALID_DATA
+	for k: String in ["inventory","quests","regions","clock","needs"]:
+		if not data.get(k) is Dictionary:
+			return ERR_INVALID_DATA
+	if inventory.validate_snapshot_all(data.inventory)!=OK or quests.validate_snapshot_all(data.quests)!=OK:
+		return ERR_INVALID_DATA
+	for r: String in ["surface","cave"]:
+		var record: Variant = data.regions.get(r)
+		if not record is Dictionary or not record.get("edits") is Dictionary or not record.get("removed") is Dictionary or not record.get("placed") is Array:
+			return ERR_INVALID_DATA
+		for k: Variant in record.edits:
+			var parts := String(k).split(":")
+			if parts.size()!=2 or not parts[0].is_valid_int() or not parts[1].is_valid_int() or not valid_cell([int(parts[0]),int(parts[1])]) or not (record.edits[k] is int or record.edits[k] is float) or float(record.edits[k])<1 or float(record.edits[k])>5:
+				return ERR_INVALID_DATA
+		for p: Variant in record.placed:
+			if not p is Dictionary or not p.get("kind") in ["bench","cabin"] or not valid_cell([p.get("x"),p.get("z")]) or not p.get("id") is String or not p.get("rotation") in [0,1,2,3]:
+				return ERR_INVALID_DATA
+	for k: String in ["hp","xp","points","strength","serial"]:
+		if not (data.get(k) is int or data.get(k) is float) or not is_finite(float(data[k])) or float(data[k])<0:
+			return ERR_INVALID_DATA
+	inventory.restore_all(data.inventory)
+	quests.restore_all(data.quests)
+	regions = data.regions.duplicate(true)
+	clock.load_save(data.clock)
+	needs.load_save(data.needs)
+	hp = clampf(float(data.hp),0,100)
+	xp=int(data.xp)
+	stat_points=int(data.points)
+	strength=int(data.strength)
+	serial=int(data.serial)
+	surface_return=Vector2i(int(data["return"][0]),int(data["return"][1]))
+	crafting = Crafting.new(inventory)
+	crafting.craft_finished.connect(func(result: Dictionary):
+		if result.get("ok",false): award_xp(4)
+		message("Üretim: "+String(result.get("status",""))))
+	switch_region(String(data.region),Vector2i(int(data.cell[0]),int(data.cell[1])))
+	death=hp<=0
+	paused_game=false
+	clear_panel()
+	refresh()
+	return OK
+
+func load_game(slot: int = 1) -> Error:
+	var result: Dictionary = SaveManager.load_slot(slot)
+	if not result.get("ok",false):
+		return int(result.get("err",ERR_CANT_OPEN)) as Error
+	return restore(result.state)
