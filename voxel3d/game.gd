@@ -358,8 +358,31 @@ func show_quest() -> void:
 
 func show_map() -> void:
 	var box := panel("Harita: " + region)
+	var image := Image.create(64,64,false,Image.FORMAT_RGB8)
+	image.fill(Color("#252e35"))
+	for z: int in range(-31,32):
+		for x: int in range(-31,32):
+			var p := Vector2i(x,z)
+			if world.inside(p):
+				var color := Color("#568456").lerp(Color("#b9be84"), float(world.height_at(p)-1)/4.0)
+				if world.cave: color = Color("#676779").lightened(float(world.height_at(p)-1)*0.08)
+				elif not world.dry(p): color = Color("#438fa8")
+				if world.reserved.has(p): color = Color("#b48b54")
+				image.set_pixel(x+32,z+32,color)
+	for value: Variant in world.objects.values():
+		var p: Vector2i = value.get_meta("cell")
+		if String(value.get_meta("kind"))=="portal":
+			image.set_pixel(p.x+32,p.y+32,Color("#bd83ff"))
+	image.set_pixel(world.player_cell.x+32,world.player_cell.y+32,Color.WHITE)
+	var map := TextureRect.new()
+	map.texture = ImageTexture.create_from_image(image)
+	map.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	map.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	map.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	map.custom_minimum_size = Vector2(220,220)
+	box.add_child(map)
 	var label := Label.new()
-	label.text = "Konum %s • seed %d\nMor yapı: mağara giriş/çıkışı" % [str(world.player_cell),SEED]
+	label.text = "Beyaz: oyuncu | Mor: mağara | Kahverengi: yapı"
 	box.add_child(label)
 
 func show_settings() -> void:
@@ -586,11 +609,16 @@ func save_game(slot: int = 1) -> Error:
 		return ERR_BUSY
 	return SaveManager.save_slot(slot,snapshot(),"TAMU Voxel")
 
+func exact_int(value: Variant, low: int, high: int) -> bool:
+	if not (value is int or value is float) or not is_finite(float(value)):
+		return false
+	return float(value) == float(int(value)) and int(value)>=low and int(value)<=high
+
 func valid_cell(v: Variant) -> bool:
 	return v is Array and v.size()==2 and (v[0] is int or v[0] is float) and (v[1] is int or v[1] is float) and absf(float(v[0]))<32 and absf(float(v[1]))<32 and float(int(v[0]))==float(v[0]) and float(int(v[1]))==float(v[1])
 
 func restore(data: Dictionary) -> Error:
-	if data.get("format")!="tamu-voxel-v1" or data.get("seed")!=SEED or not data.get("region") in ["surface","cave"] or not valid_cell(data.get("cell")) or not valid_cell(data.get("return")):
+	if data.get("format")!="tamu-voxel-v1" or not exact_int(data.get("seed"),SEED,SEED) or not data.get("region") in ["surface","cave"] or not valid_cell(data.get("cell")) or not valid_cell(data.get("return")):
 		return ERR_INVALID_DATA
 	for k: String in ["inventory","quests","regions","clock","needs"]:
 		if not data.get(k) is Dictionary:
@@ -603,12 +631,23 @@ func restore(data: Dictionary) -> Error:
 			return ERR_INVALID_DATA
 		for k: Variant in record.edits:
 			var parts := String(k).split(":")
-			if parts.size()!=2 or not parts[0].is_valid_int() or not parts[1].is_valid_int() or not valid_cell([int(parts[0]),int(parts[1])]) or not (record.edits[k] is int or record.edits[k] is float) or float(record.edits[k])<1 or float(record.edits[k])>5:
+			if parts.size()!=2 or not parts[0].is_valid_int() or not parts[1].is_valid_int() or not valid_cell([int(parts[0]),int(parts[1])]) or not (record.edits[k] is int or record.edits[k] is float) or not exact_int(record.edits[k],1,5):
 				return ERR_INVALID_DATA
 		for p: Variant in record.placed:
-			if not p is Dictionary or not p.get("kind") in ["bench","cabin"] or not valid_cell([p.get("x"),p.get("z")]) or not p.get("id") is String or not p.get("rotation") in [0,1,2,3]:
+			if not p is Dictionary or not p.get("kind") in ["bench","cabin"] or not valid_cell([p.get("x"),p.get("z")]) or not p.get("id") is String or not exact_int(p.get("rotation"),0,3):
 				return ERR_INVALID_DATA
-	for k: String in ["hp","xp","points","strength","serial"]:
+	for k: String in ["xp","points","strength","serial"]:
+		if not exact_int(data.get(k),0,2147483647):
+			return ERR_INVALID_DATA
+	for k: String in ["time_of_day","day"]:
+		if not (data.clock.get(k) is int or data.clock.get(k) is float) or not is_finite(float(data.clock[k])):
+			return ERR_INVALID_DATA
+	if not exact_int(data.clock.day,1,2147483647) or float(data.clock.time_of_day)<0 or float(data.clock.time_of_day)>=1:
+		return ERR_INVALID_DATA
+	for k: String in ["hunger","thirst"]:
+		if not (data.needs.get(k) is int or data.needs.get(k) is float) or not is_finite(float(data.needs[k])) or float(data.needs[k])<0 or float(data.needs[k])>100:
+			return ERR_INVALID_DATA
+	for k: String in ["hp"]:
 		if not (data.get(k) is int or data.get(k) is float) or not is_finite(float(data[k])) or float(data[k])<0:
 			return ERR_INVALID_DATA
 	inventory.restore_all(data.inventory)

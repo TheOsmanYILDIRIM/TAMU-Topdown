@@ -17,6 +17,9 @@ func run() -> void:
 	await process_frame
 	await physics_frame
 	check(game.ready_world,"world startup")
+	if not game.ready_world:
+		quit(1)
+		return
 	var gen = game.world.generator
 	var same = load("res://voxel3d/terrain.gd").new()
 	same.configure(20261205,false,{})
@@ -51,7 +54,36 @@ func run() -> void:
 	check(game.restore(saved)==OK,"snapshot roundtrip")
 	check(game.restore({"format":"old"})!=OK,"old save rejected")
 	check(game.save_game(9876)==OK,"disk save")
-	check(game.load_game(9876)==OK,"disk load")
+	var loaded = game.load_game(9876)
+	print("SAVE_RESTORE_RESULT=",error_string(loaded))
+	check(loaded==OK,"disk load")
+	game.show_bag()
+	game.show_craft()
+	game.show_build()
+	game.show_quest()
+	game.show_map()
+	game.show_settings()
+	check(game.overlay.get_child_count()==1,"simple screens")
+	game.clear_panel()
+	game.paused_game=true
+	var meshed := false
+	for attempt: int in range(360):
+		await physics_frame
+		if game.world.terrain.is_area_meshed(AABB(Vector3(-2,0,-2),Vector3(5,6,5))):
+			meshed=true
+			break
+	check(meshed,"native terrain mesh loaded")
+	if meshed:
+		await physics_frame
+		var ray := PhysicsRayQueryParameters3D.create(Vector3(0.5,12,0.5),Vector3(0.5,-1,0.5),1)
+		var hit := game.get_world_3d().direct_space_state.intersect_ray(ray)
+		check(not hit.is_empty(),"native terrain collision")
+		check(game.world.edit(Vector2i(-1,1),-1),"shallow terrain edit")
+		check(not game.world.edit(Vector2i(-1,1),-1),"dig limit")
+		game.state()["edits"]=game.world.heights.duplicate(true)
+		game.switch_region("cave",Vector2i.ZERO)
+		game.switch_region("surface",Vector2i.ZERO)
+		check(game.world.height_at(Vector2i(-1,1))==2,"edit persisted across regions")
 	print("TAMU_VOXEL_SMOKE_FAILURES=",failures)
 	game.free()
 	quit(1 if failures else 0)
