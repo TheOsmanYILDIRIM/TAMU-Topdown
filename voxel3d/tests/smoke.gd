@@ -47,7 +47,10 @@ func run() -> void:
 	var canopy: MeshInstance3D = game.world.tree_canopies.get("surface:tree:2:0")
 	check(is_instance_valid(canopy),"starter oak has independent canopy")
 	var canopy_center: Vector3 = canopy.to_global(canopy.get_aabb().get_center())
-	var actor := canopy_center - Vector3(0,1.8,0)
+	# Place the focus strictly below the actual expanded canopy AABB.
+	var bounds := canopy.get_aabb()
+	var below := Vector3(bounds.get_center().x,bounds.position.y-0.6,bounds.get_center().z)
+	var actor := canopy.to_global(below) - Vector3(0,0.8,0)
 	game.world.update_tree_visibility(canopy_center + Vector3(0,10,0),actor)
 	check(not canopy.visible,"camera hides player-occluding canopy")
 	game.world.update_tree_visibility(actor - Vector3(0,10,0),actor)
