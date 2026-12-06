@@ -1,5 +1,140 @@
 # Session handoff
 
+## Voxel model üretim kaydı
+
+**Aktif kapsam:** `TheOsmanYILDIRIM/TAMU-Topdown@experiment/voxel-3d`; temel HEAD `c0f8c544bc494558f908c222120bd0c1fe311227`. Bu yeni bölüm yalnız 3D model üretimi için geçerlidir; aşağıdaki tarihsel 2D/main entegrasyon raporları aynen korunur, yeni voxel modeli main'e yazma talimatı değildir. Genel görev: mevcut Avenox `tamu-topdown-bootstrap` (bu plan öncesi revision 33; güncel revision ayrıca doğrulanır). Bu dosya teknik üretim kuyruğu ve sohbet devridir, ikinci Avenox görevi değildir.
+
+**Kurallar:** [Voxel V2 üretim sözleşmesi](voxel3d/README.md#voxel-model-üretim-sözleşmesi-v2) ve AGENTS.md zorunlu. Tek nesne küpü 7,5 cm (mevcut MODEL_UNIT; arazi/navigation ayrı). Sabit kaynak üçgen/voxel sınırı yok. Önce GPT Image konsepti + açık onay, sonra gerçek kübik voxel kaynak + Godot orbit/oyun görünümü + açık model onayı, sonra kodun GitHub'a güvenli commit edilmesi. Impostor gerçek modelden bake edilir. Onaydan önce mevcut model kodu değişmez. Her sohbet kendi ID'sinin kaydını günceller, HEAD/blob sürümüyle korur, geri okur. Genel sözleşme ve ortak kodun tek yazıcısı entegrasyon sorumlusudur; claim'ler başka sohbetlerce otomatik devralınmaz. Başka sohbet için otomatik arka plan çalışması yok.
+
+**Sıradaki iş:** A01 Çam, yeni eşit küplü kaynak için GPT Image referansı ve yapraksız gövde/dal tasarımını belirleme; mevcut çam benchmarkı ve eski onaylı ağaçlar referans, silinmez. A02 ve A03 sonra ortak silüet dilini oluşturur. Kuyruk tüm önerilen varlık ailelerini içerir; ileri içerik/oynanış ve canlıların kesin kanonu ayrı kullanıcı onayı ister. Kuyrukta olmak runtime özelliği veya model onayı anlamına gelmez.
+
+### Model kuyruğu (76 tür)
+
+Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`, `model_review`, `model_approved`, `source_committed`, `integrated`, `blocked`. Her modelin sabit ID'si vardır; yeniden adlandırma mevcut ID'yi bozmaz. `queued` yeni V2 modelin henüz onaylanmadığını ifade eder, eski varlığın olmadığını değil. Varyasyon/hasat halleri gerekirse aynı kaynağa bağlanabilir; iki kez modelleme zorunlu değildir.
+
+#### Ağaçlar
+
+| ID | Model | V2 durum | Mevcut kaynak / not | Sahip |
+|---|---|---|---|---|
+| A01 | Çam | queued | foliage_cards.gd; pine_full.gd/pine_optimized.gd benchmark (yeni voxel kaynak değil) | — |
+| A02 | Meşe | queued | foliage_cards.gd; models.gd oak eski tarif | — |
+| A03 | Sarı yapraklı ağaç | queued | models.gd autumn eski voxel tarif | — |
+| A04 | Genç ağaç | queued | — | — |
+| A05 | Yaşlı ağaç | queued | — | — |
+| A06 | Kurumuş ağaç | queued | — | — |
+| A07 | Ağaç kütüğü | queued | — | — |
+| A08 | Devrilmiş ağaç | queued | — | — |
+
+#### Kayalar ve madenler
+
+| ID | Model | V2 durum | Mevcut kaynak / not | Sahip |
+|---|---|---|---|---|
+| K01 | Küçük kaya | queued | rock_models.gd rock | — |
+| K02 | Orta boy kaya | queued | — | — |
+| K03 | Büyük kaya | queued | rock_models.gd rock_large | — |
+| K04 | Yosunlu kaya | queued | rock_models.gd rock_moss | — |
+| K05 | Kayalık oluşumu | queued | — | — |
+| K06 | Demir cevheri | queued | — | — |
+| K07 | Bakır cevheri | queued | — | — |
+| K08 | Kömür yatağı | queued | — | — |
+| K09 | Büyülü kristal yatağı | queued | — | — |
+
+#### Bitki örtüsü
+
+| ID | Model | V2 durum | Mevcut kaynak / not | Sahip |
+|---|---|---|---|---|
+| B01 | Kısa çimen | queued | models.gd grass blade | — |
+| B02 | Uzun çimen | queued | — | — |
+| B03 | Eğrelti otu | queued | — | — |
+| B04 | Meyvesiz çalı | queued | — | — |
+| B05 | Meyveli çalı | queued | models.gd berry | — |
+| B06 | Beyaz çiçek | queued | models.gd flowers blade | — |
+| B07 | Sarı çiçek | queued | — | — |
+| B08 | Mor çiçek | queued | — | — |
+| B09 | Yenilebilir mantar | queued | models.gd mushrooms (tür ayrımı yok) | — |
+| B10 | Zehirli mantar | queued | — | — |
+| B11 | Sazlık | queued | — | — |
+| B12 | Nilüfer | queued | — | — |
+| B13 | Tarım bitkisi | queued | — | — |
+
+#### Oyuncu ve ekipman
+
+| ID | Model | V2 durum | Mevcut kaynak / not | Sahip |
+|---|---|---|---|---|
+| O01 | Oyuncu Core | queued | game.gd geçici Core sphere | — |
+| O02 | Kazma | queued | — | — |
+| O03 | Balta | queued | — | — |
+| O04 | Çekiç | queued | — | — |
+| O05 | Kılıç | queued | — | — |
+| O06 | Mızrak | queued | — | — |
+| O07 | Meşale | queued | — | — |
+| O08 | Kalkan | queued | — | — |
+
+#### Üretim ve yerleşim
+
+| ID | Model | V2 durum | Mevcut kaynak / not | Sahip |
+|---|---|---|---|---|
+| Y01 | Sandık | queued | models.gd chest | — |
+| Y02 | Çalışma tezgâhı | queued | models.gd bench | — |
+| Y03 | Ocak | queued | — | — |
+| Y04 | Kamp ateşi | queued | — | — |
+| Y05 | Örs | queued | — | — |
+| Y06 | Fırın | queued | — | — |
+| Y07 | Ahşap kulübe | queued | world.gd cabin kutuları | — |
+| Y08 | Modüler duvar | queued | — | — |
+| Y09 | Kapı | queued | — | — |
+| Y10 | Pencere | queued | — | — |
+| Y11 | Çatı | queued | — | — |
+| Y12 | Zemin | queued | — | — |
+| Y13 | Çit | queued | — | — |
+| Y14 | Köprü | queued | — | — |
+| Y15 | Yatak | queued | — | — |
+| Y16 | Masa | queued | — | — |
+| Y17 | Sandalye | queued | — | — |
+| Y18 | Tarım alanı | queued | — | — |
+
+#### Canlılar
+
+| ID | Model | V2 durum | Mevcut kaynak / not | Sahip |
+|---|---|---|---|---|
+| C01 | Fısıltı Tavşanı | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
+| C02 | Kabuk Sırtı | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
+| C03 | Taşkabuk | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
+| C04 | Yosun Gezginciği | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
+| C05 | İz Avcısı | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
+| C06 | Diken Omuz | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
+| C07 | Dere Pusucusu | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
+| C08 | Kırıkdiş | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
+| C09 | Saz Sırtı | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
+| C10 | Közboğaz | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
+| C11 | Taş yaratığı | queued | models.gd enemy | — |
+
+#### Keşif ve fantastik çevre
+
+| ID | Model | V2 durum | Mevcut kaynak / not | Sahip |
+|---|---|---|---|---|
+| F01 | Mağara girişi | queued | — | — |
+| F02 | Antik portal | queued | models.gd portal | — |
+| F03 | Yıkılmış sütun | queued | — | — |
+| F04 | Taş kemer | queued | — | — |
+| F05 | Antik sunak | queued | — | — |
+| F06 | Harabe duvarı | queued | — | — |
+| F07 | Terk edilmiş kamp | queued | — | — |
+| F08 | Canavar yuvası | queued | — | — |
+| F09 | Dikilitaş | queued | — | — |
+
+### Model oturum kayıtları
+
+Her çalışma sohbeti kendi model ID başlığını (ör. `### A01 — SOHBET-VOX-A01`) **ilk claim sırasında** oluşturur ve aynı başlığı sonraki iterasyonlarda günceller; ayrı paralel kayıt veya kopya görev açılmaz. Her claim, karar/onay, teslim ve kapanışta aynı modelin kuyruk satırını ve bu kaydı güncelle; yeni bağımsız olay için event_id, gerçek UTC (yoksa unknown) kullan. Çakışmada güncel HEAD'i yeniden oku ve diğer ID'lerin kayıtlarını aynen koru. Başka modelin onay veya sahiplik alanını değiştirme. Ayrı sohbetler ancak kullanıcı başlattığında çalışır.
+
+Kayıt alanları (her modelde aynı): model ID + sohbet kimliği/sahip; durum ve son sağlam aşama; başlangıç HEAD; son event_id + UTC; referans/prompt (tam metin veya gerçek kalıcı dosya ref + hash), konsept onayı (kullanıcının açık kararı ve hangi sürüm), kaynak voxel taslağı (ölçü, palet, parça tarifi, pivot, gerçek dosya/ZIP/ref + SHA varsa), reddedilen revizyonlar ve gerekçesi; model görsel onayı ve onaylanan sürüm; değişecek/kilitli kaynak yolları; kaynak commit ve blob kanıtı; gerçek Godot orbit ve oyun kamera çıktı ref'leri; grid/mesh test ve CI sonucu; impostor/entegrasyon ve Android doğrulaması (ayrı); engel varsa gerekçe; sıradaki tek somut adım. Kayıtta özel konuşma kopyaları veya sırlar bulunmaz. Kaynak kodu onaydan önce üretim dalına commit edilmez; taslak ZIP gerekiyorsa kullanıcıya teslim edilip gerçek aktarım yolu kaydedilir. Yeni sohbet kayıp taslağın var olduğunu varsaymaz.
+
+**Kurulum olayı:** `tamu_voxel_workflow_v2_20261206`, UTC unknown. 76 model türü için sıra ve sabit ID tanımlandı; hiçbir model V2 onayı almış, claim edilmiş veya yeni kodu commit edilmiş sayılmaz. Başlangıç kaynakları korunur. Kullanıcı yeni sohbette "TAMU voxel model üretimine devam et" diyerek bu dalın kaydını açtırabilir veya doğrudan ID seçebilir. 
+
+---
+
+## Tarihsel 2D/main çalışma kayıtları
+
 ## Current slice
 A single-room prototype with arrow and tap-to-move input, exact tap selection and a range indicator. Placeholder shapes only.
 
