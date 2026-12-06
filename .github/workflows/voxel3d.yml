@@ -34,7 +34,7 @@ jobs:
       - name: Validate approved nature models and textures
         run: |
           set -euo pipefail
-          for script in models_test bark_test texture_budget pine_test tree_volume_test rock_test; do
+          for script in models_test bark_test texture_budget pine_test tree_volume_test rock_test a01_pine_test; do
             timeout 75 godot --headless --path . -s "res://voxel3d/tests/${script}.gd" 2>&1 | tee "$RUNNER_TEMP/${script}.log"
             if grep -E 'SCRIPT ERROR|Parse Error|FAIL:|SHADER ERROR' "$RUNNER_TEMP/${script}.log"; then exit 1; fi
           done
