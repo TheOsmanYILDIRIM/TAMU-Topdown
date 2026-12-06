@@ -17,7 +17,7 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 | ID | Model | V2 durum | Mevcut kaynak / not | Sahip |
 |---|---|---|---|---|
 | A01 | Çam | source_committed | data/A01_pine.json + data/a01_pine.gd; mevcut runtime korunuyor | SOHBET-VOX-A01 |
-| A02 | Meşe | queued | foliage_cards.gd; models.gd oak eski tarif | — |
+| A02 | Meşe | claimed | foliage_cards.gd; models.gd oak eski tarif | SOHBET-VOX-A02 |
 | A03 | Sarı yapraklı ağaç | queued | models.gd autumn eski voxel tarif | — |
 | A04 | Genç ağaç | queued | — | — |
 | A05 | Yaşlı ağaç | queued | — | — |
@@ -125,7 +125,16 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 
 ### Model oturum kayıtları
 
-Her çalışma sohbeti kendi model ID başlığını (ör. `### A01 — SOHBET-VOX-A01`) **ilk claim sırasında** oluşturur ve aynı başlığı sonraki iterasyonlarda günceller; ayrı paralel kayıt veya kopya görev açılmaz. Her claim, karar/onay, teslim ve kapanışta aynı modelin kuyruk satırını ve bu kaydı güncelle; yeni bağımsız olay için event_id, gerçek UTC (yoksa unknown) kullan. Çakışmada güncel HEAD'i yeniden oku ve diğer ID'lerin kayıtlarını aynen koru. Başka modelin onay veya sahiplik alanını değiştirme. Ayrı sohbetler ancak kullanıcı başlattığında çalışır.
+Her çalışma sohbeti kendi model ID başlığını (ör. `### A02 — SOHBET-VOX-A02
+
+- Sahip: SOHBET-VOX-A02. Durum: `claimed`; son sağlam aşama: A02 kuyruktan alındı, ilk konsept hazırlanıyor. Başlangıç HEAD: `bfac19dc2b58904d83ff0549abd4d6e19185f8d2`.
+- Event: `tamu_vox_a02_claim_concept01_20261206`; UTC unknown.
+- Konsept V01 istemi: One isolated mature but not ancient oak tree for TAMU, refined semi-realistic fine-grain voxel game asset. Orthographic three-quarter isometric view, entire tree on plain neutral gray background, no base or other objects, no text. Every surface built from visibly equal axis-aligned cubic cells; natural broad spreading irregular crown, 5–7 individually readable lobed foliage clusters with narrow air gaps, each cluster sculpted in deliberate stepped tiers, not solid spheres, giant cubes, random noise or pine-like shelves. Strong moderately thick branching trunk with a few exposed roots, gently asymmetric forked branches visible beneath crown, natural tapered branching. Muted olive and moss green foliage, darker interior and lighter outer coherent color regions, matte warm gray-brown bark with subtle vertical tonal bands, soft neutral studio lighting; elegant silhouette, not cartoon or Minecraft-like. No fake dimensions, no labels, no leaf cards or smooth geometry.
+- 5 cm ortak grid; gövde, kökler, ana dallar ve bağımsız yaprak kümeleri ayrı parça ID/parent/pivot ile tasarlanacak. A01 ve eski oak runtime korunur. Önerilen taç biçimi ve 5–7 küme henüz kullanıcı onayı değil.
+- Referans: bu sohbetin GPT Image konsept adayı üretilecek; kalıcı dosya/hash henüz yok. Konsept/model onayı, gerçek voxel kaynak, Godot orbit/oyun kamerası, CI, impostor, entegrasyon ve Android henüz yok. Kaynak yolları onaydan sonra belirlenir.
+- Sıradaki tek adım: V01 konsepti üret ve açık kullanıcı görsel onayı al; ardından yapraksız iskelet.
+
+### A01 — SOHBET-VOX-A01`) **ilk claim sırasında** oluşturur ve aynı başlığı sonraki iterasyonlarda günceller; ayrı paralel kayıt veya kopya görev açılmaz. Her claim, karar/onay, teslim ve kapanışta aynı modelin kuyruk satırını ve bu kaydı güncelle; yeni bağımsız olay için event_id, gerçek UTC (yoksa unknown) kullan. Çakışmada güncel HEAD'i yeniden oku ve diğer ID'lerin kayıtlarını aynen koru. Başka modelin onay veya sahiplik alanını değiştirme. Ayrı sohbetler ancak kullanıcı başlattığında çalışır.
 
 Kayıt alanları (her modelde aynı): model ID + sohbet kimliği/sahip; durum ve son sağlam aşama; başlangıç HEAD; son event_id + UTC; referans/prompt (tam metin veya gerçek kalıcı dosya ref + hash), konsept onayı (kullanıcının açık kararı ve hangi sürüm), kaynak voxel taslağı (ölçü, palet, parça tarifi, pivot, gerçek dosya/ZIP/ref + SHA varsa), reddedilen revizyonlar ve gerekçesi; model görsel onayı ve onaylanan sürüm; değişecek/kilitli kaynak yolları; kaynak commit ve blob kanıtı; gerçek Godot orbit ve oyun kamera çıktı ref'leri; grid/mesh test ve CI sonucu; impostor/entegrasyon ve Android doğrulaması (ayrı); engel varsa gerekçe; sıradaki tek somut adım. Kayıtta özel konuşma kopyaları veya sırlar bulunmaz. Kaynak kodu onaydan önce üretim dalına commit edilmez; taslak ZIP gerekiyorsa kullanıcıya teslim edilip gerçek aktarım yolu kaydedilir. Yeni sohbet kayıp taslağın var olduğunu varsaymaz.
 
