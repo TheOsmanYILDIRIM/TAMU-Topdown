@@ -176,7 +176,7 @@ func _start(shadows: bool) -> void:
 		return
 	with_shadows = shadows
 	manual_step = false
-	stages = [0,16,64] if ci else COUNTS.duplicate()
+	stages.assign([0,16,64] if ci else COUNTS)
 	stage = 0
 	best_30 = -1
 	best_60 = -1
@@ -195,7 +195,7 @@ func _next_manual() -> void:
 		feedback.text = "En yüksek yoğunluk zaten seçildi."
 		return
 	manual_step = true
-	stages = [COUNTS[i]]
+	stages.assign([COUNTS[i]])
 	stage = 0
 	best_30 = -1
 	best_60 = -1
