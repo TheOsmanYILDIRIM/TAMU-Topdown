@@ -2,7 +2,10 @@ extends RefCounted
 class_name TamuVoxelModels
 ## Original, editable voxel recipes. Coordinates are local integer model cells;
 ## no external mesh files, one cached greedy surface per visual part.
+## Legacy recipe unit: preserve existing meshes and physical sizes.
 const MODEL_UNIT := 0.075
+## Mandatory equal-cube lattice for newly authored V2 models.
+const V2_MODEL_UNIT := 0.05
 const Rocks = preload("res://voxel3d/rock_models.gd")
 static var cache: Dictionary = {}
 static var material: ShaderMaterial
