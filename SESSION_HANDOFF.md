@@ -16,7 +16,7 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 
 | ID | Model | V2 durum | Mevcut kaynak / not | Sahip |
 |---|---|---|---|---|
-| A01 | Çam | queued | foliage_cards.gd; pine_full.gd/pine_optimized.gd benchmark (yeni voxel kaynak değil) | — |
+| A01 | Çam | concept_review | foliage_cards.gd; pine_full.gd/pine_optimized.gd benchmark (yeni voxel kaynak değil) | SOHBET-VOX-A01 |
 | A02 | Meşe | queued | foliage_cards.gd; models.gd oak eski tarif | — |
 | A03 | Sarı yapraklı ağaç | queued | models.gd autumn eski voxel tarif | — |
 | A04 | Genç ağaç | queued | — | — |
@@ -128,6 +128,15 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 Her çalışma sohbeti kendi model ID başlığını (ör. `### A01 — SOHBET-VOX-A01`) **ilk claim sırasında** oluşturur ve aynı başlığı sonraki iterasyonlarda günceller; ayrı paralel kayıt veya kopya görev açılmaz. Her claim, karar/onay, teslim ve kapanışta aynı modelin kuyruk satırını ve bu kaydı güncelle; yeni bağımsız olay için event_id, gerçek UTC (yoksa unknown) kullan. Çakışmada güncel HEAD'i yeniden oku ve diğer ID'lerin kayıtlarını aynen koru. Başka modelin onay veya sahiplik alanını değiştirme. Ayrı sohbetler ancak kullanıcı başlattığında çalışır.
 
 Kayıt alanları (her modelde aynı): model ID + sohbet kimliği/sahip; durum ve son sağlam aşama; başlangıç HEAD; son event_id + UTC; referans/prompt (tam metin veya gerçek kalıcı dosya ref + hash), konsept onayı (kullanıcının açık kararı ve hangi sürüm), kaynak voxel taslağı (ölçü, palet, parça tarifi, pivot, gerçek dosya/ZIP/ref + SHA varsa), reddedilen revizyonlar ve gerekçesi; model görsel onayı ve onaylanan sürüm; değişecek/kilitli kaynak yolları; kaynak commit ve blob kanıtı; gerçek Godot orbit ve oyun kamera çıktı ref'leri; grid/mesh test ve CI sonucu; impostor/entegrasyon ve Android doğrulaması (ayrı); engel varsa gerekçe; sıradaki tek somut adım. Kayıtta özel konuşma kopyaları veya sırlar bulunmaz. Kaynak kodu onaydan önce üretim dalına commit edilmez; taslak ZIP gerekiyorsa kullanıcıya teslim edilip gerçek aktarım yolu kaydedilir. Yeni sohbet kayıp taslağın var olduğunu varsaymaz.
+
+### A01 — SOHBET-VOX-A01
+
+- Sahip: SOHBET-VOX-A01, bu çalışma sohbeti. Durum: `concept_review`; son sağlam aşama: V2 sözleşmesi ve referans adayı üretimi. Başlangıç HEAD: `e1e37b02967263729fc98a63c6297893acb0d885`.
+- Event: `tamu_vox_a01_concept_20261206_193228`; UTC 2026-12-06T19:32:28Z (kayıt hazırlığı).
+- Konsept: A01 çam, gerçek eşit 7,5 cm küpler, doğal oranlar, mat renk, kontrollü asimetri, önce yapraksız gövde/dallar; kodla yeniden üretilebilir izometrik görünüm. Yaklaşık 4 m boy tasarım önerisi, onaylanmadı.
+- Referans adayı: GPT Image gen_id `46ef77ba-cd30-4048-8032-604c2de10944`, sohbet dosyası `file_00000000dca482109ed693fcb32e5381`, SHA-256 `e9e74d5863083c55deb7c8b5bdcea3d066e5cc0a671f4ab4a75bd3d069a37de6`. Görsel üretim panosu içeriyor; üzerindeki 24 küp/1,8 m ve yaklaşık 520 küp ifadeleri kaynak verisi veya doğrulanmış ölçü değildir. Ayrı kalıcı repo görseli yok; gerekiyorsa kullanıcı referansı tekrar yükler.
+- Konsept/model onayı: bekliyor. Voxel kaynak, Godot orbit/oyun renderı, grid/mesh testi, CI, impostor ve Android doğrulaması: henüz yok. Mevcut çam kodu korunuyor. A01 kaynak yolu tasarım onayından sonra kesinleştirilecek; ortak runtime dosyaları değişmedi.
+- Sıradaki tek adım: referans görünümü ve gerçek boyut netleşince onaylı yapraksız gövdeyi gerçek kübik kaynak olarak kodla.
 
 **Kurulum olayı:** `tamu_voxel_workflow_v2_20261206`, UTC unknown. 76 model türü için sıra ve sabit ID tanımlandı; hiçbir model V2 onayı almış, claim edilmiş veya yeni kodu commit edilmiş sayılmaz. Başlangıç kaynakları korunur. Kullanıcı yeni sohbette "TAMU voxel model üretimine devam et" diyerek bu dalın kaydını açtırabilir veya doğrudan ID seçebilir. 
 
