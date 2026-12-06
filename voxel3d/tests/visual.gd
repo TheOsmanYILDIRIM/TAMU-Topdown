@@ -1,4 +1,5 @@
 extends SceneTree
+const Trees = preload("res://voxel3d/voxel_trees.gd")
 
 func _initialize() -> void:
 	call_deferred("capture")
@@ -29,13 +30,40 @@ func capture() -> void:
 		var ready := false
 		for i: int in range(480):
 			await physics_frame
-			if game.world.terrain.is_area_meshed(AABB(Vector3(-50,0,-50),Vector3(100,16,100))) and viewport_ground_ready(game):
+			if game.tree_bake_finished and game.world.terrain.is_area_meshed(AABB(Vector3(-50,0,-50),Vector3(100,16,100))) and viewport_ground_ready(game):
 				ready=true
 				break
 		if not ready:
 			push_error("CAPTURE_TERRAIN_NOT_READY "+area)
 			quit(1)
 			return
+		if area == "surface":
+			if not game.tree_bake_ok or Trees.baked.size() != 2:
+				push_error("CAPTURE_FAILED approved tree bake")
+				quit(1)
+				return
+			var families: Dictionary = {}
+			for value: Variant in game.world.objects.values():
+				var body := value as Node3D
+				if not body.has_meta("voxel_tree_v2"): continue
+				var card := body.get_node_or_null("VoxelImpostor") as MeshInstance3D
+				var shadow := body.get_node_or_null("VoxelShadow") as MeshInstance3D
+				if card == null or shadow == null or not card.mesh is QuadMesh or not shadow.mesh is QuadMesh:
+					push_error("CAPTURE_FAILED missing world impostor")
+					quit(1)
+					return
+				families[str(body.get_meta("voxel_tree_v2"))] = true
+			if families.size() != 2:
+				push_error("CAPTURE_FAILED missing species")
+				quit(1)
+				return
+			for family: String in ["pine","oak"]:
+				var baked_image: Image = Trees.baked[family]["color"]["image"]
+				if baked_image.save_png("res://voxel-captures/"+family+"-approved.png") != OK:
+					push_error("CAPTURE_FAILED tree image")
+					quit(1)
+					return
+			print("TAMU_APPROVED_WORLD_TREES_OK")
 		for i: int in range(12):
 			await RenderingServer.frame_post_draw
 		var image := root.get_texture().get_image()

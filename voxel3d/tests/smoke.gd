@@ -1,5 +1,6 @@
 extends SceneTree
 const S = preload("res://voxel3d/scale.gd")
+const Trees = preload("res://voxel3d/voxel_trees.gd")
 var failures := 0
 func check(ok: bool, description: String) -> void:
 	if not ok:
@@ -27,20 +28,29 @@ func run() -> void:
 	if not game.ready_world:
 		quit(1)
 		return
-	var pine_count:=0
-	var valid_pines:=true
+	var families: Dictionary = {}
+	var valid_trees := true
 	for value: Variant in game.world.objects.values():
-		var node:=value as StaticBody3D
-		if node.get_meta("tree_family","")!="pine": continue
-		pine_count+=1
-		var pine_crown:=node.get_node_or_null("PineCrown") as MeshInstance3D
-		var pine_trunk:=node.get_node_or_null("PineTrunk") as MeshInstance3D
-		if pine_crown==null or pine_trunk==null or not pine_crown.has_meta("foliage_cards") or pine_crown.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size()!=114:
-			valid_pines=false
-	check(pine_count>0 and valid_pines,"spawned pine trees use real radial 3D crowns")
+		var node := value as StaticBody3D
+		var family := str(node.get_meta("tree_family",""))
+		if not family in ["pine","oak"]: continue
+		families[family] = int(families.get(family,0)) + 1
+		var crown := node.get_node_or_null("VoxelFoliage") as MeshInstance3D
+		var wood := node.get_node_or_null("VoxelWood") as MeshInstance3D
+		if crown == null or wood == null or node.get_meta("voxel_tree_v2","") != family:
+			valid_trees = false
+			continue
+		var data := Trees.source(family)
+		if not is_same(crown.mesh,data["foliage"]) or not is_same(wood.mesh,data["wood"]) or crown.scale != Vector3.ONE or wood.scale != Vector3.ONE:
+			valid_trees = false
+	check(families.has("pine") and families.has("oak") and valid_trees,"world uses both approved cached 5cm voxel trees")
 	var canopy: MeshInstance3D = game.world.tree_canopies.get("surface:tree:2:0")
-	check(is_instance_valid(canopy) and not canopy.visible,"camera hides player-occluding canopy")
-	game.world.update_tree_visibility(Vector3(-17,17,-17),game.player.position)
+	check(is_instance_valid(canopy),"starter oak has independent canopy")
+	var canopy_center: Vector3 = canopy.to_global(canopy.get_aabb().get_center())
+	var actor := canopy_center - Vector3(0,1.8,0)
+	game.world.update_tree_visibility(canopy_center + Vector3(0,10,0),actor)
+	check(not canopy.visible,"camera hides player-occluding canopy")
+	game.world.update_tree_visibility(actor - Vector3(0,10,0),actor)
 	check(canopy.visible,"canopy restored when not occluding")
 	game.camera_follow()
 	var gen = game.world.generator

@@ -3,6 +3,7 @@ const Generator = preload("res://voxel3d/terrain.gd")
 const S = preload("res://voxel3d/scale.gd")
 const Models = preload("res://voxel3d/models.gd")
 const Foliage = preload("res://voxel3d/foliage_cards.gd")
+const VoxelTrees = preload("res://voxel3d/voxel_trees.gd")
 const LIMIT := S.NAV_HALF
 var generator: Generator
 var terrain: VoxelTerrain
@@ -299,23 +300,21 @@ func spawn_object(id: String, kind: String, p: Vector2i, block: bool = true) -> 
 			# Stable family selection; the first tutorial tree is the broadleaf variant.
 			var family: String = ["oak","pine","autumn"][posmod(p.x*17+p.y*11,3)]
 			if p==Vector2i(2,0): family="oak"
-			if family=="oak":
-				Foliage.trunk(root)
-				root.rotation.y=posmod(p.x*3+p.y*7,4)*PI*0.5
-				tree_canopies[id]=Foliage.instance(root)
-			elif family=="pine":
-				Foliage.pine_trunk(root,pine_bark_uv_scale)
-				shape.size.y=4.0
-				pick.position.y=2.0
-				tree_canopies[id]=Foliage.pine_crown(root)
+			if family in ["oak","pine"]:
+				# Authored 5cm voxels; fixed orientation matches the game-camera impostor.
+				tree_canopies[id]=VoxelTrees.spawn(root,family)
+				if family=="pine":
+					shape.size.y=4.0
+					pick.position.y=2.0
 			else:
 				Models.instance(root,family+"_trunk")
 				tree_canopies[id]=Models.instance(root,family+"_canopy")
 				root.rotation.y=posmod(p.x*3+p.y*7,4)*PI*0.5
 			root.set_meta("tree_family",family)
 			var visual_scale := 1.0 if p==Vector2i(2,0) else 0.87+float(posmod(p.x*11+p.y*23,5))*0.065
-			for child: Node in root.get_children():
-				if child is MeshInstance3D: child.scale=Vector3.ONE*visual_scale
+			if family=="autumn":
+				for child: Node in root.get_children():
+					if child is MeshInstance3D: child.scale=Vector3.ONE*visual_scale
 		"stone":
 			var rock_kind: String = "rock" if cave else (["rock","rock_moss","rock_large"][posmod(p.x*17+p.y*11,3)])
 			if not cave and p==Vector2i(0,3): rock_kind="rock_moss"
@@ -442,6 +441,13 @@ func update_tree_visibility(camera_pos: Vector3, actor_pos: Vector3) -> void:
 		var canopy := value as MeshInstance3D
 		if not is_instance_valid(canopy):
 			continue
+		var body := canopy.get_parent() as Node3D
+		if body.has_meta("voxel_tree_v2"):
+			var hidden := false
+			if canopy.global_position.distance_squared_to(focus) <= 25.0:
+				hidden = canopy.get_aabb().grow(0.25).intersects_segment(canopy.to_local(focus),canopy.to_local(camera_pos)) != null
+			VoxelTrees.set_occluded(body,hidden)
+			continue
 		var offset := canopy.global_position-focus
 		if offset.length_squared()>25.0:
 			canopy.visible=true
@@ -452,3 +458,19 @@ func update_tree_visibility(camera_pos: Vector3, actor_pos: Vector3) -> void:
 		# Test the actual canopy bounds, expanded for the projected radius of the Core.
 		var bounds := canopy.get_aabb().grow(0.25)
 		canopy.visible = bounds.intersects_segment(canopy.to_local(focus),canopy.to_local(camera_pos)) == null
+
+func refresh_tree_impostors() -> void:
+	for value: Variant in objects.values():
+		var body := value as Node3D
+		if is_instance_valid(body) and body.has_meta("voxel_tree_v2"):
+			VoxelTrees.install(body)
+
+func update_tree_light(daylight: float, sun_basis: Basis) -> void:
+	VoxelTrees.set_lighting(daylight)
+	var orientation := Basis.looking_at(-sun_basis.z,Vector3.UP)
+	for value: Variant in objects.values():
+		var body := value as Node3D
+		if is_instance_valid(body):
+			var shadow := body.get_node_or_null("VoxelShadow") as MeshInstance3D
+			if shadow != null:
+				shadow.basis = orientation

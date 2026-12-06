@@ -1,0 +1,174 @@
+extends RefCounted
+## Approved sources at their authored 5cm scale. Cache by species, not instance.
+const Models = preload("res://voxel3d/models.gd")
+const Pine = preload("res://voxel3d/data/a01_pine.gd")
+const Oak = preload("res://voxel3d/data/a02_oak.gd")
+const VIEW_DIR := Vector3(17, 16.9, 17)
+const BAKE_LIGHT := Vector3(-48, -40, 0)
+const SIZE := 512
+static var sources: Dictionary = {}
+static var baked: Dictionary = {}
+static var bark: ShaderMaterial
+
+static func source(family: String) -> Dictionary:
+	if sources.has(family):
+		return sources[family]
+	var data: Dictionary = Pine.read_source() if family == "pine" else Oak.read_source()
+	var wood := Models.new()
+	var leaves := Models.new()
+	wood.unit = Models.V2_MODEL_UNIT
+	leaves.unit = Models.V2_MODEL_UNIT
+	for part: Dictionary in data["parts"]:
+		var builder: TamuVoxelModels = leaves if part["kind"] == "foliage" else wood
+		for row: Array in part["cells"]:
+			var p := Vector3i(int(row[0]), int(row[1]), int(row[2]))
+			builder.cells[p] = Color(str(data["palette"][int(row[3])]))
+	var wm := wood.bake()
+	var lm := leaves.bake()
+	if bark == null:
+		bark = ShaderMaterial.new()
+		bark.shader = preload("res://voxel3d/voxel_tree_bark.gdshader")
+		bark.set_shader_parameter("bark_detail", preload("res://voxel3d/bark_detail.png"))
+	wm.surface_set_material(0, bark)
+	var full := ArrayMesh.new()
+	for mesh: ArrayMesh in [wm, lm]:
+		full.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mesh.surface_get_arrays(0))
+		full.surface_set_material(full.get_surface_count() - 1, mesh.surface_get_material(0))
+	sources[family] = {"wood": wm, "foliage": lm, "full": full}
+	return sources[family]
+
+static func spawn(root: Node3D, family: String) -> MeshInstance3D:
+	var data := source(family)
+	root.set_meta("voxel_tree_v2", family)
+	var wood := MeshInstance3D.new()
+	wood.name = "VoxelWood"
+	wood.mesh = data["wood"]
+	root.add_child(wood)
+	var crown := MeshInstance3D.new()
+	crown.name = "VoxelFoliage"
+	crown.mesh = data["foliage"]
+	root.add_child(crown)
+	install(root)
+	return crown
+
+## Project all corners of the source bounds to fit a square, padded capture.
+static func frame(mesh: Mesh, direction: Vector3) -> Dictionary:
+	var bounds := mesh.get_aabb()
+	var center := bounds.get_center()
+	var basis := Basis.looking_at(-direction.normalized(), Vector3.UP)
+	var half := 0.0
+	for i: int in range(8):
+		var p := basis.inverse() * (bounds.get_endpoint(i) - center)
+		half = maxf(half, maxf(absf(p.x), absf(p.y)))
+	return {"center": center, "basis": basis, "span": half * 2.24}
+
+static func capture(host: Node, mesh: Mesh, direction: Vector3, light_basis: Basis, is_shadow: bool) -> Dictionary:
+	var fit := frame(mesh, direction)
+	var vp := SubViewport.new()
+	vp.size = Vector2i(SIZE, SIZE)
+	vp.own_world_3d = true
+	vp.transparent_bg = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	host.add_child(vp)
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color(0, 0, 0, 0)
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color("#e0dfca")
+	env.environment.ambient_light_energy = 0.65
+	vp.add_child(env)
+	var light := DirectionalLight3D.new()
+	light.basis = light_basis
+	light.light_color = Color("#fff0d5")
+	light.shadow_enabled = not is_shadow
+	light.directional_shadow_max_distance = 24.0
+	vp.add_child(light)
+	var model := MeshInstance3D.new()
+	model.mesh = mesh
+	vp.add_child(model)
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = float(fit["span"])
+	cam.far = 24.0
+	vp.add_child(cam)
+	var center: Vector3 = fit["center"]
+	cam.position = center + direction.normalized() * 10.0
+	cam.look_at(center, Vector3.UP)
+	cam.current = true
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var img: Image = vp.get_texture().get_image()
+	vp.queue_free()
+	if img == null or img.is_empty():
+		return {}
+	img.convert(Image.FORMAT_RGBA8)
+	var used := img.get_used_rect()
+	if used.size.x < 20 or used.size.y < 20 or used.position.x <= 0 or used.position.y <= 0 or used.end.x >= SIZE or used.end.y >= SIZE:
+		return {}
+	img.fix_alpha_edges()
+	img.generate_mipmaps()
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://voxel3d/voxel_tree_impostor.gdshader")
+	material.set_shader_parameter("tree_image", ImageTexture.create_from_image(img))
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * float(fit["span"])
+	quad.material = material
+	fit["mesh"] = quad
+	fit["image"] = img
+	return fit
+
+## Called once from the persistent game node; the headless tests use actual source meshes.
+static func prepare(host: Node) -> bool:
+	if baked.size() == 2:
+		return true
+	var light_basis := Basis.from_euler(BAKE_LIGHT * PI / 180.0)
+	for family: String in ["pine", "oak"]:
+		var mesh: Mesh = source(family)["full"]
+		var color := await capture(host, mesh, VIEW_DIR, light_basis, false)
+		var shadow := await capture(host, mesh, light_basis.z, light_basis, true)
+		if color.is_empty() or shadow.is_empty():
+			baked.clear()
+			push_warning("TAMU_TREE_BAKE_FAILED " + family + "; using actual voxel mesh")
+			return false
+		baked[family] = {"color": color, "shadow": shadow}
+		print("TAMU_TREE_BAKE_OK ", family)
+	return true
+
+static func install(root: Node3D) -> void:
+	var family := str(root.get_meta("voxel_tree_v2", ""))
+	if not baked.has(family) or root.has_node("VoxelImpostor"):
+		return
+	for kind: String in ["color", "shadow"]:
+		var data: Dictionary = baked[family][kind]
+		var node := MeshInstance3D.new()
+		node.name = "VoxelImpostor" if kind == "color" else "VoxelShadow"
+		node.mesh = data["mesh"]
+		node.position = data["center"]
+		node.basis = data["basis"]
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if kind == "color" else GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		root.add_child(node)
+	set_occluded(root, bool(root.get_meta("voxel_canopy_hidden", false)))
+
+static func set_occluded(root: Node3D, hidden: bool) -> void:
+	root.set_meta("voxel_canopy_hidden", hidden)
+	var card := root.get_node_or_null("VoxelImpostor") as MeshInstance3D
+	var shadow := root.get_node_or_null("VoxelShadow") as MeshInstance3D
+	var wood := root.get_node("VoxelWood") as MeshInstance3D
+	var crown := root.get_node("VoxelFoliage") as MeshInstance3D
+	if card == null:
+		wood.visible = true
+		crown.visible = not hidden
+		return
+	card.visible = not hidden
+	shadow.visible = not hidden
+	wood.visible = hidden
+	crown.visible = false
+
+## Fixed-view baked lighting is approximated with a shared day/night tint.
+## The light-facing shadow silhouette rotates with the sun; its baked shape is fixed.
+static func set_lighting(daylight: float) -> void:
+	for data: Dictionary in baked.values():
+		var quad: QuadMesh = data["color"]["mesh"]
+		var material := quad.material as ShaderMaterial
+		material.set_shader_parameter("light_factor", clampf(0.40 + daylight * 0.60, 0.40, 1.0))

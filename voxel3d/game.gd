@@ -1,5 +1,6 @@
 extends Node3D
 const World = preload("res://voxel3d/world.gd")
+const VoxelTrees = preload("res://voxel3d/voxel_trees.gd")
 const S = preload("res://voxel3d/scale.gd")
 const Inventory = preload("res://scripts/inventory_bridge.gd")
 const Crafting = preload("res://scripts/crafting_adapter.gd")
@@ -47,6 +48,8 @@ var enemy_nav_revision: int = -1
 var attack_cooldown: float = 0.0
 var paused_game := false
 var ready_world := false
+var tree_bake_finished := false
+var tree_bake_ok := false
 var refresh_timer: float = 0.0
 var death := false
 
@@ -77,11 +80,23 @@ func _ready() -> void:
 	camera.current = true
 	make_ui()
 	switch_region("surface", Vector2i.ZERO)
+	call_deferred("_prepare_tree_impostors")
 	crafting.craft_finished.connect(func(result: Dictionary):
 		if result.get("ok", false):
 			award_xp(4)
 		message("Üretim: " + String(result.get("status", ""))))
 	refresh()
+
+func _prepare_tree_impostors() -> void:
+	if DisplayServer.get_name() == "headless":
+		tree_bake_finished = true
+		return
+	tree_bake_ok = await VoxelTrees.prepare(self)
+	tree_bake_finished = true
+	if is_instance_valid(world):
+		world.refresh_tree_impostors()
+		camera_follow()
+		apply_lighting()
 
 func state() -> Dictionary:
 	return regions[region]
@@ -645,6 +660,8 @@ func apply_lighting() -> void:
 	sun.light_energy = 0.38 if region=="cave" else daylight*0.82
 	sun.rotation_degrees.x = -38.0-daylight*28.0
 	env.environment.ambient_light_energy = 0.45 if region=="cave" else 0.30+daylight*0.32
+	if is_instance_valid(world):
+		world.update_tree_light(daylight,sun.basis)
 
 func refresh() -> void:
 	hud.text = "%s | Gün %d %02d:00\nCan %d   Açlık %d   Su %d\nOdun %d  Tahta %d  Taş %d  Meyve %d\nTezgâh %d  | Sv %d XP %d" % ["Mağara" if region=="cave" else "TAMU",clock.day,int(clock.time_of_day*24),hp,needs.hunger,needs.thirst,inventory.count(inventory.bag),inventory.count_item(inventory.bag,&"core:wood_plank"),inventory.count_item(inventory.bag,&"core:stone"),inventory.count_item(inventory.bag,&"tamu:berry"),inventory.count_item(inventory.bag,&"core:workbench"),1+int(xp/25),xp]
