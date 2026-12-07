@@ -38,7 +38,7 @@ func capture() -> void:
 			quit(1)
 			return
 		if area == "surface":
-			if not game.tree_bake_ok or Trees.baked.size() != 2 or (OS.get_environment("TAMU_REQUIRE_PACKAGED")=="1" and Trees.bake_origin!="packaged"):
+			if not game.tree_bake_ok or Trees.baked.size() != Trees.FAMILIES.size() or (OS.get_environment("TAMU_REQUIRE_PACKAGED")=="1" and Trees.bake_origin!="packaged"):
 				push_error("CAPTURE_FAILED approved tree bake")
 				quit(1)
 				return
@@ -71,19 +71,19 @@ func capture() -> void:
 					quit(1)
 					return
 				actual += color_node.multimesh.visible_instance_count
-			if families.size() != 2 or installed!=game.world.tree_impostor_total or active!=actual or active!=game.world.tree_impostor_count or game.world.tree_batches.size()>=installed:
+			if families.size() != Trees.FAMILIES.size() or installed!=game.world.tree_impostor_total or active!=actual or active!=game.world.tree_impostor_count or game.world.tree_batches.size()>=installed:
 
 				push_error("CAPTURE_FAILED missing species")
 				quit(1)
 				return
-			for family: String in ["pine","oak"]:
+			for family: String in Trees.FAMILIES:
 				var baked_image: Image = Trees.baked[family]["color"]["image"]
 				if baked_image.save_png("res://voxel-captures/"+family+"-approved.png") != OK:
 					push_error("CAPTURE_FAILED tree image")
 					quit(1)
 					return
 			DirAccess.make_dir_recursive_absolute("res://voxel-captures/baked")
-			for family: String in ["pine","oak"]:
+			for family: String in Trees.FAMILIES:
 				for kind: String in ["color","shadow"]:
 					var pixels: Image = Trees.baked[family][kind]["image"]
 					if ResourceSaver.save(pixels,"res://voxel-captures/baked/"+family+"-"+kind+".res")!=OK:

@@ -338,21 +338,12 @@ func spawn_object(id: String, kind: String, p: Vector2i, block: bool = true) -> 
 			# Stable family selection; the first tutorial tree is the broadleaf variant.
 			var family: String = ["oak","pine","autumn"][posmod(p.x*17+p.y*11,3)]
 			if p==Vector2i(2,0): family="oak"
-			if family in ["oak","pine"]:
-				# Authored 5cm voxels; fixed orientation matches the game-camera impostor.
-				tree_canopies[id]=VoxelTrees.spawn(root,family)
-				if family=="pine":
-					shape.size.y=4.0
-					pick.position.y=2.0
-			else:
-				Models.instance(root,family+"_trunk")
-				tree_canopies[id]=Models.instance(root,family+"_canopy")
-				root.rotation.y=posmod(p.x*3+p.y*7,4)*PI*0.5
+			# Authored 5cm voxels; fixed orientation matches the game-camera impostor.
+			tree_canopies[id]=VoxelTrees.spawn(root,family)
+			if family=="pine":
+				shape.size.y=4.0
+				pick.position.y=2.0
 			root.set_meta("tree_family",family)
-			var visual_scale := 1.0 if p==Vector2i(2,0) else 0.87+float(posmod(p.x*11+p.y*23,5))*0.065
-			if family=="autumn":
-				for child: Node in root.get_children():
-					if child is MeshInstance3D: child.scale=Vector3.ONE*visual_scale
 		"stone":
 			var rock_kind: String = "rock" if cave else (["rock","rock_moss","rock_large"][posmod(p.x*17+p.y*11,3)])
 			if not cave and p==Vector2i(0,3): rock_kind="rock_moss"

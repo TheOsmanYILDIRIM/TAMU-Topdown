@@ -187,7 +187,7 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	world.player_cell = spawn
 	world.rebuild_navigation()
 	world.rebuild_decor()
-	if VoxelTrees.baked.size()==2:
+	if VoxelTrees.baked.size()==VoxelTrees.FAMILIES.size():
 		world.refresh_tree_impostors()
 	camera_follow()
 	ready_world = true
