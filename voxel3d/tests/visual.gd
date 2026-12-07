@@ -1,5 +1,6 @@
 extends SceneTree
 const Trees = preload("res://voxel3d/voxel_trees.gd")
+const VoxelRocks = preload("res://voxel3d/voxel_rocks.gd")
 
 func _initialize() -> void:
 	call_deferred("capture")
@@ -92,6 +93,23 @@ func capture() -> void:
 						return
 			print("TAMU_WORLD_IMPOSTORS ",active,"/",installed," batches=",game.world.tree_batches.size()," origin=",Trees.bake_origin)
 			print("TAMU_APPROVED_WORLD_TREES_OK")
+			var rock_families: Dictionary = {}
+			for value: Variant in game.world.objects.values():
+				var body := value as Node3D
+				var family := str(body.get_meta("rock_family",""))
+				if family in VoxelRocks.FAMILIES and body.has_node("VoxelRock"):
+					rock_families[family]=true
+			if rock_families.size()!=VoxelRocks.FAMILIES.size():
+				push_error("CAPTURE_FAILED missing new rocks")
+				quit(1)
+				return
+			for family: String in VoxelRocks.FAMILIES:
+				var image_data := await Trees.capture(game,VoxelRocks.get_mesh(family),Trees.VIEW_DIR,Basis.from_euler(Trees.BAKE_LIGHT*PI/180.0),false)
+				if image_data.is_empty() or image_data["image"].save_png("res://voxel-captures/"+family+"-approved.png")!=OK:
+					push_error("CAPTURE_FAILED rock image")
+					quit(1)
+					return
+			print("TAMU_APPROVED_WORLD_ROCKS_OK")
 		for i: int in range(12):
 			await RenderingServer.frame_post_draw
 		var image := root.get_texture().get_image()

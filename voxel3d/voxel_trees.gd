@@ -4,7 +4,9 @@ const Models = preload("res://voxel3d/models.gd")
 const Pine = preload("res://voxel3d/data/a01_pine.gd")
 const Oak = preload("res://voxel3d/data/a02_oak.gd")
 const Autumn = preload("res://voxel3d/data/a03_autumn.gd")
-const FAMILIES := ["pine","oak","autumn"]
+const Young = preload("res://voxel3d/data/a04_young.gd")
+const Old = preload("res://voxel3d/data/a05_old_tree.gd")
+const FAMILIES := ["pine","oak","autumn","young","old"]
 const VIEW_DIR := Vector3(17, 16.9, 17)
 # Match the surface game's full daylight instead of a brighter studio bake.
 const BAKE_LIGHT := Vector3(-66, -40, 0)
@@ -24,6 +26,9 @@ const OAK_PALETTE := [
 ]
 # A03 V02 is already approved in the world palette; do not recolor it again.
 const AUTUMN_PALETTE := ["#463c33","#51473c","#5c5042","#695a48","#776652","#525635","#64633c","#777044","#877c49","#988a50","#a6975a"]
+const YOUNG_PALETTE := ["#42382f","#4d4237","#594b3e","#645543","#70604b","#7a6b54","#445433","#4c5c37","#5d6d40","#72814e","#7e8c56"]
+# Map the approved Froxel color indices, not the geometry, to the existing muted oak palette.
+const OLD_PALETTE := ["#34412b","#3c4a2e","#445433","#54643a","#677747","#72814e","#7e8c56","#645543","#4d4237","#70604b","#85765e"]
 const SIZE := 512
 static var sources: Dictionary = {}
 static var baked: Dictionary = {}
@@ -31,14 +36,25 @@ static var bake_origin := "none"
 static var bark: ShaderMaterial
 
 static func world_color(family: String, index: int) -> Color:
-	var palette := PINE_PALETTE if family == "pine" else (AUTUMN_PALETTE if family == "autumn" else OAK_PALETTE)
+	var palette: Array = OAK_PALETTE
+	match family:
+		"pine": palette = PINE_PALETTE
+		"autumn": palette = AUTUMN_PALETTE
+		"young": palette = YOUNG_PALETTE
+		"old": palette = OLD_PALETTE
 	return Color(str(palette[index]))
 
 static func source(family: String) -> Dictionary:
 	if sources.has(family):
 		return sources[family]
 	assert(family in FAMILIES)
-	var data: Dictionary = Pine.read_source() if family == "pine" else (Autumn.read_source() if family == "autumn" else Oak.read_source())
+	var data: Dictionary
+	match family:
+		"pine": data = Pine.read_source()
+		"autumn": data = Autumn.read_source()
+		"young": data = Young.read_source()
+		"old": data = Old.read_source()
+		_: data = Oak.read_source()
 	var wood := Models.new()
 	var leaves := Models.new()
 	wood.unit = Models.V2_MODEL_UNIT

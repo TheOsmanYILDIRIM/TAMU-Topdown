@@ -1,6 +1,7 @@
 extends SceneTree
 const S = preload("res://voxel3d/scale.gd")
 const Trees = preload("res://voxel3d/voxel_trees.gd")
+const VoxelRocks = preload("res://voxel3d/voxel_rocks.gd")
 var failures := 0
 func check(ok: bool, description: String) -> void:
 	if not ok:
@@ -43,7 +44,16 @@ func run() -> void:
 		var data := Trees.source(family)
 		if not is_same(crown.mesh,data["foliage"]) or not is_same(wood.mesh,data["wood"]) or crown.scale != Vector3.ONE or wood.scale != Vector3.ONE:
 			valid_trees = false
-	check(families.has("pine") and families.has("oak") and families.has("autumn") and valid_trees,"world uses all three approved cached 5cm voxel trees")
+	check(families.size()==Trees.FAMILIES.size() and valid_trees,"world uses all five approved cached 5cm voxel trees")
+	var rock_families: Dictionary = {}
+	for value: Variant in game.world.objects.values():
+		var body := value as Node3D
+		var family := str(body.get_meta("rock_family",""))
+		if family in VoxelRocks.FAMILIES:
+			var rock := body.get_node_or_null("VoxelRock") as MeshInstance3D
+			if rock != null and is_same(rock.mesh,VoxelRocks.get_mesh(family)):
+				rock_families[family]=true
+	check(rock_families.size()==VoxelRocks.FAMILIES.size(),"world uses both new Froxel rock meshes")
 	var canopy: MeshInstance3D = game.world.tree_canopies.get("surface:tree:2:0")
 	check(is_instance_valid(canopy),"starter oak has independent canopy")
 	var canopy_center: Vector3 = canopy.to_global(canopy.get_aabb().get_center())

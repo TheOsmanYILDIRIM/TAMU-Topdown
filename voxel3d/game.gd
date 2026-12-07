@@ -202,6 +202,15 @@ func populate() -> void:
 		fixed = [[Vector2i(2,0),"stone"],[Vector2i(0,3),"stone"],[Vector2i(-3,0),"portal"]]
 	for entry: Array in fixed:
 		spawn_resource(entry[0], entry[1])
+	# Show the newly approved assets close to the starter area, using normal stable resource IDs.
+	if region == "surface":
+		var candidates: Array[Vector2i] = [Vector2i(-2,-2),Vector2i(3,-2),Vector2i(-3,2),Vector2i(2,3),Vector2i(-4,1),Vector2i(4,-1),Vector2i(-4,-2),Vector2i(3,4),Vector2i(4,-3),Vector2i(-4,3)]
+		for entry: Array in [["tree","young"],["tree","old"],["stone","rock_v2_small"]]:
+			for p: Vector2i in candidates:
+				if not world.passable(p) or not world.dry(p) or world.occupied.has(p): continue
+				spawn_resource(p,str(entry[0]),str(entry[1]))
+				candidates.erase(p)
+				break
 	for i: int in range(95):
 		var p := Vector2i(rng.randi_range(-34,34),rng.randi_range(-34,34))
 		if p.length() < 7 or not world.passable(p) or (not world.cave and (world.base_height_at(p)<=S.WATER_HEIGHT or world.generator.surface_type(S.nav_sample(p),world.base_height_at(p))==7)):
@@ -218,10 +227,10 @@ func populate() -> void:
 		enemy_nav_cell = world.cell_at(enemy.position)
 		enemy_target_cell = enemy_nav_cell
 
-func spawn_resource(p: Vector2i, kind: String) -> void:
+func spawn_resource(p: Vector2i, kind: String, family_override: String = "") -> void:
 	var id := "%s:%s:%d:%d" % [region,kind,p.x,p.y]
 	if not state()["removed"].has(id) and not world.occupied.has(p):
-		world.spawn_object(id,kind,p)
+		world.spawn_object(id,kind,p,true,family_override)
 
 # Reset only on spawn/load/region changes, not when the impostor bake completes.
 func camera_follow() -> void:

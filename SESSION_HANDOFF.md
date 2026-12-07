@@ -1,5 +1,9 @@
 # Session handoff
 
+## Yeni doğa modelleri — A04/A05/K01/K02 runtime entegrasyonu (2026-12-07)
+
+- Event: `tamu_froxel_nature_runtime_20261207`. Kullanıcı tüm yeni modelleri APK'da görmek, oyun renklerini ve impostoru kontrol etmek istedi. A04 ve A05 gerçek 5 cm kaynaklar aynı cache/bake/MultiMesh sistemine eklendi. A05 ham Froxel renkleri mevcut mat meşe paletine eşlendi; A04 paleti korunur. K01 404, K02 2307 hücre; orijinal VOX Git blob SHA eşleşmesiyle aktarıldı, JSON hücreleri ve kaynak renkleri aynen, yalnız K01 runtime gri renk eşlemesi ayrı. Her iki yeni kaya greedy mesh + mevcut rock_detail/rock.gdshader kullanır (moss alfa 0); eski büyük/yosunlu kaya ve oyun ID'leri korunur. Başlangıç çevresinde genç/yaşlı ağaç ve küçük/orta kaya görünür olacak şekilde normal kaynak yerleşimleri eklendi. Beş ağaç türü için 512² color/shadow kaynakları mevcut CI bake ve Android byte kontrolüne dahil. Yeni kaynak/mesh/UV/palet ve gerçek dünya türleri testleri eklendi. Bu commit kaynak entegrasyonudur; CI, APK, görsel kabul ve fiziksel Android sonuçları henüz doğrulanmadı. Beyin DirectSync açık.
+
 ## Voxel runtime — native greedy meshing ve paketli impostor (2026-12-07)
 
 - Event: `tamu_voxel_greedy_packaged_impostors_20261207`. [367ba970](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/commit/367ba970b17401b1fa68952dbbef8776ecaeb6d3) + [865cd169](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/commit/865cd1692f3b68bbb6253a9199b9e5d8e405b78d). Native VoxelMesherCubes greedy, renk kanalı palet ID ve mevcut dünya koordinatlı shader; 20 cm terrain/80 cm nav/5 cm V2 model ölçüleri ve native collision/edit/save korunur. Blocky baked AO yerine cubic mesher, köşe gölgelendirmesi birebir eşit olmayabilir. 32³ gerçek başlangıç bloğu aynı cubic mesher greedy kapalı/açık: 4096 → 40 üçgen (%99.02), AABB aynı. Bu tüm dünya veya FPS ölçümü değildir.
@@ -30,7 +34,7 @@
 
 **Kurallar:** [Voxel V2 üretim sözleşmesi](voxel3d/README.md#voxel-model-üretim-sözleşmesi-v2) ve AGENTS.md zorunlu. Yeni modellerde tek nesne küpü 5 cm (`V2_MODEL_UNIT=0.05`; eski MODEL_UNIT=0.075 yalnız legacy tarifleri korur). Arazi 20 cm, navigation 80 cm; kenar başına sırasıyla 4 ve 16 model küpü. Sabit kaynak üçgen/voxel sınırı yok. Önce GPT Image konsepti + açık onay, sonra gerçek kübik voxel kaynak + Godot orbit/oyun görünümü + açık model onayı, sonra kodun GitHub'a güvenli commit edilmesi. Impostor gerçek modelden bake edilir. Onaydan önce mevcut model kodu değişmez. Her sohbet kendi ID'sinin kaydını günceller, HEAD/blob sürümüyle korur, geri okur. Genel sözleşme ve ortak kodun tek yazıcısı entegrasyon sorumlusudur; claim'ler başka sohbetlerce otomatik devralınmaz. Başka sohbet için otomatik arka plan çalışması yok.
 
-**Sıradaki iş:** A01–A03 entegre, A04 onaylı kaynak ve Godot testi tamam; A04 runtime entegrasyonu ayrı. A05 çalışması kullanıcı kararıyla iptal edildi. Yeni model veya entegrasyon yalnız yeni kullanıcı talebiyle başlar. Voxel adet, aşamalı ekran görüntüsü ve gövde kalınlık kontrolü kuralları korunur.
+**Sıradaki iş:** Kullanıcının 2026-12-07 talebiyle A04/A05 ve K01/K02 runtime entegrasyonu uygulandı; Godot visual, paketli impostor ve APK kabulü ayrı doğrulanacak. Diğer kaynaklar korunur.
 
 ### Model kuyruğu (76 tür)
 
@@ -43,8 +47,8 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 | A01 | Çam | integrated | data/A01_pine.json + data/a01_pine.gd; Godot CI/APK doğrulandı | SOHBET-VOX-A01 |
 | A02 | Meşe | integrated | data/A02_oak.json + data/a02_oak.gd; Godot CI/APK doğrulandı | SOHBET-VOX-A02 |
 | A03 | Sarı yapraklı ağaç | integrated | A03_autumn_full.json + a03_autumn.gd; V02 Godot, paket impostor ve APK doğrulandı | SOHBET-VOX-A03 |
-| A04 | Genç ağaç | source_committed | Tam V01 onaylı, A04_young_full.json + a04_young.gd; runtime entegrasyonu ayrı | SOHBET-VOX-A04 |
-| A05 | Yaşlı ağaç | source_committed | Kullanıcı Froxel V2'yi onayladı; A05_old_tree_froxel.vox + JSON + adapter; Godot/runtime doğrulaması açık | SOHBET-VOX-A05 |
+| A04 | Genç ağaç | source_committed | Runtime ve paketli impostor kodu eklendi; CI kabulü açık | SOHBET-VOX-A04 |
+| A05 | Yaşlı ağaç | source_committed | Onaylı Froxel V2 kaynak ve runtime impostor kodu; CI kabulü açık | SOHBET-VOX-A05 |
 | A06 | Kurumuş ağaç | queued | — | — |
 | A07 | Ağaç kütüğü | queued | — | — |
 | A08 | Devrilmiş ağaç | queued | — | — |
@@ -53,8 +57,8 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 
 | ID | Model | V2 durum | Mevcut kaynak / not | Sahip |
 |---|---|---|---|---|
-| K01 | Küçük kaya | concept_review | Sıfırdan gölgesiz konsept; rock_models.gd rock korunur | SOHBET-VOX-K01 |
-| K02 | Orta boy kaya | queued | — | — |
+| K01 | Küçük kaya | source_committed | Froxel V01 404 hücre; K01_small.vox/json; runtime nötr taş paleti ve shared shader; CI açık | SOHBET-VOX-K01 |
+| K02 | Orta boy kaya | source_committed | Froxel V02 2307 hücre; K02_medium.vox/json; runtime aynı onaylı dört sıcak gri; CI açık | SOHBET-VOX-K02 |
 | K03 | Büyük kaya | queued | rock_models.gd rock_large | — |
 | K04 | Yosunlu kaya | queued | rock_models.gd rock_moss | — |
 | K05 | Kayalık oluşumu | queued | — | — |

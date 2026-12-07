@@ -34,7 +34,7 @@ jobs:
       - name: Validate approved nature models and textures
         run: |
           set -euo pipefail
-          for script in models_test bark_test texture_budget pine_test tree_volume_test rock_test a01_pine_test a02_oak_test a03_autumn_test a04_young_test; do
+          for script in models_test bark_test texture_budget pine_test tree_volume_test rock_test a01_pine_test a02_oak_test a03_autumn_test a04_young_test new_nature_test; do
             timeout 75 godot --headless --path . -s "res://voxel3d/tests/${script}.gd" 2>&1 | tee "$RUNNER_TEMP/${script}.log"
             if grep -E 'SCRIPT ERROR|Parse Error|FAIL:|SHADER ERROR' "$RUNNER_TEMP/${script}.log"; then exit 1; fi
           done
@@ -48,6 +48,11 @@ jobs:
           test -s voxel-captures/pine-approved.png
           test -s voxel-captures/oak-approved.png
           test -s voxel-captures/autumn-approved.png
+          test -s voxel-captures/young-approved.png
+          test -s voxel-captures/old-approved.png
+          test -s voxel-captures/rock_v2_small-approved.png
+          test -s voxel-captures/rock_v2_medium-approved.png
+          grep -F 'TAMU_APPROVED_WORLD_ROCKS_OK' "$RUNNER_TEMP/visual.log"
           if grep -E 'SCRIPT ERROR|Parse Error|Shader compilation failed|SHADER ERROR|CAPTURE_FAILED|CAPTURE_TERRAIN_NOT_READY' "$RUNNER_TEMP/visual.log"; then exit 1; fi
           test -s voxel-captures/surface.png
           test -s voxel-captures/cave.png
@@ -58,6 +63,7 @@ jobs:
           cp voxel-captures/baked/*.res voxel3d/baked/
           TAMU_REQUIRE_PACKAGED=1 timeout 60 xvfb-run -a -s "-screen 0 540x960x24" godot --path . --resolution 540x960 --windowed --audio-driver Dummy -s res://voxel3d/tests/visual.gd 2>&1 | tee "$RUNNER_TEMP/packaged-visual.log"
           grep -F 'TAMU_TREE_PACKAGED_OK' "$RUNNER_TEMP/packaged-visual.log"
+          grep -F 'TAMU_APPROVED_WORLD_ROCKS_OK' "$RUNNER_TEMP/packaged-visual.log"
           grep -F 'TAMU_APPROVED_WORLD_TREES_OK' "$RUNNER_TEMP/packaged-visual.log"
           grep -F 'CAPTURE_OK cave' "$RUNNER_TEMP/packaged-visual.log"
           if grep -E 'SCRIPT ERROR|Parse Error|SHADER ERROR|CAPTURE_FAILED' "$RUNNER_TEMP/packaged-visual.log"; then exit 1; fi
@@ -147,7 +153,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p voxel3d/baked
-          for family in pine oak autumn; do
+          for family in pine oak autumn young old; do
             for kind in color shadow; do
               test -s "$RUNNER_TEMP/tamu-visual/baked/$family-$kind.res"
               cp "$RUNNER_TEMP/tamu-visual/baked/$family-$kind.res" voxel3d/baked/
@@ -164,7 +170,7 @@ jobs:
           fi
           test -s "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk"
           unzip -t "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" >/dev/null
-          for family in pine oak autumn; do
+          for family in pine oak autumn young old; do
             for kind in color shadow; do
               resource="voxel3d/baked/$family-$kind.res"
               unzip -p "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" "assets/$resource" | cmp - "$resource"

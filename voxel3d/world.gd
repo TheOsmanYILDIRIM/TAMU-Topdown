@@ -4,6 +4,7 @@ const S = preload("res://voxel3d/scale.gd")
 const Models = preload("res://voxel3d/models.gd")
 const Foliage = preload("res://voxel3d/foliage_cards.gd")
 const VoxelTrees = preload("res://voxel3d/voxel_trees.gd")
+const VoxelRocks = preload("res://voxel3d/voxel_rocks.gd")
 const LIMIT := S.NAV_HALF
 var generator: Generator
 var terrain: VoxelTerrain
@@ -318,7 +319,7 @@ func solid_box(parent: Node3D, size: Vector3, offset: Vector3, color: Color) -> 
 	parent.add_child(node)
 	return node
 
-func spawn_object(id: String, kind: String, p: Vector2i, block: bool = true) -> StaticBody3D:
+func spawn_object(id: String, kind: String, p: Vector2i, block: bool = true, family_override: String = "") -> StaticBody3D:
 	var root := StaticBody3D.new()
 	root.collision_layer = 2
 	root.collision_mask = 0
@@ -336,18 +337,27 @@ func spawn_object(id: String, kind: String, p: Vector2i, block: bool = true) -> 
 	match kind:
 		"tree":
 			# Stable family selection; the first tutorial tree is the broadleaf variant.
-			var family: String = ["oak","pine","autumn"][posmod(p.x*17+p.y*11,3)]
+			var family: String = ["oak","pine","autumn","young","old"][posmod(p.x*17+p.y*11,5)]
 			if p==Vector2i(2,0): family="oak"
+			if family_override in VoxelTrees.FAMILIES: family=family_override
 			# Authored 5cm voxels; fixed orientation matches the game-camera impostor.
 			tree_canopies[id]=VoxelTrees.spawn(root,family)
 			if family=="pine":
 				shape.size.y=4.0
 				pick.position.y=2.0
+			if family in ["young","old"]:
+				var source_mesh: Mesh = VoxelTrees.source(family)["full"]
+				shape.size.y=source_mesh.get_aabb().size.y
+				pick.position.y=shape.size.y*0.5
 			root.set_meta("tree_family",family)
 		"stone":
-			var rock_kind: String = "rock" if cave else (["rock","rock_moss","rock_large"][posmod(p.x*17+p.y*11,3)])
-			if not cave and p==Vector2i(0,3): rock_kind="rock_moss"
-			Models.instance(root,rock_kind)
+			var rock_kind: String = "rock_v2_small" if cave else (["rock_v2_small","rock_moss","rock_large","rock_v2_medium"][posmod(p.x*17+p.y*11,4)])
+			if not cave and p==Vector2i(0,3): rock_kind="rock_v2_medium"
+			if family_override in VoxelRocks.FAMILIES: rock_kind=family_override
+			if rock_kind in VoxelRocks.FAMILIES:
+				VoxelRocks.spawn(root,rock_kind)
+			else:
+				Models.instance(root,rock_kind)
 			root.set_meta("rock_family",rock_kind)
 			root.rotation.y=posmod(p.x+p.y*3,4)*PI*0.5
 		"enemy":
