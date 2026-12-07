@@ -3,6 +3,8 @@
 ## Yeni doğa modelleri — A04/A05/K01/K02 runtime entegrasyonu (2026-12-07)
 
 - Event: `tamu_froxel_nature_runtime_20261207`. Kullanıcı tüm yeni modelleri APK'da görmek, oyun renklerini ve impostoru kontrol etmek istedi. A04 ve A05 gerçek 5 cm kaynaklar aynı cache/bake/MultiMesh sistemine eklendi. A05 ham Froxel renkleri mevcut mat meşe paletine eşlendi; A04 paleti korunur. K01 404, K02 2307 hücre; orijinal VOX Git blob SHA eşleşmesiyle aktarıldı, JSON hücreleri ve kaynak renkleri aynen, yalnız K01 runtime gri renk eşlemesi ayrı. Her iki yeni kaya greedy mesh + mevcut rock_detail/rock.gdshader kullanır (moss alfa 0); eski büyük/yosunlu kaya ve oyun ID'leri korunur. Başlangıç çevresinde genç/yaşlı ağaç ve küçük/orta kaya görünür olacak şekilde normal kaynak yerleşimleri eklendi. Beş ağaç türü için 512² color/shadow kaynakları mevcut CI bake ve Android byte kontrolüne dahil. Yeni kaynak/mesh/UV/palet ve gerçek dünya türleri testleri eklendi. İlk gerçek Godot visual ve packaged kontrolü Actions 47883121533 geçti; artifact 16088583053 ZIP SHA256 a8ce35e7c1a7dcbec9ef6140dc5a777332e5c60f24601c230834d8349972fab8, CRC, surface ve 7 model PNG incelendi. Yeni taşlar güneş altında gereğinden açık krem göründüğü için sadece K01/K02 world_palette koyulaştırıldı ve hafif soğutuldu; onaylı VOX, kaynak palette ve hücre koordinatları korunur. İkinci Godot visual, packaged ve Android sonucu bekleyen kabul kapısıdır. Beyin DirectSync açık.
+- **Nihai doğrulama:** Kod `208aa99387b29d479d077ca5ad4a5f435e65299c` için Actions [47883538150](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/47883538150) test `146854377684` ve android-package `146854938266` success. 239 PASS, smoke failures=0, new_nature failures=0, K01 480 ve K02 736 greedy üçgen. Canlı ve packaged Godot: 5 tür, 58/59 etkin ağaç, 37 bölgesel/tür batch. Gerçek 540×960 surface/cave ve 7 model PNG artifact `16087393103` ZIP SHA256 `7291ed2826ccfe15b6793e378c6687d79c84a0dc76d2ca4aee4e497652118074`, CRC geçti; final yüzey, mağara ve yeni model paftası incelendi. APK artifact [16088886333](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/47883538150/artifacts/16088886333), ZIP 33139028 B SHA256 `ff451ed4615c3682c69c05f1e5cc2412a8bae0270dd7cc8d590e255fa8239785`; APK 38996904 B SHA256 `884c9c696b385adeb2f480b52c5baf862f7043098ef3fb83cef2034641611ef6`. ZIP/APK CRC, checksum, native ARM64 voxel SO, dört yeni model JSON ve 10 baked color/shadow resource byte eşitliği doğrulandı; CI APK v2/v3 imzası true. Kayalar gerçek mesh, ağaçlar paketli impostor. Gerçek cihaz kurulumu, görünüm ve FPS henüz doğrulanmadı. Beyin görevi rev36 okundu; 762 Markdown içeren güncel vault snapshot ortamda tam kurulamadığı için resmi DirectSync write-back yapılmadı. Yeni görev açılmadı.
+
 
 ## Voxel runtime — native greedy meshing ve paketli impostor (2026-12-07)
 
@@ -34,7 +36,7 @@
 
 **Kurallar:** [Voxel V2 üretim sözleşmesi](voxel3d/README.md#voxel-model-üretim-sözleşmesi-v2) ve AGENTS.md zorunlu. Yeni modellerde tek nesne küpü 5 cm (`V2_MODEL_UNIT=0.05`; eski MODEL_UNIT=0.075 yalnız legacy tarifleri korur). Arazi 20 cm, navigation 80 cm; kenar başına sırasıyla 4 ve 16 model küpü. Sabit kaynak üçgen/voxel sınırı yok. Önce GPT Image konsepti + açık onay, sonra gerçek kübik voxel kaynak + Godot orbit/oyun görünümü + açık model onayı, sonra kodun GitHub'a güvenli commit edilmesi. Impostor gerçek modelden bake edilir. Onaydan önce mevcut model kodu değişmez. Her sohbet kendi ID'sinin kaydını günceller, HEAD/blob sürümüyle korur, geri okur. Genel sözleşme ve ortak kodun tek yazıcısı entegrasyon sorumlusudur; claim'ler başka sohbetlerce otomatik devralınmaz. Başka sohbet için otomatik arka plan çalışması yok.
 
-**Sıradaki iş:** Kullanıcının 2026-12-07 talebiyle A04/A05 ve K01/K02 runtime entegrasyonu uygulandı; Godot visual, paketli impostor ve APK kabulü ayrı doğrulanacak. Diğer kaynaklar korunur.
+**Sıradaki iş:** A01–A05 ve K01/K02 runtime entegre, Godot CI ve APK doğrulandı; gerçek Android görsel/FPS testi açık. Sonraki model K03 büyük kaya; yalnız kullanıcı isteğiyle başla.
 
 ### Model kuyruğu (76 tür)
 
@@ -47,8 +49,8 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 | A01 | Çam | integrated | data/A01_pine.json + data/a01_pine.gd; Godot CI/APK doğrulandı | SOHBET-VOX-A01 |
 | A02 | Meşe | integrated | data/A02_oak.json + data/a02_oak.gd; Godot CI/APK doğrulandı | SOHBET-VOX-A02 |
 | A03 | Sarı yapraklı ağaç | integrated | A03_autumn_full.json + a03_autumn.gd; V02 Godot, paket impostor ve APK doğrulandı | SOHBET-VOX-A03 |
-| A04 | Genç ağaç | source_committed | Runtime ve paketli impostor kodu eklendi; CI kabulü açık | SOHBET-VOX-A04 |
-| A05 | Yaşlı ağaç | source_committed | Onaylı Froxel V2 kaynak ve runtime impostor kodu; CI kabulü açık | SOHBET-VOX-A05 |
+| A04 | Genç ağaç | integrated | Runtime, paketli impostor, Godot CI ve APK doğrulandı | SOHBET-VOX-A04 |
+| A05 | Yaşlı ağaç | integrated | Onaylı Froxel V2, dünya paleti, runtime impostor, Godot CI ve APK doğrulandı | SOHBET-VOX-A05 |
 | A06 | Kurumuş ağaç | queued | — | — |
 | A07 | Ağaç kütüğü | queued | — | — |
 | A08 | Devrilmiş ağaç | queued | — | — |
@@ -57,8 +59,8 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 
 | ID | Model | V2 durum | Mevcut kaynak / not | Sahip |
 |---|---|---|---|---|
-| K01 | Küçük kaya | source_committed | Froxel V01 404 hücre; K01_small.vox/json; runtime nötr taş paleti ve shared shader; CI açık | SOHBET-VOX-K01 |
-| K02 | Orta boy kaya | source_committed | Froxel V02 2307 hücre; K02_medium.vox/json; runtime aynı onaylı dört sıcak gri; CI açık | SOHBET-VOX-K02 |
+| K01 | Küçük kaya | integrated | Froxel V01 404 hücre; 480 üçgen; Godot CI ve APK doğrulandı | SOHBET-VOX-K01 |
+| K02 | Orta boy kaya | integrated | Froxel V02 2307 hücre; 736 üçgen; Godot CI ve APK doğrulandı | SOHBET-VOX-K02 |
 | K03 | Büyük kaya | queued | rock_models.gd rock_large | — |
 | K04 | Yosunlu kaya | queued | rock_models.gd rock_moss | — |
 | K05 | Kayalık oluşumu | queued | — | — |
