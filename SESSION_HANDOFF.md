@@ -44,7 +44,7 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 | A02 | Meşe | integrated | data/A02_oak.json + data/a02_oak.gd; Godot CI/APK doğrulandı | SOHBET-VOX-A02 |
 | A03 | Sarı yapraklı ağaç | integrated | A03_autumn_full.json + a03_autumn.gd; V02 Godot, paket impostor ve APK doğrulandı | SOHBET-VOX-A03 |
 | A04 | Genç ağaç | source_committed | Tam V01 onaylı, A04_young_full.json + a04_young.gd; runtime entegrasyonu ayrı | SOHBET-VOX-A04 |
-| A05 | Yaşlı ağaç | blocked | Kullanıcı W04'ü reddetti ve çalışmayı iptal etti; yeniden başlatma yalnız açık talep ile | — |
+| A05 | Yaşlı ağaç | source_committed | Kullanıcı Froxel V2'yi onayladı; A05_old_tree_froxel.vox + JSON + adapter; Godot/runtime doğrulaması açık | SOHBET-VOX-A05 |
 | A06 | Kurumuş ağaç | queued | — | — |
 | A07 | Ağaç kütüğü | queued | — | — |
 | A08 | Devrilmiş ağaç | queued | — | — |
@@ -53,7 +53,7 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 
 | ID | Model | V2 durum | Mevcut kaynak / not | Sahip |
 |---|---|---|---|---|
-| K01 | Küçük kaya | queued | rock_models.gd rock | — |
+| K01 | Küçük kaya | concept_review | Sıfırdan gölgesiz konsept; rock_models.gd rock korunur | SOHBET-VOX-K01 |
 | K02 | Orta boy kaya | queued | — | — |
 | K03 | Büyük kaya | queued | rock_models.gd rock_large | — |
 | K04 | Yosunlu kaya | queued | rock_models.gd rock_moss | — |
@@ -150,6 +150,9 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 ### Model oturum kayıtları
 
 #### A05 — SOHBET-VOX-A05
+
+- Event: `tamu_vox_a05_froxel_v2_approved_20261207`. Kullanıcı son Froxel modelini açıkça onayladı ve GitHub kaydı istedi. Önceki iptal edilen A05 yerine bu onaylı kaynak saklandı; A01–A04 ve runtime değiştirilmedi. Froxel 0.4.0, blend_shapes / surface_stroke ve foliage araçlarıyla hazırlanmış gerçek VOX, 2958 hücre (1322 odun, 1636 yaprak), 41×42×25 hücre (Godot X/Y/Z), SHA256 `3f2c9640ef00192cc10ed1308a45c8036022e72f3e743aab3e06890a513a62fe`, Git blob `316a3c5ea975b4e803bfa027bb689a3d4891ca94`. Onaylı orijinal VOX byte eşitliği, benzersiz hücre, tüm ağacın 6-komşu bağlantısı ve renk paleti kontrol edildi. JSON/adapter 5 cm grid ve tam hücre/albedo eşitliğini korur; semantik parça sahipliği komşulukla sonradan bölündü, iki tekil odun ve bir tekil yaprak hücresi bütün ağaçla bağlı olduğundan silinmedi. Ayrı parça, Godot render/CI, oyun ölçeği ve entegrasyon henüz doğrulanmadı. Sıradaki K01 küçük kaya: önce sade düşük detaylı temel hacim, 5 cm grid hedefi yaklaşık 12×8×10, mat nötr/ılık gri-yeşilimsi taş albedosu (#60655f #70756e #898d85 #7c827a), tamamen unlit; gölge, AO, doku ve yönsel ışık yok. GPT Image yalnız konsept; onaydan sonra Froxel ile gerçek model.
+
 
 - Event: `tamu_vox_a05_claim_20261207`; UTC unknown. Başlangıç HEAD `e8abf7af0323166f911e6aefc21e1da2d7254750`. A01–A03 integrated; A04 source_committed, runtime kapsam dışı. Kullanıcı A05'e başla dedi. Tek kapsam yaşlı ağaç; diğer kaynaklar ve gameplay korunur. Kanonik görev revision 36 okundu.
 - V01 konsept istemi: One isolated ancient living oak, TAMU game asset, orthographic three-quarter view against plain neutral gray. Build the entire tree from visibly identical axis-aligned cubes. Target around 76 cubes tall, 70 wide and 55 deep; an irregular tapered trunk about 9–12 cubes thick near its base, narrower above, five substantial exposed roots and five strong asymmetrical limbs, one short old broken branch stub. Six distinct airy foliage clusters, each roughly 12–20 cubes wide, 7–12 high and 10–16 deep, separated by visible narrow gaps. A broad low spreading crown, age shown by a gently leaning gnarled trunk and a small dark recessed bark cavity, not an oversized tall tree or solid leaf sphere. Fine-grained readable voxel steps, several thousand occupied cubes rather than hundreds of enormous blocks or micro-pixel noise. Muted gray-brown weathered bark, olive and moss greens from current oak world palette; restrained material variation, matte, no neon colors, no dramatic studio light. No ground platform, no text, no statistics, no invented measurement labels, no additional objects. Cube counts are approximate design targets, not verified measurements; actual 5 cm lattice, resulting bounds and cell counts verified in authored code. Current A02 adult oak is 67 cells tall and 58 wide, so A05 should be modestly taller and broader, with age communicated mainly by structure.
