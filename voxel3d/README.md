@@ -65,6 +65,8 @@ Phase 2 visual review: lowered warm diffuse/ambient exposure, toned down grass/p
 
 **2. Geometri aktarımı: önce parça, sonra bütün**
 
+- **Ağaç ana gövdesi kalınlık kontrolü (A05):** Kök şişkinliği ve doğal dal birleşimleri ayrı tutulur; ana gövde genel olarak dipten tepeye incelmelidir. Yatay hücre kesit alanlarını ve ön/yan silüet kalınlıklarını ölç, belirgin orta bel daralması ve üstte tekrar genişleme varsa görsel kabulden önce düzelt. Doğal düzensizliği tüm türlerde zorunlu matematiksel monotonluğa dönüştürme; bu kontrol yapay ters incelmeyi yakalamak içindir.
+
 - **2026-12-07 — aşamalı ekran görüntüsü kontrolü (A05):** Karmaşık organik modelleri tek seferde bütün olarak kodlama. Ana hacim, tek kök ve bağlantısı, tek dal ve bağlantısı, kalan parçalar, tepe/son birleşim ayrı aşamalardır. Her aşamada gerçek hücre verisinden sabit kamera ve ölçekle görüntü al, açıp referansla karşılaştır; sorun varsa sonraki aşamaya geçmeden düzelt ve yeniden görüntüle. Gerektiğinde renksiz clay önizleme ve ayrı çok açılı/bağlantı detay referansı kullan; başarısız GPT Image paftası yerine onaylı referanstan detay kırpımı kullanılabilir. Aydınlatma ve AO geometri ya da malzeme verisine gömülmez. Ara kaynaklar ve ekran görüntüleri teslim paketinde tutulur. Önceki kabul edilmiş parçaları koru; görsel ve Godot kabul kapılarını kaldırma.
 
 - Referansı koddan önce incele: silüet, yükseklik/genişlik oranı, negatif boşluk, yön, katman sırası, kalınlık, uç şekli, bağlantı, üst/alt yüz, düzenli/asimetrik bölgeler. Referansa ait bu özellikleri somut voxel kesit/koordinat tariflerine çevir. Kendi jenerik şekil algoritmanı referansın yerine koyma.
