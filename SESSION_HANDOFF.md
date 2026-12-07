@@ -31,7 +31,7 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 |---|---|---|---|---|
 | A01 | Çam | integrated | data/A01_pine.json + data/a01_pine.gd; Godot CI/APK doğrulandı | SOHBET-VOX-A01 |
 | A02 | Meşe | integrated | data/A02_oak.json + data/a02_oak.gd; Godot CI/APK doğrulandı | SOHBET-VOX-A02 |
-| A03 | Sarı yapraklı ağaç | claimed | V01 konsept hazırlığı; legacy autumn korunur | SOHBET-VOX-A03 |
+| A03 | Sarı yapraklı ağaç | concept_review | V01 GPT Image; kullanıcı onayı bekliyor, legacy autumn korunur | SOHBET-VOX-A03 |
 | A04 | Genç ağaç | queued | — | — |
 | A05 | Yaşlı ağaç | queued | — | — |
 | A06 | Kurumuş ağaç | queued | — | — |
@@ -142,7 +142,8 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 
 - Event: `tamu_vox_a03_claim_20261207`; UTC unknown. Başlangıç HEAD `31a28d1021d0c4621d37032096a727c345ddc0e2`. A01/A02 integrated; kullanıcı kaldığı yerden modellemeye devam edilmesini istedi. A03 tek aktif model; mevcut autumn ve onaylı A01/A02 kaynakları değişmez.
 - Konsept V01 istemi: One isolated elegant autumn deciduous tree for TAMU, fine-grained genuine axis-aligned equal cubic voxel cells, more slender and vertically oval than the compact oak, gently asymmetric tapered warm gray-brown trunk with a few short exposed roots and a small number of naturally branching limbs. Distinct 4–6 compact, lobed and stepped foliage clusters separated by narrow visible air gaps; taller irregular crown, not an umbrella, not a cone. Muted golden ochre, olive-yellow and restrained mossy yellow-green leaves, subdued coherent darker interiors and warmer upper edges, matte finish, no neon orange, no random confetti, no giant cubes, no spherical blob. Entire tree in orthographic three-quarter game-asset view, neutral plain gray background, soft neutral lighting, no ground platform, no text, no extra objects, no fake dimensions. Same refined semi-realistic aesthetic and fine cube scale as TAMU pine/oak; reference only, physical 5 cm grid enforced in actual model.
-- Sonraki adım: GPT Image V01 genel görünümünü üret, kullanıcıdan açık konsept onayı al; sonra yapraksız gövde/dal referansı ve tek temsilî yaprak kümesi. Henüz model veya kaynak onayı yok. Model küpü 5 cm; parça ID/parent/pivot ve bağlı hücreler, ayrı yaprak kümeleri; gerçek Godot 48 kare orbit ve oyun kamerası kabulü zorunlu.
+- Event: `tamu_vox_a03_concept01_review_20261207`. V01 GPT Image referansı üretildi ve incelendi: gen_id `b6d994ab-c237-47a3-bd6f-58df484cccf1`, sohbet dosyası `file_00000000eeac8210a16b50d4583e99d4`, 1199×1312 RGB PNG, SHA256 `aa8e94402f93c030ddd9b2b4cd8369aa4d0833655ef8ac5c45ce6b1c1c3f61d4`. Ayrı kalıcı repo görseli yok. Üstteki bazı kümelerin temas etmesi ve parlak sarının oyun paletinden daha doygun olması referansın sınırlamaları; gerçek kaynakta ayrı kümeler ve mat palet sözleşmesi korunacak. Modelin kesin ölçüsü görselden çıkarılamaz.
+- Sonraki adım: Kullanıcıdan V01 genel görünüm onayı; sonra aynı referanstan yapraksız gövde/dal görselleri ve tek temsilî yaprak kümesi. Henüz konsept/model/kaynak onayı yok. 5 cm grid, ayrı parça ID/parent/pivot ve gerçek Godot orbit/oyun kamerası kabulü zorunlu.
 
 Her çalışma sohbeti kendi model ID başlığını (ör. `### A02 — SOHBET-VOX-A02
 
