@@ -99,6 +99,35 @@ func run() -> void:
 	var rev: int = game.world.nav_revision
 	game.world.path(Vector2i.ZERO,Vector2i(1,0))
 	check(game.world.nav_revision==rev,"repeat path preserves topology revision")
+	# Exercise a corner with leftover movement time; no navigation-grid pause.
+	var origin: Vector3 = game.player.position
+	var first := Vector2i(1,0)
+	var second := Vector2i(1,-1)
+	check(game.world.can_step(first,second),"movement regression fixture is walkable")
+	game.route = PackedVector2Array([Vector2(first),Vector2(second)])
+	game.motion_previous = origin
+	game.advance_player(0.2,Vector2i.ZERO)
+	var corner: Vector3 = game.world.center(first)
+	check(game.world.player_cell==first and game.route.size()==1 and absf(game.player.position.z-(corner.z-0.1))<0.002,"unused physics time continues around next waypoint")
+	game.render_motion(0.008,0.5)
+	var expected: Vector3 = origin.lerp(game.player.position,0.5)
+	var visible: Vector3 = game.player_visual.global_position
+	check(Vector2(visible.x,visible.z).distance_to(Vector2(expected.x,expected.z))<0.001,"rendered Core interpolates physics samples")
+	check((game.camera.position-visible).distance_to(game.CAMERA_OFFSET)<0.001,"camera and visual Core share the same render pose")
+	game.motion_previous = game.player.position
+	game.visual_height = game.player.position.y-0.2
+	game.render_motion(0.008,1.0)
+	check(game.visual_height>game.player.position.y-0.2 and game.visual_height<game.player.position.y,"voxel height changes are smoothed visually")
+	game.route.clear()
+	game.player.position = origin
+	game.world.player_cell = Vector2i.ZERO
+	game.camera_follow()
+	check(game.player_visual.position==Vector3.ZERO and game.motion_previous==origin,"spawn reset clears interpolation history")
+	check(game.performance_hud.visible and game.performance_hud.mouse_filter==Control.MOUSE_FILTER_IGNORE,"performance display visible and touch transparent")
+	game.toggle_performance()
+	check(not game.performance_hud.visible,"performance display can be hidden")
+	game.toggle_performance()
+	check(game.performance_hud.visible,"performance display can be restored")
 	check(game.finish_harvest("surface:tree:2:0","tree"),"harvest")
 	check(game.inventory.count(game.inventory.bag)==3,"wood credit")
 	check(not game.finish_harvest("surface:tree:2:0","tree"),"duplicate harvest rejected")

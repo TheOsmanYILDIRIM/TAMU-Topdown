@@ -14,6 +14,17 @@ var clock := DayNightClock.new()
 var needs := SurvivalStats.new()
 var world: World
 var player := Node3D.new()
+var player_visual: Node3D
+var motion_previous := Vector3.ZERO
+var visual_height := 0.0
+var visibility_timer := 0.0
+var lighting_timer := 0.0
+const CAMERA_OFFSET := Vector3(17,17.4,17)
+var performance_hud: Label
+var performance_elapsed := 0.0
+var performance_frames := 0
+var performance_worst := 0.0
+var performance_last_usec: int = 0
 var camera := Camera3D.new()
 var sun := DirectionalLight3D.new()
 var env := WorldEnvironment.new()
@@ -124,6 +135,8 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	select_marker.hide()
 	for child: Node in player.get_children():
 		child.free()
+	player_visual = Node3D.new()
+	player.add_child(player_visual)
 	# Minimal recognisable TAMU core, not final character art.
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.38
@@ -137,7 +150,7 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	mat.roughness = 0.65
 	mesh.material_override = mat
 	mesh.position.y = 0.8
-	player.add_child(mesh)
+	player_visual.add_child(mesh)
 	var core := MeshInstance3D.new()
 	var inner := SphereMesh.new()
 	inner.radius=0.24
@@ -152,7 +165,7 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	glow.emission_energy_multiplier=0.65
 	core.material_override=glow
 	core.position=Vector3(0.23,0.89,0.23)
-	player.add_child(core)
+	player_visual.add_child(core)
 	populate()
 	for value: Variant in state()["placed"]:
 		world.add_structure(String(value["id"]), String(value["kind"]), Vector2i(int(value["x"]),int(value["z"])), int(value["rotation"]))
@@ -193,11 +206,70 @@ func spawn_resource(p: Vector2i, kind: String) -> void:
 	if not state()["removed"].has(id) and not world.occupied.has(p):
 		world.spawn_object(id,kind,p)
 
+# Reset both render samples on spawn/load/region changes, never blend across maps.
 func camera_follow() -> void:
-	camera.position = player.position + Vector3(17,17.4,17)
+	motion_previous = player.position
+	visual_height = player.position.y
+	player_visual.position = Vector3.ZERO
+	camera.position = player.position + CAMERA_OFFSET
 	camera.look_at(player.position + Vector3(0,0.5,0), Vector3.UP)
 	world.viewer.position = player.position
 	world.update_tree_visibility(camera.position,player.position)
+	visibility_timer = 0.0
+
+# Physics keeps exact voxel contact; only the visible Core and camera interpolate.
+func render_motion(delta: float, fraction: float) -> void:
+	var pose := motion_previous.lerp(player.position,clampf(fraction,0.0,1.0))
+	visual_height = lerpf(visual_height,pose.y,1.0-exp(-20.0*delta))
+	if absf(visual_height-pose.y)<0.001:
+		visual_height = pose.y
+	pose.y = visual_height
+	player_visual.position = pose-player.position
+	camera.position = pose+CAMERA_OFFSET
+	visibility_timer += delta
+	if visibility_timer >= 0.1:
+		visibility_timer = 0.0
+		world.update_tree_visibility(camera.position,pose)
+
+func _process(delta: float) -> void:
+	if ready_world:
+		render_motion(delta,Engine.get_physics_interpolation_fraction())
+	update_performance()
+
+func update_performance() -> void:
+	var now := Time.get_ticks_usec()
+	if not is_instance_valid(performance_hud) or not performance_hud.visible:
+		performance_last_usec = 0
+		performance_elapsed = 0.0
+		performance_frames = 0
+		performance_worst = 0.0
+		return
+	if performance_last_usec == 0:
+		performance_last_usec = now
+		return
+	var seconds := float(now-performance_last_usec)/1000000.0
+	performance_last_usec = now
+	performance_elapsed += seconds
+	performance_frames += 1
+	performance_worst = maxf(performance_worst,seconds)
+	if performance_elapsed < 0.5:
+		return
+	var render_stats := "Draw: —  Primitif: —"
+	if DisplayServer.get_name() != "headless":
+		render_stats = "Draw: %d  Primitif: %d" % [int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))]
+	performance_hud.text = "FPS %d  |  %.1f ms  |  Max %.1f ms\n%s  |  RAM %.1f MiB" % [roundi(float(performance_frames)/performance_elapsed),1000.0*performance_elapsed/float(performance_frames),performance_worst*1000.0,render_stats,Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0]
+	performance_elapsed = 0.0
+	performance_frames = 0
+	performance_worst = 0.0
+
+func toggle_performance() -> void:
+	performance_hud.visible = not performance_hud.visible
+	if performance_hud.visible:
+		performance_hud.text = "FPS ölçülüyor…"
+		performance_last_usec = 0
+		performance_elapsed = 0.0
+		performance_frames = 0
+		performance_worst = 0.0
 
 func message(value: String) -> void:
 	if is_instance_valid(notice):
@@ -226,6 +298,14 @@ func make_ui() -> void:
 	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(notice)
+	performance_hud = Label.new()
+	performance_hud.text = "FPS ölçülüyor…"
+	performance_hud.add_theme_font_size_override("font_size",14)
+	performance_hud.add_theme_color_override("font_outline_color",Color(0,0,0,0.85))
+	performance_hud.add_theme_constant_override("outline_size",4)
+	performance_hud.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	performance_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(performance_hud)
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -443,6 +523,7 @@ func show_settings() -> void:
 	button(box,"Kaydet",func(): message("Kayıt: " + error_string(save_game())))
 	button(box,"Yükle",func(): message("Yükleme: " + error_string(load_game())))
 	button(box,"Duraklat / Sürdür",func(): paused_game = not paused_game; message("Duraklatıldı" if paused_game else "Sürüyor"))
+	button(box,"FPS / performans aç-kapat",toggle_performance)
 	button(box,"Sesi aç / kapat",func(): AudioServer.set_bus_mute(0,not AudioServer.is_bus_mute(0)))
 
 func selected_kind() -> String:
@@ -605,32 +686,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		route.remove_at(0)
 
 func _physics_process(delta: float) -> void:
-	if not ready_world or paused_game or death:
+	if not ready_world:
+		return
+	motion_previous = player.position
+	if paused_game or death:
 		return
 	var input := Vector2i.ZERO
 	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP): input = Vector2i(0,-1)
 	elif Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): input = Vector2i(0,1)
 	elif Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): input = Vector2i(-1,0)
 	elif Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): input = Vector2i(1,0)
-	if route.is_empty() and input != Vector2i.ZERO:
-		var to: Vector2i = world.player_cell+input
-		if world.can_step(world.player_cell,to):
-			route.append(Vector2(to))
-			harvest.clear()
-	if not route.is_empty():
-		var next := Vector2i(route[0])
-		if not world.can_step(world.player_cell,next):
-			route.clear()
-			player.position=world.center(world.player_cell)
-			camera_follow()
-			return
-		var target: Vector3 = world.center(next)
-		player.position = world.move_on_surface(player.position,target,delta*(4.5 if world.dry(next) else 2.475))
-		if Vector2(player.position.x,player.position.z).distance_to(Vector2(target.x,target.z))<0.001:
-			world.player_cell = next
-			route.remove_at(0)
-		camera_follow()
-		world.update_roofs(world.player_cell)
+	advance_player(delta,input)
 	if not harvest.is_empty():
 		if not in_range() or selected != harvest["id"]:
 			harvest.clear()
@@ -645,7 +711,10 @@ func _physics_process(delta: float) -> void:
 	needs.tick(delta)
 	if needs.hunger<=0 or needs.thirst<=0:
 		hp = maxf(0,hp-delta*2.0*(int(needs.hunger<=0)+int(needs.thirst<=0)))
-	apply_lighting()
+	lighting_timer += delta
+	if lighting_timer >= 0.1:
+		lighting_timer = 0.0
+		apply_lighting()
 	crafting.tick(delta)
 	if hp<=0:
 		death = true
@@ -654,6 +723,42 @@ func _physics_process(delta: float) -> void:
 	if refresh_timer>=0.15:
 		refresh_timer=0
 		refresh()
+
+# Consume time, including the remainder after each waypoint, so cell borders
+# do not insert a one-tick pause. Navigation and terrain contact stay authoritative.
+func advance_player(delta: float, input: Vector2i) -> void:
+	var remaining := delta
+	var old_position := player.position
+	var old_cell := world.player_cell
+	while remaining > 0.000001:
+		if route.is_empty() and input != Vector2i.ZERO:
+			var to: Vector2i = world.player_cell+input
+			if world.can_step(world.player_cell,to):
+				route.append(Vector2(to))
+				harvest.clear()
+		if route.is_empty():
+			break
+		var next := Vector2i(route[0])
+		if not world.can_step(world.player_cell,next):
+			route.clear()
+			player.position = world.center(world.player_cell)
+			break
+		var target: Vector3 = world.center(next)
+		var distance := Vector2(player.position.x,player.position.z).distance_to(Vector2(target.x,target.z))
+		var speed := 4.5 if world.dry(next) else 2.475
+		var travel := minf(distance,remaining*speed)
+		player.position = world.move_on_surface(player.position,target,travel)
+		remaining = maxf(0.0,remaining-travel/speed)
+		if distance-travel <= 0.000001:
+			player.position = target
+			world.player_cell = next
+			route.remove_at(0)
+		else:
+			break
+	if player.position != old_position:
+		world.viewer.position = player.position
+	if world.player_cell != old_cell:
+		world.update_roofs(world.player_cell)
 
 func apply_lighting() -> void:
 	var daylight := clock.light_level()
