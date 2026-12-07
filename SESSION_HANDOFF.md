@@ -43,7 +43,7 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 | A01 | Çam | integrated | data/A01_pine.json + data/a01_pine.gd; Godot CI/APK doğrulandı | SOHBET-VOX-A01 |
 | A02 | Meşe | integrated | data/A02_oak.json + data/a02_oak.gd; Godot CI/APK doğrulandı | SOHBET-VOX-A02 |
 | A03 | Sarı yapraklı ağaç | integrated | A03_autumn_full.json + a03_autumn.gd; V02 Godot, paket impostor ve APK doğrulandı | SOHBET-VOX-A03 |
-| A04 | Genç ağaç | claimed | V01 konsept hazırlığı | SOHBET-VOX-A04 |
+| A04 | Genç ağaç | concept_review | V01 referans üretildi; konsept onayı bekliyor | SOHBET-VOX-A04 |
 | A05 | Yaşlı ağaç | queued | — | — |
 | A06 | Kurumuş ağaç | queued | — | — |
 | A07 | Ağaç kütüğü | queued | — | — |
@@ -153,7 +153,8 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 
 - Event: `tamu_vox_a04_claim_20261207`; UTC unknown. Başlangıç HEAD `2c5ebba037f28534989964bc75846fa855632b61`; A01/A02/A03 integrated. Kullanıcı "Devam et" dedi. Tek kapsam A04 genç ağaç; A01–A03, runtime ve gameplay korunur. Kanonik Avenox görev revision 36 okundu.
 - Konsept V01 istemi: ONE isolated young deciduous sapling for TAMU, not a scaled-down mature tree. Fine-grained visibly equal axis-aligned cubic voxels throughout; slim slightly curved tapered gray-brown trunk, small rooted base, two or three short asymmetrically placed branches, THREE distinct small airy lobed leaf clusters with visible air gaps, sparse carefully placed little block projections, no solid ball, no large cube masses, no random scatter, no flat shelves. Youthful upright silhouette, narrow crown, restrained natural muted moss and olive green foliage matching the approved oak's game palette, matte neutral gray-brown bark; no luminous greens. Entire model in orthographic three-quarter isometric view, neutral plain gray background, soft neutral studio illumination, no base, no text, no other objects. Same fine cubic art language as A01–A03; actual 5 cm lattice applied in code, no fake measurements. Proposed height 1.4–1.8 m in actual source, not an inferred reference measurement.
-- Sonraki adım: GPT Image V01 konsepti, açık kullanıcı onayı; sonra aynı modelin yapraksız çok açılı paftası, gerçek gövde ve temsilî yaprak kümesi. Henüz model veya kaynak onayı yok.
+- Event: `tamu_vox_a04_concept_v01_review_20261207`. GPT Image gen_id `d264577c-0639-48b7-aebc-f87ceb5f018b`, sohbet dosyası `file_00000000705c8210bb4711831fec5a73`, SHA256 `c98d26fe03f3dcc5c5725dbbd75dce226cd43559e668ec6ca2a1ef91a63df89c` (yerel doğrulandı). Üç seyrek taç, ince kıvrımlı gövde, düşük dal sayısı. Referansın altın-yeşil parlak uçları gerçek modelde mevcut mat meşe paletine uyarlanacak; küp ölçüsü görselden çıkarılmaz. Konsept onayı bekleniyor; üretim kodu değiştirilmedi. Beyin DirectSync write-back yapılmadı.
+- Sonraki adım: Açık konsept onayı, ardından aynı modelin yapraksız çok açılı paftası ve gerçek voxel gövde. Henüz model veya kaynak onayı yok.
 
 #### A03 — SOHBET-VOX-A03
 
