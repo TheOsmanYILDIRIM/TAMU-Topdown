@@ -162,12 +162,14 @@ jobs:
             exit 1
           fi
           test -s "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk"
+          unzip -t "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" >/dev/null
           for family in pine oak; do
             for kind in color shadow; do
-              grep -F "voxel3d/baked/$family-$kind.res" "$RUNNER_TEMP/tamu-android-export.log"
+              resource="voxel3d/baked/$family-$kind.res"
+              unzip -p "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" "assets/$resource" | cmp - "$resource"
+              echo "TAMU_APK_BAKED_RESOURCE_OK $resource"
             done
           done
-          unzip -t "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" >/dev/null
           unzip -Z1 "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" | grep -E "lib/arm64-v8a/.*voxel.*\\.so$"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" | tee "$RUNNER_TEMP/tamu-apksigner.log"
           sha256sum "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" | tee "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk.sha256"

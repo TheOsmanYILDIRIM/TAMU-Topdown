@@ -85,9 +85,8 @@ func capture() -> void:
 			DirAccess.make_dir_recursive_absolute("res://voxel-captures/baked")
 			for family: String in ["pine","oak"]:
 				for kind: String in ["color","shadow"]:
-					var quad: QuadMesh = Trees.baked[family][kind]["mesh"]
-					var tex: Texture2D = quad.material.get_shader_parameter("tree_image")
-					if ResourceSaver.save(tex,"res://voxel-captures/baked/"+family+"-"+kind+".res")!=OK:
+					var pixels: Image = Trees.baked[family][kind]["image"]
+					if ResourceSaver.save(pixels,"res://voxel-captures/baked/"+family+"-"+kind+".res")!=OK:
 						push_error("CAPTURE_FAILED packaged texture")
 						quit(1)
 						return

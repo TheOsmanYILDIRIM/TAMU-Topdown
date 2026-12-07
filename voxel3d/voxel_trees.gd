@@ -152,12 +152,11 @@ static func load_packaged() -> bool:
 			var path := "res://voxel3d/baked/"+family+"-"+kind+".res"
 			if not ResourceLoader.exists(path):
 				return false
-			var tex := load(path) as Texture2D
-			if tex == null or tex.get_width()!=SIZE or tex.get_height()!=SIZE:
+			# Load CPU-side baked pixels directly; avoid GPU readback on mobile.
+			var img := load(path) as Image
+			if img == null or img.is_empty() or img.get_width()!=SIZE or img.get_height()!=SIZE:
 				return false
-			var img := tex.get_image()
-			if img == null or img.is_empty():
-				return false
+			var tex := ImageTexture.create_from_image(img)
 			var used := img.get_used_rect()
 			if used.size.x<20 or used.size.y<20 or used.position.x<=0 or used.position.y<=0 or used.end.x>=SIZE or used.end.y>=SIZE:
 				return false
