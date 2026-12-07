@@ -1,5 +1,10 @@
 # Session handoff
 
+## Voxel runtime — ayrı benchmark üretiminin sonlandırılması (2026-12-07)
+
+- Event: `tamu_voxel_retire_benchmark_20261207`. Kullanıcı ayrı impostor benchmark APK ve çift paketleme gereksiz dedi. Workflow değişikliği [19605037](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/commit/19605037c26054838d964b59035075fcbbc710b9) ile ayrı benchmark çalıştırma, export ve artifact yayınlama adımları kaldırıldı; eski benchmark kaynakları/tarihsel kanıtlar silinmedi. Gerçek oyun impostor bake, approved tree regresyonları, kaynak ve görsel artifact ile oyun APK güvenlik kontrolleri korunur.
+- [Actions 47789170470](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/47789170470): test 146526828706 success (190 PASS, smoke failures=0, yüzey/mağara capture ve TAMU_APPROVED_WORLD_TREES_OK); android-package 146527281300 success. Tek Android APK artifact [16045502373](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/47789170470/artifacts/16045502373), digest sha256:3a7ffbac22c9aa19b968aa3e4f5ebf2eb92467448e2fa4f4b73e282c70821a2f; benchmark çalışmadı ve ikinci APK yok. Kaynak ZIP ve görsel kanıt artifactları Android paket değildir. Fiziksel cihaz ve Beyin DirectSync write-back doğrulanmadı.
+
 ## Voxel runtime — hareket ve performans (2026-12-07)
 
 - Event: `tamu_voxel_motion_perf_20261207`. Kullanıcı hareket titreşimi ve FPS göstergesi bildirdi. Kod [055926d1](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/commit/055926d1a0f97f2806ee9542550bfadfbf2f1097), başlangıç `f7e0bdc2ee45c07e5244f82176125eb8ba47fcc9`. Fizik konumu gerçek voxel yüzeyinde kalır; görünür Core ve sabit açılı kamera önceki/güncel fizik örneklerinden render interpolasyonu kullanır. Dikey geçiş üstel yumuşatılır, waypoint geçişinde kullanılmayan zaman sonraki adıma aktarılır. Spawn/load/bölge geçişi geçmişi sıfırlar. Işık ve ağaç görünürlük sorguları 10 Hz; çatı güncellemesi hücre değişiminde. Model kaynakları, nav ölçeği, gameplay/save ve Android paket kimliği değişmedi.
