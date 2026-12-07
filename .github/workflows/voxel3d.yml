@@ -38,18 +38,6 @@ jobs:
             timeout 75 godot --headless --path . -s "res://voxel3d/tests/${script}.gd" 2>&1 | tee "$RUNNER_TEMP/${script}.log"
             if grep -E 'SCRIPT ERROR|Parse Error|FAIL:|SHADER ERROR' "$RUNNER_TEMP/${script}.log"; then exit 1; fi
           done
-      - name: Exercise real pine benchmark and clipboard
-        run: |
-          set -euo pipefail
-          timeout 90 xvfb-run -a -s "-screen 0 540x960x24" godot --path . --resolution 540x960 --windowed --audio-driver Dummy res://voxel3d/pine_benchmark.tscn -- --pine-bench-ci 2>&1 | tee "$RUNNER_TEMP/pine-benchmark.log"
-          grep -F 'PINE_BENCH_CI_OK' "$RUNNER_TEMP/pine-benchmark.log"
-          test "$(grep -c 'PINE_BENCH .*"event":"sample"' "$RUNNER_TEMP/pine-benchmark.log")" -eq 6
-          if grep -E 'SCRIPT ERROR|Parse Error|SHADER ERROR|Shader compilation failed|PINE_BENCH_.*FAILED' "$RUNNER_TEMP/pine-benchmark.log"; then exit 1; fi
-          test -s voxel-captures/pine-benchmark.png
-          test -s voxel-captures/pine-impostor-rgba.png
-          test -s voxel-captures/pine-impostor-shadow.png
-          test -s voxel-captures/pine-impostor-fall.png
-          cp "$RUNNER_TEMP/pine-benchmark.log" voxel-captures/pine-benchmark.log
       - name: Capture real 3D surface and cave
         run: |
           set -euo pipefail
@@ -160,33 +148,5 @@ jobs:
           path: |
             ${{ runner.temp }}/tamu-apk/TAMU-Voxel-debug.apk
             ${{ runner.temp }}/tamu-apk/TAMU-Voxel-debug.apk.sha256
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Export and verify isolated pine benchmark APK
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/tamu-benchmark"
-          cp project.godot "$RUNNER_TEMP/benchmark-project.backup"
-          cp export_presets.cfg "$RUNNER_TEMP/benchmark-presets.backup"
-          trap 'cp "$RUNNER_TEMP/benchmark-project.backup" project.godot; cp "$RUNNER_TEMP/benchmark-presets.backup" export_presets.cfg' EXIT
-          sed -i 's|run/main_scene="res://voxel3d/main.tscn"|run/main_scene="res://voxel3d/pine_benchmark.tscn"|; s|config/name="TAMU Voxel 3D Wilderness"|config/name="TAMU Impostor Benchmark"|' project.godot
-          sed -i 's|package/unique_name="com.avenox.tamu.voxel3d.wilderness"|package/unique_name="com.avenox.tamu.voxel3d.pineimpostorbench"|; s|package/name="TAMU Voxel 0.3"|package/name="TAMU Impostor Benchmark"|' export_presets.cfg
-          grep -F 'run/main_scene="res://voxel3d/pine_benchmark.tscn"' project.godot
-          grep -F 'package/unique_name="com.avenox.tamu.voxel3d.pineimpostorbench"' export_presets.cfg
-          godot --headless --path . --export-debug "Android Debug" "$RUNNER_TEMP/tamu-benchmark/TAMU-Pine-Impostor-Benchmark.apk" 2>&1 | tee "$RUNNER_TEMP/tamu-benchmark-export.log"
-          if grep -Eq 'SCRIPT ERROR|Parse Error|Failed loading resource' "$RUNNER_TEMP/tamu-benchmark-export.log"; then exit 1; fi
-          test -s "$RUNNER_TEMP/tamu-benchmark/TAMU-Pine-Impostor-Benchmark.apk"
-          unzip -t "$RUNNER_TEMP/tamu-benchmark/TAMU-Pine-Impostor-Benchmark.apk" >/dev/null
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$RUNNER_TEMP/tamu-benchmark/TAMU-Pine-Impostor-Benchmark.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$RUNNER_TEMP/tamu-benchmark/TAMU-Pine-Impostor-Benchmark.apk" | grep -F "package: name='com.avenox.tamu.voxel3d.pineimpostorbench'"
-          sha256sum "$RUNNER_TEMP/tamu-benchmark/TAMU-Pine-Impostor-Benchmark.apk" > "$RUNNER_TEMP/tamu-benchmark/TAMU-Pine-Impostor-Benchmark.apk.sha256"
-      - name: Publish isolated benchmark APK
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: TAMU-Pine-Impostor-Benchmark-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/tamu-benchmark/TAMU-Pine-Impostor-Benchmark.apk
-            ${{ runner.temp }}/tamu-benchmark/TAMU-Pine-Impostor-Benchmark.apk.sha256
           if-no-files-found: error
           retention-days: 14

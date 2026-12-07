@@ -14,7 +14,7 @@
 
 **Kurallar:** [Voxel V2 üretim sözleşmesi](voxel3d/README.md#voxel-model-üretim-sözleşmesi-v2) ve AGENTS.md zorunlu. Yeni modellerde tek nesne küpü 5 cm (`V2_MODEL_UNIT=0.05`; eski MODEL_UNIT=0.075 yalnız legacy tarifleri korur). Arazi 20 cm, navigation 80 cm; kenar başına sırasıyla 4 ve 16 model küpü. Sabit kaynak üçgen/voxel sınırı yok. Önce GPT Image konsepti + açık onay, sonra gerçek kübik voxel kaynak + Godot orbit/oyun görünümü + açık model onayı, sonra kodun GitHub'a güvenli commit edilmesi. Impostor gerçek modelden bake edilir. Onaydan önce mevcut model kodu değişmez. Her sohbet kendi ID'sinin kaydını günceller, HEAD/blob sürümüyle korur, geri okur. Genel sözleşme ve ortak kodun tek yazıcısı entegrasyon sorumlusudur; claim'ler başka sohbetlerce otomatik devralınmaz. Başka sohbet için otomatik arka plan çalışması yok.
 
-**Sıradaki iş:** A01 Çam onaylı V08 kaynağı kaydedildi; Godot görsel doğrulaması ve runtime entegrasyonu ayrı; mevcut çam benchmarkı ve eski onaylı ağaçlar referans, silinmez. A02 ve A03 sonra ortak silüet dilini oluşturur. Kuyruk tüm önerilen varlık ailelerini içerir; ileri içerik/oynanış ve canlıların kesin kanonu ayrı kullanıcı onayı ister. Kuyrukta olmak runtime özelliği veya model onayı anlamına gelmez.
+**Sıradaki iş:** A01 Çam ve A02 Meşe entegre, Godot CI/APK doğrulandı. A03 Sarı yapraklı ağaç sırada; ortak ağaç silüet dilini tamamlayacak. Ayrı impostor benchmark uygulamasının otomatik çalıştırma ve APK üretimi kullanıcı kararıyla sona erdi; tarihsel benchmark kaynakları/kanıtları korunur, gerçek oyun impostor bake ve sahne regresyonları devam eder. Model onayları ve fiziksel cihaz kabulü ayrı kapılardır.
 
 ### Model kuyruğu (76 tür)
 
@@ -26,7 +26,7 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 |---|---|---|---|---|
 | A01 | Çam | integrated | data/A01_pine.json + data/a01_pine.gd; Godot CI/APK doğrulandı | SOHBET-VOX-A01 |
 | A02 | Meşe | integrated | data/A02_oak.json + data/a02_oak.gd; Godot CI/APK doğrulandı | SOHBET-VOX-A02 |
-| A03 | Sarı yapraklı ağaç | queued | models.gd autumn eski voxel tarif | — |
+| A03 | Sarı yapraklı ağaç | claimed | V01 konsept hazırlığı; legacy autumn korunur | SOHBET-VOX-A03 |
 | A04 | Genç ağaç | queued | — | — |
 | A05 | Yaşlı ağaç | queued | — | — |
 | A06 | Kurumuş ağaç | queued | — | — |
@@ -132,6 +132,12 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 | F09 | Dikilitaş | queued | — | — |
 
 ### Model oturum kayıtları
+
+#### A03 — SOHBET-VOX-A03
+
+- Event: `tamu_vox_a03_claim_20261207`; UTC unknown. Başlangıç HEAD `31a28d1021d0c4621d37032096a727c345ddc0e2`. A01/A02 integrated; kullanıcı kaldığı yerden modellemeye devam edilmesini istedi. A03 tek aktif model; mevcut autumn ve onaylı A01/A02 kaynakları değişmez.
+- Konsept V01 istemi: One isolated elegant autumn deciduous tree for TAMU, fine-grained genuine axis-aligned equal cubic voxel cells, more slender and vertically oval than the compact oak, gently asymmetric tapered warm gray-brown trunk with a few short exposed roots and a small number of naturally branching limbs. Distinct 4–6 compact, lobed and stepped foliage clusters separated by narrow visible air gaps; taller irregular crown, not an umbrella, not a cone. Muted golden ochre, olive-yellow and restrained mossy yellow-green leaves, subdued coherent darker interiors and warmer upper edges, matte finish, no neon orange, no random confetti, no giant cubes, no spherical blob. Entire tree in orthographic three-quarter game-asset view, neutral plain gray background, soft neutral lighting, no ground platform, no text, no extra objects, no fake dimensions. Same refined semi-realistic aesthetic and fine cube scale as TAMU pine/oak; reference only, physical 5 cm grid enforced in actual model.
+- Sonraki adım: GPT Image V01 genel görünümünü üret, kullanıcıdan açık konsept onayı al; sonra yapraksız gövde/dal referansı ve tek temsilî yaprak kümesi. Henüz model veya kaynak onayı yok. Model küpü 5 cm; parça ID/parent/pivot ve bağlı hücreler, ayrı yaprak kümeleri; gerçek Godot 48 kare orbit ve oyun kamerası kabulü zorunlu.
 
 Her çalışma sohbeti kendi model ID başlığını (ör. `### A02 — SOHBET-VOX-A02
 
