@@ -4,11 +4,30 @@ const Models = preload("res://voxel3d/models.gd")
 const Pine = preload("res://voxel3d/data/a01_pine.gd")
 const Oak = preload("res://voxel3d/data/a02_oak.gd")
 const VIEW_DIR := Vector3(17, 16.9, 17)
-const BAKE_LIGHT := Vector3(-48, -40, 0)
+# Match the surface game's full daylight instead of a brighter studio bake.
+const BAKE_LIGHT := Vector3(-66, -40, 0)
+const BAKE_SUN_ENERGY := 0.82
+const BAKE_AMBIENT_ENERGY := 0.62
+# Environment-specific palette, indexed exactly like the immutable approved sources.
+# Muted gray-brown bark; pine cooler and darker than oak's olive canopy.
+const PINE_PALETTE := [
+	"#43392f","#4c4135","#584b3c","#645543","#71614e","#7d6c56",
+	"#473c31","#554737","#63523e",
+	"#293d2d","#354a33","#42583a","#506440","#62764b",
+	"#3b342e","#463d33","#504438","#5b4d40","#665747","#71614f","#7d6d59","#897962"
+]
+const OAK_PALETTE := [
+	"#42382f","#4d4237","#594b3e","#645543","#70604b","#7a6b54","#85765e","#90816a","#605749","#7b7160",
+	"#34412b","#3c4a2e","#445433","#4c5c37","#54643a","#5d6d40","#677747","#72814e","#7e8c56"
+]
 const SIZE := 512
 static var sources: Dictionary = {}
 static var baked: Dictionary = {}
 static var bark: ShaderMaterial
+
+static func world_color(family: String, index: int) -> Color:
+	var palette := PINE_PALETTE if family == "pine" else OAK_PALETTE
+	return Color(str(palette[index]))
 
 static func source(family: String) -> Dictionary:
 	if sources.has(family):
@@ -22,7 +41,7 @@ static func source(family: String) -> Dictionary:
 		var builder: TamuVoxelModels = leaves if part["kind"] == "foliage" else wood
 		for row: Array in part["cells"]:
 			var p := Vector3i(int(row[0]), int(row[1]), int(row[2]))
-			builder.cells[p] = Color(str(data["palette"][int(row[3])]))
+			builder.cells[p] = world_color(family, int(row[3]))
 	var wm := wood.bake()
 	var lm := leaves.bake()
 	if bark == null:
@@ -76,11 +95,12 @@ static func capture(host: Node, mesh: Mesh, direction: Vector3, light_basis: Bas
 	env.environment.background_color = Color(0, 0, 0, 0)
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color("#e0dfca")
-	env.environment.ambient_light_energy = 0.65
+	env.environment.ambient_light_energy = BAKE_AMBIENT_ENERGY
 	vp.add_child(env)
 	var light := DirectionalLight3D.new()
 	light.basis = light_basis
 	light.light_color = Color("#fff0d5")
+	light.light_energy = BAKE_SUN_ENERGY
 	light.shadow_enabled = not is_shadow
 	light.directional_shadow_max_distance = 24.0
 	vp.add_child(light)

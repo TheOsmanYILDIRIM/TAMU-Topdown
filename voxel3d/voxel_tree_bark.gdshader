@@ -15,6 +15,6 @@ void fragment() {
 	float d = texture(bark_detail, uv).r;
 	vec3 c = clamp(COLOR.rgb, vec3(0.0), vec3(1.0));
 	vec3 matte = OUTPUT_IS_SRGB ? c : pow(c, vec3(2.2));
-	ALBEDO = matte * (1.0 + 2.0 * (d - 128.0 / 255.0));
+	ALBEDO = matte * (1.0 + 1.1 * (d - 128.0 / 255.0));
 	ROUGHNESS = 1.0;
 }

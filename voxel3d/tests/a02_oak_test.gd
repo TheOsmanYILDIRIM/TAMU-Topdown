@@ -39,6 +39,22 @@ func run() -> void:
 		check(is_same(cached["wood"],Trees.source(family)["wood"]),"cached wood "+family)
 		var full: ArrayMesh = cached["full"]
 		check(full.get_surface_count() == 2,"shared wood and foliage surfaces "+family)
+		var pine := family == "pine"
+		var palette: Array = Trees.PINE_PALETTE if pine else Trees.OAK_PALETTE
+		var expected := 22 if pine else 19
+		check(palette.size() == expected,"one world color per source palette index "+family)
+		var unique: Dictionary = {}
+		for i: int in range(palette.size()):
+			unique[Trees.world_color(family,i)] = true
+		check(unique.size() == expected,"distinct coherent material tones "+family)
+		var colors: PackedColorArray = full.surface_get_arrays(1)[Mesh.ARRAY_COLOR]
+		var restrained := true
+		for c: Color in colors:
+			if c.g > 0.56 or c.s > 0.51 or c.g < c.r:
+				restrained = false
+		check(restrained,"muted green runtime vertices "+family)
+		var triangles := int(cached["wood"].surface_get_arrays(0)[Mesh.ARRAY_INDEX].size()/3.0)+int(cached["foliage"].surface_get_arrays(0)[Mesh.ARRAY_INDEX].size()/3.0)
+		check(triangles == (9066 if pine else 11550),"unchanged greedy geometry "+family)
 		var fit := Trees.frame(full,Trees.VIEW_DIR)
 		check(float(fit["span"]) > 0.0,"positive padded impostor frame "+family)
 		print("TAMU_TREE_TRIANGLES ",family," ",int(cached["wood"].surface_get_arrays(0)[Mesh.ARRAY_INDEX].size()/3.0)+int(cached["foliage"].surface_get_arrays(0)[Mesh.ARRAY_INDEX].size()/3.0))
