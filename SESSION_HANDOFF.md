@@ -1,5 +1,13 @@
 # Session handoff
 
+## Voxel runtime — hareket ve performans (2026-12-07)
+
+- Event: `tamu_voxel_motion_perf_20261207`. Kullanıcı hareket titreşimi ve FPS göstergesi bildirdi. Kod [055926d1](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/commit/055926d1a0f97f2806ee9542550bfadfbf2f1097), başlangıç `f7e0bdc2ee45c07e5244f82176125eb8ba47fcc9`. Fizik konumu gerçek voxel yüzeyinde kalır; görünür Core ve sabit açılı kamera önceki/güncel fizik örneklerinden render interpolasyonu kullanır. Dikey geçiş üstel yumuşatılır, waypoint geçişinde kullanılmayan zaman sonraki adıma aktarılır. Spawn/load/bölge geçişi geçmişi sıfırlar. Işık ve ağaç görünürlük sorguları 10 Hz; çatı güncellemesi hücre değişiminde. Model kaynakları, nav ölçeği, gameplay/save ve Android paket kimliği değişmedi.
+- HUD: 0,5 saniyelik gerçek monotonic zaman penceresinden FPS, ortalama/max frametime; Godot render draw call, primitive ve motor static-memory MiB. GPU bellek veya toplam Android process RAM ölçümü değildir; headless render sayaçları —. Varsayılan açık, Ayar → FPS / performans aç-kapat; dokunmayı tüketmez.
+- [Actions 47788007558](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/47788007558): test job 146522957132 ve Android job 146523578530 success. 190 PASS satırı, smoke failures=0; 9 yeni kontrol (fixture dahil) geçti. Gerçek Godot surface/cave 540×960 görüntüleri indirildi ve HUD okunaklılığı incelendi; artifact 16045922271 SHA256 1068f503ca487fdab78aaf5b2fdb30ce9bb5b275fa8593201e0b391839f6aa3f. Yazılım renderı örnekleri yüzey 11 FPS, mağara 14 FPS; cihaz ölçümü değildir.
+- ARM64 APK [artifact 16043969744](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/47788007558/artifacts/16043969744), ZIP SHA256 85113a0ce6485ffa27e1cd713e6b0e6c9bb411d4a118a7b7da9ed8236c319042; APK 38400451 B, SHA256 9d883169ad798ae1342f6d87f35e8a7f1c3ab44fdf39414fd5a0e3890b47a8b0, indirilen ZIP/ APK CRC, checksum ve native voxel SO doğrulandı; CI v2/v3 imzası true. Fiziksel telefon kurulumu, hareket hissi ve gerçek FPS açık. Kanonik Avenox görevi revision 34 okundu; tam 762 dosyalık snapshot runtime'a aktarılmadığından DirectSync write-back doğrulanmadı, yeni görev açılmadı.
+
+
 ## Voxel model üretim kaydı
 
 **Aktif kapsam:** `TheOsmanYILDIRIM/TAMU-Topdown@experiment/voxel-3d`; temel HEAD `c0f8c544bc494558f908c222120bd0c1fe311227`. Bu yeni bölüm yalnız 3D model üretimi için geçerlidir; aşağıdaki tarihsel 2D/main entegrasyon raporları aynen korunur, yeni voxel modeli main'e yazma talimatı değildir. Genel görev: mevcut Avenox `tamu-topdown-bootstrap` (bu plan öncesi revision 33; güncel revision ayrıca doğrulanır). Bu dosya teknik üretim kuyruğu ve sohbet devridir, ikinci Avenox görevi değildir.
