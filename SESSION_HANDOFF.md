@@ -44,7 +44,7 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 | A02 | Meşe | integrated | data/A02_oak.json + data/a02_oak.gd; Godot CI/APK doğrulandı | SOHBET-VOX-A02 |
 | A03 | Sarı yapraklı ağaç | integrated | A03_autumn_full.json + a03_autumn.gd; V02 Godot, paket impostor ve APK doğrulandı | SOHBET-VOX-A03 |
 | A04 | Genç ağaç | source_committed | Tam V01 onaylı, A04_young_full.json + a04_young.gd; runtime entegrasyonu ayrı | SOHBET-VOX-A04 |
-| A05 | Yaşlı ağaç | queued | — | — |
+| A05 | Yaşlı ağaç | claimed | V01 konsept hazırlığı | SOHBET-VOX-A05 |
 | A06 | Kurumuş ağaç | queued | — | — |
 | A07 | Ağaç kütüğü | queued | — | — |
 | A08 | Devrilmiş ağaç | queued | — | — |
@@ -148,6 +148,12 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 | F09 | Dikilitaş | queued | — | — |
 
 ### Model oturum kayıtları
+
+#### A05 — SOHBET-VOX-A05
+
+- Event: `tamu_vox_a05_claim_20261207`; UTC unknown. Başlangıç HEAD `e8abf7af0323166f911e6aefc21e1da2d7254750`. A01–A03 integrated; A04 source_committed, runtime kapsam dışı. Kullanıcı A05'e başla dedi. Tek kapsam yaşlı ağaç; diğer kaynaklar ve gameplay korunur. Kanonik görev revision 36 okundu.
+- V01 konsept istemi: One isolated ancient living oak, TAMU game asset, orthographic three-quarter view against plain neutral gray. Build the entire tree from visibly identical axis-aligned cubes. Target around 76 cubes tall, 70 wide and 55 deep; an irregular tapered trunk about 9–12 cubes thick near its base, narrower above, five substantial exposed roots and five strong asymmetrical limbs, one short old broken branch stub. Six distinct airy foliage clusters, each roughly 12–20 cubes wide, 7–12 high and 10–16 deep, separated by visible narrow gaps. A broad low spreading crown, age shown by a gently leaning gnarled trunk and a small dark recessed bark cavity, not an oversized tall tree or solid leaf sphere. Fine-grained readable voxel steps, several thousand occupied cubes rather than hundreds of enormous blocks or micro-pixel noise. Muted gray-brown weathered bark, olive and moss greens from current oak world palette; restrained material variation, matte, no neon colors, no dramatic studio light. No ground platform, no text, no statistics, no invented measurement labels, no additional objects. Cube counts are approximate design targets, not verified measurements; actual 5 cm lattice, resulting bounds and cell counts verified in authored code. Current A02 adult oak is 67 cells tall and 58 wide, so A05 should be modestly taller and broader, with age communicated mainly by structure.
+- Sonraki adım: GPT Image V01 konsepti ve açık görsel onay; sonra aynı ağacın yapraksız çok açılı referansı. Model ve kaynak onayı henüz yok.
 
 #### A04 — SOHBET-VOX-A04
 
