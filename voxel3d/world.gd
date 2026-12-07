@@ -146,6 +146,17 @@ func cell_at(p: Vector3) -> Vector2i:
 func surface_y_at(p: Vector3) -> float:
 	return voxel_height(S.voxel_at(p))*S.VOXEL_M
 
+# Continuous render support, independent of the authoritative stepped collider.
+func visual_surface_y(p: Vector3) -> float:
+	var sample := Vector2(p.x,p.z)/S.VOXEL_M-Vector2(0.5,0.5)
+	var v := Vector2i(floori(sample.x),floori(sample.y))
+	var f := sample-Vector2(v)
+	var a := float(voxel_height(v))
+	var b := float(voxel_height(v+Vector2i.RIGHT))
+	var c := float(voxel_height(v+Vector2i.DOWN))
+	var d := float(voxel_height(v+Vector2i.ONE))
+	return lerpf(lerpf(a,b,f.x),lerpf(c,d,f.x),f.y)*S.VOXEL_M
+
 func move_on_surface(from: Vector3,to: Vector3,distance: float) -> Vector3:
 	var xz := Vector2(from.x,from.z).move_toward(Vector2(to.x,to.z),distance)
 	var result := Vector3(xz.x,from.y,xz.y)
@@ -177,6 +188,26 @@ func can_step(p: Vector2i,q: Vector2i) -> bool:
 		previous=h
 	return true
 
+# Diagonals require both orthogonal corridors and a safe fine-column profile.
+func can_travel(p: Vector2i,q: Vector2i) -> bool:
+	var d := q-p
+	if absi(d.x)+absi(d.y)==1:
+		return can_step(p,q)
+	if absi(d.x)!=1 or absi(d.y)!=1:
+		return false
+	var a := p+Vector2i(d.x,0)
+	var b := p+Vector2i(0,d.y)
+	if not (can_step(p,a) and can_step(p,b) and can_step(a,q) and can_step(b,q)):
+		return false
+	var v := S.nav_sample(p)
+	var previous := height_at(p)
+	for i: int in range(1,S.NAV_VOXELS+1):
+		var h := voxel_height(v+d*i)
+		if absi(h-previous)>S.MAX_STEP:
+			return false
+		previous=h
+	return true
+
 ## Invalidate on topology changes, not on every frame or every query.
 func rebuild_navigation() -> void:
 	nav_rect = Rect2i()
@@ -196,9 +227,9 @@ func build_navigation(area: Rect2i) -> void:
 			var p := Vector2i(x,z)
 			if not grid.has_point(id_at(p)):
 				continue
-			for offset: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN]:
+			for offset: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN,Vector2i(1,1),Vector2i(-1,1)]:
 				var q := p+offset
-				if nav_rect.has_point(q) and can_step(p,q):
+				if nav_rect.has_point(q) and can_travel(p,q):
 					grid.connect_points(id_at(p),id_at(q))
 
 func path(from: Vector2i,to: Vector2i) -> PackedVector2Array:
@@ -208,7 +239,7 @@ func path(from: Vector2i,to: Vector2i) -> PackedVector2Array:
 	for margin: int in [8,16,40]:
 		var needed := rect.grow(margin).intersection(S.NAV_BOUNDS)
 		if not nav_rect.encloses(needed):
-			build_navigation(needed)
+			build_navigation(needed if nav_rect.size==Vector2i.ZERO else nav_rect.merge(needed))
 		var result := grid.get_point_path(id_at(from),id_at(to))
 		if not result.is_empty():
 			return result
@@ -321,7 +352,12 @@ func spawn_object(id: String, kind: String, p: Vector2i, block: bool = true) -> 
 			Models.instance(root,rock_kind)
 			root.set_meta("rock_family",rock_kind)
 			root.rotation.y=posmod(p.x+p.y*3,4)*PI*0.5
-		"berry", "chest", "portal", "bench", "enemy":
+		"enemy":
+			var visual := Node3D.new()
+			visual.name = "EnemyVisual"
+			root.add_child(visual)
+			Models.instance(visual,kind)
+		"berry", "chest", "portal", "bench":
 			Models.instance(root,kind)
 		_:
 			solid_box(root, Vector3(0.7, 1.1, 0.7), Vector3(0, 0.55, 0), Color("#b04b48"))

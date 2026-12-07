@@ -113,7 +113,28 @@ func run() -> void:
 	var expected: Vector3 = origin.lerp(game.player.position,0.5)
 	var visible: Vector3 = game.player_visual.global_position
 	check(Vector2(visible.x,visible.z).distance_to(Vector2(expected.x,expected.z))<0.001,"rendered Core interpolates physics samples")
-	check((game.camera.position-visible).distance_to(game.CAMERA_OFFSET)<0.001,"camera and visual Core share the same render pose")
+	check((game.camera.position-visible).distance_to(game.CAMERA_OFFSET)>0.1,"camera is independent of actor render pose")
+	var focus: Vector3 = game.camera_focus
+	game.update_camera(focus+Vector3(0.2,0,0),0.016)
+	check(game.camera_focus.is_equal_approx(focus),"camera holds inside horizontal dead zone")
+	game.update_camera(focus+Vector3(3,0.2,0),0.016)
+	check(game.camera_focus.x>focus.x and game.camera_focus.x<focus.x+0.3 and game.camera_focus.y<focus.y+0.03,"camera approaches target smoothly on both axes")
+	for i: int in range(180):
+		game.update_camera(focus+Vector3(3,0.2,0),1.0/60.0)
+	check(absf(game.camera_focus.x-(focus.x+3-game.CAMERA_DEAD_ZONE))<0.01,"camera converges without overshoot")
+	check(game.world.can_travel(Vector2i.ZERO,Vector2i(1,-1)),"clear diagonal is traversable")
+	check(game.world.path(Vector2i.ZERO,Vector2i(1,-1)).size()==2,"AStar uses direct diagonal instead of zigzag")
+	game.world.occupied[Vector2i(0,-1)]="test_corner"
+	check(not game.world.can_travel(Vector2i.ZERO,Vector2i(1,-1)),"diagonal cannot cut occupied corner")
+	game.world.occupied.erase(Vector2i(0,-1))
+	check(is_instance_valid(game.enemy_visual),"enemy has separate render node")
+	var saved_enemy: Vector3 = game.enemy.position
+	game.enemy_previous = saved_enemy
+	game.enemy.position.x += 0.1
+	game.render_motion(0.008,0.5)
+	check(absf(game.enemy_visual.global_position.x-(saved_enemy.x+0.05))<0.001,"enemy interpolates independently of collision")
+	game.enemy.position = saved_enemy
+	game.enemy_previous = saved_enemy
 	game.motion_previous = game.player.position
 	game.visual_height = game.player.position.y-0.2
 	game.render_motion(0.008,1.0)
@@ -122,7 +143,9 @@ func run() -> void:
 	game.player.position = origin
 	game.world.player_cell = Vector2i.ZERO
 	game.camera_follow()
-	check(game.player_visual.position==Vector3.ZERO and game.motion_previous==origin,"spawn reset clears interpolation history")
+	check(game.player_visual.position==Vector3.ZERO and game.motion_previous==origin and game.camera_focus==origin,"spawn reset clears actor and camera history")
+	check(is_equal_approx(game.world.visual_surface_y(origin),origin.y),"continuous support agrees with flat starter terrain")
+	check(Engine.max_fps==60,"60 FPS frame cap configured")
 	check(game.performance_hud.visible and game.performance_hud.mouse_filter==Control.MOUSE_FILTER_IGNORE,"performance display visible and touch transparent")
 	game.toggle_performance()
 	check(not game.performance_hud.visible,"performance display can be hidden")

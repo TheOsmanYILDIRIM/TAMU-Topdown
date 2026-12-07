@@ -17,6 +17,16 @@ var player := Node3D.new()
 var player_visual: Node3D
 var motion_previous := Vector3.ZERO
 var visual_height := 0.0
+var camera_focus := Vector3.ZERO
+const CAMERA_DEAD_ZONE := 0.55
+const CAMERA_FOLLOW_RATE := 4.0
+const CAMERA_HEIGHT_RATE := 1.8
+const VISUAL_HEIGHT_RATE := 12.0
+var enemy_visual: Node3D
+var enemy_previous := Vector3.ZERO
+var enemy_visual_height := 0.0
+var enemy_nav_cell := Vector2i.ZERO
+var enemy_target_cell := Vector2i.ZERO
 var visibility_timer := 0.0
 var lighting_timer := 0.0
 const CAMERA_OFFSET := Vector3(17,17.4,17)
@@ -82,6 +92,7 @@ func _ready() -> void:
 	sun.rotation_degrees = Vector3(-48, -40, 0)
 	sun.light_color = Color("#fff0d5")
 	sun.directional_shadow_max_distance = 28.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.shadow_enabled = true
 	add_child(sun)
 	add_child(player)
@@ -106,7 +117,7 @@ func _prepare_tree_impostors() -> void:
 	tree_bake_finished = true
 	if is_instance_valid(world):
 		world.refresh_tree_impostors()
-		camera_follow()
+		world.update_tree_visibility(camera.position,player_visual.global_position)
 		apply_lighting()
 
 func state() -> Dictionary:
@@ -122,6 +133,7 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	pending_valid = false
 	select_marker = null
 	enemy = null
+	enemy_visual = null
 	enemy_route.clear()
 	enemy_repath = 0.0
 	enemy_nav_revision = -1
@@ -200,32 +212,59 @@ func populate() -> void:
 	enemy_timer = 0.0
 	if not state()["removed"].has(enemy_id):
 		enemy = world.spawn_object(enemy_id, "enemy", Vector2i(4,3), false)
+		enemy_visual = enemy.get_node("EnemyVisual") as Node3D
+		enemy_nav_cell = world.cell_at(enemy.position)
+		enemy_target_cell = enemy_nav_cell
 
 func spawn_resource(p: Vector2i, kind: String) -> void:
 	var id := "%s:%s:%d:%d" % [region,kind,p.x,p.y]
 	if not state()["removed"].has(id) and not world.occupied.has(p):
 		world.spawn_object(id,kind,p)
 
-# Reset both render samples on spawn/load/region changes, never blend across maps.
+# Reset only on spawn/load/region changes, not when the impostor bake completes.
 func camera_follow() -> void:
 	motion_previous = player.position
 	visual_height = player.position.y
 	player_visual.position = Vector3.ZERO
-	camera.position = player.position + CAMERA_OFFSET
-	camera.look_at(player.position + Vector3(0,0.5,0), Vector3.UP)
-	world.viewer.position = player.position
+	camera_focus = player.position
+	camera.position = camera_focus + CAMERA_OFFSET
+	camera.look_at(camera_focus + Vector3(0,0.5,0), Vector3.UP)
+	world.viewer.position = Vector3(player.position.x,2.0,player.position.z)
+	if is_instance_valid(enemy) and is_instance_valid(enemy_visual):
+		enemy_previous = enemy.position
+		enemy_visual_height = enemy.position.y
+		enemy_visual.position = Vector3.ZERO
 	world.update_tree_visibility(camera.position,player.position)
 	visibility_timer = 0.0
 
-# Physics keeps exact voxel contact; only the visible Core and camera interpolate.
+func smooth_ground_height(current: float, pose: Vector3, delta: float) -> float:
+	var target := world.visual_surface_y(pose)
+	var height := lerpf(current,target,1.0-exp(-VISUAL_HEIGHT_RATE*delta))
+	return target if absf(height-target)<0.001 else height
+
+# Independent camera state; fixed projection still matches baked impostors.
+func update_camera(pose: Vector3, delta: float) -> void:
+	var offset := Vector2(pose.x-camera_focus.x,pose.z-camera_focus.z)
+	var length := offset.length()
+	if length>CAMERA_DEAD_ZONE:
+		var change := offset*(1.0-CAMERA_DEAD_ZONE/length)*(1.0-exp(-CAMERA_FOLLOW_RATE*delta))
+		camera_focus.x += change.x
+		camera_focus.z += change.y
+	camera_focus.y = lerpf(camera_focus.y,pose.y,1.0-exp(-CAMERA_HEIGHT_RATE*delta))
+	camera.position = camera_focus+CAMERA_OFFSET
+
 func render_motion(delta: float, fraction: float) -> void:
-	var pose := motion_previous.lerp(player.position,clampf(fraction,0.0,1.0))
-	visual_height = lerpf(visual_height,pose.y,1.0-exp(-20.0*delta))
-	if absf(visual_height-pose.y)<0.001:
-		visual_height = pose.y
+	var alpha := clampf(fraction,0.0,1.0)
+	var pose := motion_previous.lerp(player.position,alpha)
+	visual_height = smooth_ground_height(visual_height,pose,delta)
 	pose.y = visual_height
 	player_visual.position = pose-player.position
-	camera.position = pose+CAMERA_OFFSET
+	if is_instance_valid(enemy) and is_instance_valid(enemy_visual):
+		var enemy_pose := enemy_previous.lerp(enemy.position,alpha)
+		enemy_visual_height = smooth_ground_height(enemy_visual_height,enemy_pose,delta)
+		enemy_pose.y = enemy_visual_height
+		enemy_visual.position = enemy_pose-enemy.position
+	update_camera(pose,delta)
 	visibility_timer += delta
 	if visibility_timer >= 0.1:
 		visibility_timer = 0.0
@@ -598,6 +637,7 @@ func attack() -> void:
 		state()["removed"][id] = true
 		world.remove_object(id)
 		enemy = null
+		enemy_visual = null
 		selected = ""
 		award_xp(15)
 	message("Saldırı")
@@ -621,21 +661,43 @@ func tick_enemy(delta: float) -> void:
 		enemy_timer = 0.6
 	elif distance < 7.0:
 		enemy_mode = "chase"
-		enemy_repath -= delta
-		if enemy_repath<=0.0 or enemy_nav_revision!=world.nav_revision:
-			enemy_route = world.path(world.cell_at(enemy.position),world.player_cell)
+		advance_enemy(delta)
+	else:
+		enemy_mode = "roam"
+
+# Replan only at a reached waypoint, not from a cell crossed mid-edge.
+func advance_enemy(delta: float) -> void:
+	enemy_repath -= delta
+	var remaining := delta
+	while remaining>0.000001:
+		var at_center := Vector2(enemy.position.x,enemy.position.z).distance_to(S.nav_center(enemy_nav_cell))<0.001
+		if not enemy_route.is_empty() and not world.can_travel(enemy_nav_cell,Vector2i(enemy_route[0])):
+			enemy_route.clear()
+			enemy.position = world.center(enemy_nav_cell)
+			at_center = true
+		if at_center and (enemy_nav_revision!=world.nav_revision or (enemy_repath<=0.0 and (enemy_route.is_empty() or enemy_target_cell!=world.player_cell))):
+			enemy_target_cell = world.player_cell
+			enemy_route = world.path(enemy_nav_cell,enemy_target_cell)
 			if not enemy_route.is_empty():
 				enemy_route.remove_at(0)
 			enemy_repath = 0.25
 			enemy_nav_revision = world.nav_revision
-		if not enemy_route.is_empty():
-			var target := world.center(Vector2i(enemy_route[0]))
-			enemy.position = world.move_on_surface(enemy.position,target,delta*2.0)
-			if Vector2(enemy.position.x,enemy.position.z).distance_to(Vector2(target.x,target.z))<0.001:
-				enemy_route.remove_at(0)
-			enemy.set_meta("cell",world.cell_at(enemy.position))
-	else:
-		enemy_mode = "roam"
+		if enemy_route.is_empty():
+			break
+		var next := Vector2i(enemy_route[0])
+		var target := world.center(next)
+		var distance := Vector2(enemy.position.x,enemy.position.z).distance_to(Vector2(target.x,target.z))
+		var travel := minf(distance,remaining*2.0)
+		enemy.position = world.move_on_surface(enemy.position,target,travel)
+		remaining = maxf(0.0,remaining-travel/2.0)
+		if distance-travel<=0.000001:
+			enemy.position = target
+			enemy_nav_cell = next
+			enemy_route.remove_at(0)
+		else:
+			break
+	enemy.set_meta("cell",world.cell_at(enemy.position))
+
 
 func drink() -> void:
 	for d: Vector2i in [Vector2i.ZERO,Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
@@ -689,13 +751,15 @@ func _physics_process(delta: float) -> void:
 	if not ready_world:
 		return
 	motion_previous = player.position
+	if is_instance_valid(enemy):
+		enemy_previous = enemy.position
 	if paused_game or death:
 		return
 	var input := Vector2i.ZERO
-	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP): input = Vector2i(0,-1)
-	elif Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): input = Vector2i(0,1)
-	elif Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): input = Vector2i(-1,0)
-	elif Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): input = Vector2i(1,0)
+	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP): input.y -= 1
+	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): input.y += 1
+	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): input.x -= 1
+	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): input.x += 1
 	advance_player(delta,input)
 	if not harvest.is_empty():
 		if not in_range() or selected != harvest["id"]:
@@ -712,7 +776,7 @@ func _physics_process(delta: float) -> void:
 	if needs.hunger<=0 or needs.thirst<=0:
 		hp = maxf(0,hp-delta*2.0*(int(needs.hunger<=0)+int(needs.thirst<=0)))
 	lighting_timer += delta
-	if lighting_timer >= 0.1:
+	if lighting_timer >= 0.5:
 		lighting_timer = 0.0
 		apply_lighting()
 	crafting.tick(delta)
@@ -728,18 +792,17 @@ func _physics_process(delta: float) -> void:
 # do not insert a one-tick pause. Navigation and terrain contact stay authoritative.
 func advance_player(delta: float, input: Vector2i) -> void:
 	var remaining := delta
-	var old_position := player.position
 	var old_cell := world.player_cell
 	while remaining > 0.000001:
 		if route.is_empty() and input != Vector2i.ZERO:
 			var to: Vector2i = world.player_cell+input
-			if world.can_step(world.player_cell,to):
+			if world.can_travel(world.player_cell,to):
 				route.append(Vector2(to))
 				harvest.clear()
 		if route.is_empty():
 			break
 		var next := Vector2i(route[0])
-		if not world.can_step(world.player_cell,next):
+		if not world.can_travel(world.player_cell,next):
 			route.clear()
 			player.position = world.center(world.player_cell)
 			break
@@ -755,8 +818,9 @@ func advance_player(delta: float, input: Vector2i) -> void:
 			route.remove_at(0)
 		else:
 			break
-	if player.position != old_position:
-		world.viewer.position = player.position
+	var stream_position := Vector3(player.position.x,2.0,player.position.z)
+	if world.viewer.position.distance_squared_to(stream_position)>=0.16:
+		world.viewer.position = stream_position
 	if world.player_cell != old_cell:
 		world.update_roofs(world.player_cell)
 

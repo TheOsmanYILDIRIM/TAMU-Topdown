@@ -3,6 +3,7 @@ config_version=5
 config/name="TAMU Voxel 3D Wilderness"
 config/icon="res://voxel3d/icon.svg"
 run/main_scene="res://voxel3d/main.tscn"
+run/max_fps=60
 config/features=PackedStringArray("4.7", "GL Compatibility")
 [autoload]
 SaveManager="*res://save_system/SaveManager.gd"
