@@ -1,5 +1,10 @@
 # Session handoff
 
+## Voxel runtime — sinematik kamera ve doğal hareket (2026-12-07)
+
+- Event: `tamu_voxel_cinematic_motion_20261207`. Kod [70ea1f45](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/commit/70ea1f45d2718bc11b74ea84cfef81159eb96818): bağımsız yumuşak kamera (0.55 m dead zone, ayrı yatay/dikey takip), sekiz yönlü güvenli navigasyon, oyuncu ve düşman render interpolasyonu ve sürekli arazi yüksekliği; düşman yeniden rota hesaplamasını düğüm merkezine kadar erteler. 20 cm terrain, 80 cm nav, fizik ve model kaynakları korunur. 60 FPS cap, iki gölge kademesi, 2 Hz ışık ve daha seyrek viewer güncellemeleri; bunlar gerçek Android FPS garantisi değildir.
+- [Actions 47790265050](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/47790265050): test 146530480710 ve android-package 146530854942 success, 200 PASS, smoke failures=0, yüzey/mağara gerçek Godot capture ve onaylı ağaç kontrolü geçti. Visual artifact 16044664717 indirildi, SHA256 ve CRC eşleşti, iki 540x960 görüntü incelendi. Tek ARM64 APK artifact [16046895765](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/47790265050/artifacts/16046895765), ZIP SHA256 0229081135c372e5423f4e79903f57d36a97cff944b28be2a6dc4f9bf9167acd; APK SHA256 7981075ca6d43ec9dcbcff22de7ee83e2046b0f455587c579f968beee6dddd1a; ZIP/APK CRC, native voxel SO ve CI v2/v3 imzası doğrulandı. Gerçek cihaz hareket hissi, FPS ve frame pacing henüz doğrulanmadı.
+
 ## Voxel runtime — ayrı benchmark üretiminin sonlandırılması (2026-12-07)
 
 - Event: `tamu_voxel_retire_benchmark_20261207`. Kullanıcı ayrı impostor benchmark APK ve çift paketleme gereksiz dedi. Workflow değişikliği [19605037](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/commit/19605037c26054838d964b59035075fcbbc710b9) ile ayrı benchmark çalıştırma, export ve artifact yayınlama adımları kaldırıldı; eski benchmark kaynakları/tarihsel kanıtlar silinmedi. Gerçek oyun impostor bake, approved tree regresyonları, kaynak ve görsel artifact ile oyun APK güvenlik kontrolleri korunur.
