@@ -92,7 +92,24 @@ func run() -> void:
 	var buffer := VoxelBuffer.new()
 	buffer.create(16,16,16)
 	gen.generate_block(buffer,Vector3i(0,0,0),0)
-	check(buffer.get_voxel(0,0,0,VoxelBuffer.CHANNEL_TYPE)==3 and buffer.get_voxel(0,15,0,VoxelBuffer.CHANNEL_TYPE)==0,"shallow native voxel generation")
+	check(buffer.get_voxel(0,0,0,VoxelBuffer.CHANNEL_COLOR)==3 and buffer.get_voxel(0,15,0,VoxelBuffer.CHANNEL_COLOR)==0,"shallow native voxel generation with palette indices")
+	var cubes := game.world.terrain.mesher as VoxelMesherCubes
+	check(cubes!=null and cubes.greedy_meshing_enabled and game.world.tool.channel==VoxelBuffer.CHANNEL_COLOR,"live terrain uses native greedy cubic mesher")
+	var fixture := VoxelBuffer.new()
+	fixture.create(34,34,34)
+	gen.generate_block(fixture,Vector3i(-17,-1,-17),0)
+	var materials: Array[Material] = [game.world.grass_material,game.world.grass_material]
+	var plain := VoxelMesherCubes.new()
+	plain.palette = cubes.palette
+	plain.color_mode = cubes.color_mode
+	plain.greedy_meshing_enabled = false
+	var old_mesh := plain.build_mesh(fixture,materials) as ArrayMesh
+	var new_mesh := cubes.build_mesh(fixture,materials) as ArrayMesh
+	var old_tri := int(old_mesh.surface_get_array_index_len(0)/3.0)
+	var new_tri := int(new_mesh.surface_get_array_index_len(0)/3.0)
+	check(new_tri>0 and new_tri<old_tri,"real starter chunk greedy triangle reduction")
+	check(old_mesh.get_aabb().is_equal_approx(new_mesh.get_aabb()),"greedy chunk preserves exact bounds")
+	print("TAMU_GREEDY_CHUNK_TRIANGLES ",old_tri," -> ",new_tri)
 	check(not game.world.path(Vector2i.ZERO,Vector2i(1,0)).is_empty(),"3D surface path")
 	check(game.world.can_step(Vector2i.ZERO,Vector2i(1,0)) and not game.world.can_step(Vector2i.ZERO,Vector2i(2,0)),"only adjacent walkable patches connect")
 	check(game.world.grid.get_point_count()<1000,"nearby path does not build entire map")

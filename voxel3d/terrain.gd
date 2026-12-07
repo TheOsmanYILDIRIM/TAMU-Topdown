@@ -1,6 +1,6 @@
 extends VoxelGeneratorScript
 const S = preload("res://voxel3d/scale.gd")
-const CHANNEL: int = VoxelBuffer.CHANNEL_TYPE
+const CHANNEL: int = VoxelBuffer.CHANNEL_COLOR
 const SIDE: int = S.VOXEL_HALF*2
 const PATH: int = 7
 const WET: int = 4

@@ -38,11 +38,13 @@ func capture() -> void:
 			quit(1)
 			return
 		if area == "surface":
-			if not game.tree_bake_ok or Trees.baked.size() != 2:
+			if not game.tree_bake_ok or Trees.baked.size() != 2 or (OS.get_environment("TAMU_REQUIRE_PACKAGED")=="1" and Trees.bake_origin!="packaged"):
 				push_error("CAPTURE_FAILED approved tree bake")
 				quit(1)
 				return
 			var families: Dictionary = {}
+			var installed := 0
+			var active := 0
 			for value: Variant in game.world.objects.values():
 				var body := value as Node3D
 				if not body.has_meta("voxel_tree_v2"): continue
@@ -53,7 +55,24 @@ func capture() -> void:
 					quit(1)
 					return
 				families[str(body.get_meta("voxel_tree_v2"))] = true
-			if families.size() != 2:
+				installed += 1
+				if not bool(body.get_meta("voxel_canopy_hidden",false)):
+					active += 1
+				if card.visible or shadow.visible or not body.has_meta("voxel_batched"):
+					push_error("CAPTURE_FAILED duplicate individual impostor")
+					quit(1)
+					return
+			var actual := 0
+			for group: Dictionary in game.world.tree_batches.values():
+				var color_node := group["color"] as MultiMeshInstance3D
+				var shadow_node := group["shadow"] as MultiMeshInstance3D
+				if color_node.multimesh.visible_instance_count!=shadow_node.multimesh.visible_instance_count:
+					push_error("CAPTURE_FAILED shadow batch mismatch")
+					quit(1)
+					return
+				actual += color_node.multimesh.visible_instance_count
+			if families.size() != 2 or installed!=game.world.tree_impostor_total or active!=actual or active!=game.world.tree_impostor_count or game.world.tree_batches.size()>=installed:
+
 				push_error("CAPTURE_FAILED missing species")
 				quit(1)
 				return
@@ -63,6 +82,16 @@ func capture() -> void:
 					push_error("CAPTURE_FAILED tree image")
 					quit(1)
 					return
+			DirAccess.make_dir_recursive_absolute("res://voxel-captures/baked")
+			for family: String in ["pine","oak"]:
+				for kind: String in ["color","shadow"]:
+					var quad: QuadMesh = Trees.baked[family][kind]["mesh"]
+					var tex: Texture2D = quad.material.get_shader_parameter("tree_image")
+					if ResourceSaver.save(tex,"res://voxel-captures/baked/"+family+"-"+kind+".res")!=OK:
+						push_error("CAPTURE_FAILED packaged texture")
+						quit(1)
+						return
+			print("TAMU_WORLD_IMPOSTORS ",active,"/",installed," batches=",game.world.tree_batches.size()," origin=",Trees.bake_origin)
 			print("TAMU_APPROVED_WORLD_TREES_OK")
 		for i: int in range(12):
 			await RenderingServer.frame_post_draw

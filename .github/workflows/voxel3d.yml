@@ -50,6 +50,16 @@ jobs:
           if grep -E 'SCRIPT ERROR|Parse Error|Shader compilation failed|SHADER ERROR|CAPTURE_FAILED|CAPTURE_TERRAIN_NOT_READY' "$RUNNER_TEMP/visual.log"; then exit 1; fi
           test -s voxel-captures/surface.png
           test -s voxel-captures/cave.png
+      - name: Verify packaged impostors in actual game
+        run: |
+          set -euo pipefail
+          mkdir -p voxel3d/baked
+          cp voxel-captures/baked/*.res voxel3d/baked/
+          TAMU_REQUIRE_PACKAGED=1 timeout 60 xvfb-run -a -s "-screen 0 540x960x24" godot --path . --resolution 540x960 --windowed --audio-driver Dummy -s res://voxel3d/tests/visual.gd 2>&1 | tee "$RUNNER_TEMP/packaged-visual.log"
+          grep -F 'TAMU_TREE_PACKAGED_OK' "$RUNNER_TEMP/packaged-visual.log"
+          grep -F 'TAMU_APPROVED_WORLD_TREES_OK' "$RUNNER_TEMP/packaged-visual.log"
+          grep -F 'CAPTURE_OK cave' "$RUNNER_TEMP/packaged-visual.log"
+          if grep -E 'SCRIPT ERROR|Parse Error|SHADER ERROR|CAPTURE_FAILED' "$RUNNER_TEMP/packaged-visual.log"; then exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
           name: TAMU-Voxel-3D-visual
@@ -60,6 +70,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/tamu-voxel"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/tamu-voxel"
           cp -a addons/zylann.voxel "$RUNNER_TEMP/tamu-voxel/addons/"
+          cp -a voxel3d/baked "$RUNNER_TEMP/tamu-voxel/voxel3d/"
           cd "$RUNNER_TEMP/tamu-voxel"
           zip -qr "$RUNNER_TEMP/TAMU-Voxel-3D.zip" .
           unzip -tq "$RUNNER_TEMP/TAMU-Voxel-3D.zip"
@@ -126,6 +137,21 @@ jobs:
             keytool -genkeypair -v -keystore "$HOME/.local/share/godot/keystores/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Download verified baked textures from this run
+        uses: actions/download-artifact@v4
+        with:
+          name: TAMU-Voxel-3D-visual
+          path: ${{ runner.temp }}/tamu-visual
+      - name: Install packaged impostor resources
+        run: |
+          set -euo pipefail
+          mkdir -p voxel3d/baked
+          for family in pine oak; do
+            for kind in color shadow; do
+              test -s "$RUNNER_TEMP/tamu-visual/baked/$family-$kind.res"
+              cp "$RUNNER_TEMP/tamu-visual/baked/$family-$kind.res" voxel3d/baked/
+            done
+          done
       - name: Export and verify Android debug APK
         run: |
           set -euo pipefail
@@ -136,6 +162,11 @@ jobs:
             exit 1
           fi
           test -s "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk"
+          for family in pine oak; do
+            for kind in color shadow; do
+              grep -F "voxel3d/baked/$family-$kind.res" "$RUNNER_TEMP/tamu-android-export.log"
+            done
+          done
           unzip -t "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" >/dev/null
           unzip -Z1 "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" | grep -E "lib/arm64-v8a/.*voxel.*\\.so$"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" | tee "$RUNNER_TEMP/tamu-apksigner.log"

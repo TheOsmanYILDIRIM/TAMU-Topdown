@@ -187,6 +187,8 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	world.player_cell = spawn
 	world.rebuild_navigation()
 	world.rebuild_decor()
+	if VoxelTrees.baked.size()==2:
+		world.refresh_tree_impostors()
 	camera_follow()
 	ready_world = true
 	apply_lighting()
@@ -297,6 +299,9 @@ func update_performance() -> void:
 	if DisplayServer.get_name() != "headless":
 		render_stats = "Draw: %d  Primitif: %d" % [int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))]
 	performance_hud.text = "FPS %d  |  %.1f ms  |  Max %.1f ms\n%s  |  RAM %.1f MiB" % [roundi(float(performance_frames)/performance_elapsed),1000.0*performance_elapsed/float(performance_frames),performance_worst*1000.0,render_stats,Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0]
+	if is_instance_valid(world):
+		var mode := "paket" if VoxelTrees.bake_origin=="packaged" else ("canlı" if tree_bake_ok else ("3D fallback" if tree_bake_finished else "hazırlanıyor"))
+		performance_hud.text += "\nGreedy | Impostor %d/%d · %s" % [world.tree_impostor_count,world.tree_impostor_total,mode]
 	performance_elapsed = 0.0
 	performance_frames = 0
 	performance_worst = 0.0

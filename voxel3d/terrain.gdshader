@@ -5,6 +5,8 @@ uniform float grass_detail_strength : hint_range(0.0,1.0)=0.0;
 uniform float grass_tile_metres : hint_range(0.5,8.0)=2.0;
 varying vec3 world_pos;
 varying vec3 world_normal;
+// Native cubic mesher stores palette indices in the red vertex channel.
+varying flat float terrain_id;
 float hash21(vec2 p) {
 	vec3 q=fract(vec3(p.xyx)*0.1031);
 	q+=dot(q,q.yzx+33.33);
@@ -18,6 +20,7 @@ float soft_noise(vec2 p) {
 void vertex() {
 	world_pos=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
 	world_normal=normalize(MODEL_NORMAL_MATRIX*NORMAL);
+	terrain_id=floor(COLOR.r*255.0+0.5);
 }
 void fragment() {
 	float broad=soft_noise(world_pos.xz*0.64);
@@ -25,11 +28,17 @@ void fragment() {
 	float variation=0.87+0.16*broad+0.045*(grain-0.5);
 	float top=clamp(world_normal.y,0.0,1.0);
 	// Voxel palette is authored in sRGB; diffuse output uses the renderer color space.
-	vec3 authored=clamp(COLOR.rgb,vec3(0.0),vec3(1.0));
+	vec3 authored=vec3(105.0,115.0,68.0)/255.0;
+	if (terrain_id==2.0) { authored=vec3(116.0,86.0,62.0)/255.0; }
+	else if (terrain_id==3.0) { authored=vec3(115.0,117.0,109.0)/255.0; }
+	else if (terrain_id==4.0) { authored=vec3(136.0,121.0,87.0)/255.0; }
+	else if (terrain_id==5.0) { authored=vec3(82.0,84.0,94.0)/255.0; }
+	else if (terrain_id==6.0) { authored=vec3(77.0,98.0,65.0)/255.0; }
+	else if (terrain_id==7.0) { authored=vec3(140.0,114.0,80.0)/255.0; }
 	vec3 matte=OUTPUT_IS_SRGB ? authored : pow(authored,vec3(2.2));
 	// Detail data is neutral at 128/255; only grass material and upward faces.
 	float detail_factor=1.0;
-	if (grass_detail_strength > 0.0 && top > 0.99) {
+	if (grass_detail_strength > 0.0 && top > 0.99 && (terrain_id==1.0 || terrain_id==6.0)) {
 		float detail=texture(grass_detail,world_pos.xz/grass_tile_metres).r;
 		detail_factor=1.0+grass_detail_strength*2.0*(detail-128.0/255.0);
 	}

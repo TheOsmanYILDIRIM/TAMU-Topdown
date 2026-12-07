@@ -26,6 +26,13 @@ var cave := false
 var seed_value := 20261205
 var water: MeshInstance3D
 var grass_material: ShaderMaterial
+var tree_batch_root: Node3D
+var tree_batches: Dictionary = {}
+var tree_impostor_count := 0
+var tree_impostor_total := 0
+var tree_light_basis := Basis.IDENTITY
+var tree_light_initialized := false
+const TREE_BATCH_METRES := 16.0
 var decor_root: Node3D
 var decoration_count: int = 0
 
@@ -35,23 +42,23 @@ func setup(seed_number: int, is_cave: bool, delta: Dictionary) -> void:
 	heights = delta.duplicate(true)
 	generator = Generator.new()
 	generator.configure(seed_number, cave, heights)
-	var material := ShaderMaterial.new()
-	material.shader = preload("res://voxel3d/terrain.gdshader")
+	# All terrain blocks are opaque cubes. Store the stable material ID in COLOR,
+	# so the native C++ mesher can merge equal coplanar faces and build colliders.
 	grass_material = ShaderMaterial.new()
-	grass_material.shader = material.shader
+	grass_material.shader = preload("res://voxel3d/terrain.gdshader")
 	grass_material.set_shader_parameter("grass_detail",preload("res://voxel3d/grass_detail.png"))
 	grass_material.set_shader_parameter("grass_detail_strength",1.0)
 	grass_material.set_shader_parameter("grass_tile_metres",2.0)
-	var library := VoxelBlockyLibrary.new()
-	library.add_model(VoxelBlockyModelEmpty.new())
-	for color: Color in [Color("#697344"), Color("#74563e"), Color("#73756d"), Color("#887957"), Color("#52545e"), Color("#4d6241"), Color("#8c7250")]:
-		var model := VoxelBlockyModelCube.new()
-		model.color = color
-		model.set_material_override(0, grass_material if color==Color("#697344") or color==Color("#4d6241") else material)
-		library.add_model(model)
-	library.bake()
-	var mesher := VoxelMesherBlocky.new()
-	mesher.library = library
+	var palette := VoxelColorPalette.new()
+	palette.set_color(0,Color(0,0,0,0))
+	var colors: Array[Color] = [Color("#697344"),Color("#74563e"),Color("#73756d"),Color("#887957"),Color("#52545e"),Color("#4d6241"),Color("#8c7250")]
+	for i: int in range(colors.size()):
+		palette.set_color(i+1,colors[i])
+	var mesher := VoxelMesherCubes.new()
+	mesher.palette = palette
+	mesher.color_mode = VoxelMesherCubes.COLOR_SHADER_PALETTE
+	mesher.greedy_meshing_enabled = true
+	mesher.opaque_material = grass_material
 	terrain = VoxelTerrain.new()
 	terrain.scale = Vector3.ONE * S.VOXEL_M
 	terrain.bounds = AABB(Vector3(-S.VOXEL_HALF,0,-S.VOXEL_HALF), Vector3(S.VOXEL_HALF*2,32,S.VOXEL_HALF*2))
@@ -64,7 +71,7 @@ func setup(seed_number: int, is_cave: bool, delta: Dictionary) -> void:
 	terrain.collision_layer = 1
 	add_child(terrain)
 	tool = terrain.get_voxel_tool()
-	tool.channel = VoxelBuffer.CHANNEL_TYPE
+	tool.channel = Generator.CHANNEL
 	viewer = VoxelViewer.new()
 	viewer.view_distance = S.VIEW_M
 	add_child(viewer)
@@ -375,6 +382,8 @@ func remove_object(id: String) -> void:
 		occupied.erase(p)
 	objects.erase(id)
 	tree_canopies.erase(id)
+	if body.has_meta("voxel_batched"):
+		rebuild_tree_batches()
 	body.queue_free()
 	rebuild_navigation()
 
@@ -472,6 +481,7 @@ func update_roofs(p: Vector2i) -> void:
 ## Only hide a canopy intersecting the camera-to-character sight line.
 ## The trunk, interaction collision and world state stay intact.
 func update_tree_visibility(camera_pos: Vector3, actor_pos: Vector3) -> void:
+	var changed := false
 	var focus := actor_pos+Vector3(0,0.8,0)
 	for value: Variant in tree_canopies.values():
 		var canopy := value as MeshInstance3D
@@ -482,6 +492,8 @@ func update_tree_visibility(camera_pos: Vector3, actor_pos: Vector3) -> void:
 			var hidden := false
 			if canopy.global_position.distance_squared_to(focus) <= 25.0:
 				hidden = canopy.get_aabb().grow(0.25).intersects_segment(canopy.to_local(focus),canopy.to_local(camera_pos)) != null
+			if bool(body.get_meta("voxel_canopy_hidden",false)) != hidden:
+				changed = true
 			VoxelTrees.set_occluded(body,hidden)
 			continue
 		var offset := canopy.global_position-focus
@@ -494,19 +506,84 @@ func update_tree_visibility(camera_pos: Vector3, actor_pos: Vector3) -> void:
 		# Test the actual canopy bounds, expanded for the projected radius of the Core.
 		var bounds := canopy.get_aabb().grow(0.25)
 		canopy.visible = bounds.intersects_segment(canopy.to_local(focus),canopy.to_local(camera_pos)) == null
+	if changed:
+		sync_tree_batches()
 
 func refresh_tree_impostors() -> void:
 	for value: Variant in objects.values():
 		var body := value as Node3D
 		if is_instance_valid(body) and body.has_meta("voxel_tree_v2"):
 			VoxelTrees.install(body)
+	rebuild_tree_batches()
+
+# Keep existing per-tree nodes as transforms and occlusion fallback, not draw calls.
+# Only baked static trees are grouped; interaction bodies and approved voxel source
+# geometry are unchanged. Separate regions keep the culling bounds small.
+func rebuild_tree_batches() -> void:
+	if is_instance_valid(tree_batch_root):
+		tree_batch_root.free()
+	tree_batch_root = Node3D.new()
+	tree_batch_root.name = "TreeImpostorBatches"
+	add_child(tree_batch_root)
+	tree_batches.clear()
+	tree_impostor_total = 0
+	for value: Variant in objects.values():
+		var body := value as Node3D
+		if not is_instance_valid(body) or not body.has_node("VoxelImpostor"):
+			continue
+		var card := body.get_node("VoxelImpostor") as MeshInstance3D
+		var shadow := body.get_node("VoxelShadow") as MeshInstance3D
+		var sector := Vector2i(floori(body.position.x/TREE_BATCH_METRES),floori(body.position.z/TREE_BATCH_METRES))
+		var key := str(body.get_meta("voxel_tree_v2"))+":"+str(sector)
+		if not tree_batches.has(key):
+			tree_batches[key] = {"members":[],"color_mesh":card.mesh,"shadow_mesh":shadow.mesh}
+		tree_batches[key]["members"].append(body)
+		tree_impostor_total += 1
+		body.set_meta("voxel_batched",true)
+		VoxelTrees.set_occluded(body,bool(body.get_meta("voxel_canopy_hidden",false)))
+	for group: Dictionary in tree_batches.values():
+		for kind: String in ["color","shadow"]:
+			var node := MultiMeshInstance3D.new()
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = group[kind+"_mesh"]
+			mm.instance_count = group["members"].size()
+			mm.visible_instance_count = 0
+			node.multimesh = mm
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if kind=="color" else GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			tree_batch_root.add_child(node)
+			group[kind] = node
+	sync_tree_batches()
+
+func sync_tree_batches(shadow_only: bool = false) -> void:
+	if not is_instance_valid(tree_batch_root):
+		return
+	var inverse := tree_batch_root.global_transform.affine_inverse()
+	var total := 0
+	for group: Dictionary in tree_batches.values():
+		var color_node := group["color"] as MultiMeshInstance3D
+		var shadow_node := group["shadow"] as MultiMeshInstance3D
+		var count := 0
+		for body: Node3D in group["members"]:
+			if not is_instance_valid(body) or bool(body.get_meta("voxel_canopy_hidden",false)):
+				continue
+			var shadow := body.get_node("VoxelShadow") as MeshInstance3D
+			var shadow_transform := shadow.global_transform
+			if tree_light_initialized:
+				shadow_transform.basis = tree_light_basis
+			shadow_node.multimesh.set_instance_transform(count,inverse*shadow_transform)
+			if not shadow_only:
+				var card := body.get_node("VoxelImpostor") as MeshInstance3D
+				color_node.multimesh.set_instance_transform(count,inverse*card.global_transform)
+			count += 1
+		shadow_node.multimesh.visible_instance_count = count
+		if not shadow_only:
+			color_node.multimesh.visible_instance_count = count
+		total += count
+	tree_impostor_count = total
 
 func update_tree_light(daylight: float, sun_basis: Basis) -> void:
 	VoxelTrees.set_lighting(daylight)
-	var orientation := Basis.looking_at(-sun_basis.z,Vector3.UP)
-	for value: Variant in objects.values():
-		var body := value as Node3D
-		if is_instance_valid(body):
-			var shadow := body.get_node_or_null("VoxelShadow") as MeshInstance3D
-			if shadow != null:
-				shadow.basis = orientation
+	tree_light_basis = Basis.looking_at(-sun_basis.z,Vector3.UP)
+	tree_light_initialized = true
+	sync_tree_batches(true)

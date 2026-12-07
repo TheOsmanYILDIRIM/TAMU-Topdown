@@ -23,6 +23,7 @@ const OAK_PALETTE := [
 const SIZE := 512
 static var sources: Dictionary = {}
 static var baked: Dictionary = {}
+static var bake_origin := "none"
 static var bark: ShaderMaterial
 
 static func world_color(family: String, index: int) -> Color:
@@ -138,9 +139,49 @@ static func capture(host: Node, mesh: Mesh, direction: Vector3, light_basis: Bas
 	fit["image"] = img
 	return fit
 
-## Called once from the persistent game node; the headless tests use actual source meshes.
+# The existing visual CI job produces these textures from the approved source
+# meshes. Export uses the exact same resources, so mobile need not read back a
+# framebuffer or render tens of thousands of source triangles to create cards.
+static func load_packaged() -> bool:
+	var loaded: Dictionary = {}
+	var light_basis := Basis.from_euler(BAKE_LIGHT * PI / 180.0)
+	for family: String in ["pine","oak"]:
+		var mesh: Mesh = source(family)["full"]
+		var pair: Dictionary = {}
+		for kind: String in ["color","shadow"]:
+			var path := "res://voxel3d/baked/"+family+"-"+kind+".res"
+			if not ResourceLoader.exists(path):
+				return false
+			var tex := load(path) as Texture2D
+			if tex == null or tex.get_width()!=SIZE or tex.get_height()!=SIZE:
+				return false
+			var img := tex.get_image()
+			if img == null or img.is_empty():
+				return false
+			var used := img.get_used_rect()
+			if used.size.x<20 or used.size.y<20 or used.position.x<=0 or used.position.y<=0 or used.end.x>=SIZE or used.end.y>=SIZE:
+				return false
+			var fit := frame(mesh, VIEW_DIR if kind=="color" else light_basis.z)
+			var material := ShaderMaterial.new()
+			material.shader = preload("res://voxel3d/voxel_tree_impostor.gdshader")
+			material.set_shader_parameter("tree_image",tex)
+			var quad := QuadMesh.new()
+			quad.size = Vector2.ONE*float(fit["span"])
+			quad.material = material
+			fit["mesh"] = quad
+			fit["image"] = img
+			pair[kind] = fit
+		loaded[family] = pair
+	baked = loaded
+	bake_origin = "packaged"
+	print("TAMU_TREE_PACKAGED_OK")
+	return true
+
+## Called once from the persistent game node; headless tests use source meshes.
 static func prepare(host: Node) -> bool:
 	if baked.size() == 2:
+		return true
+	if load_packaged():
 		return true
 	var light_basis := Basis.from_euler(BAKE_LIGHT * PI / 180.0)
 	for family: String in ["pine", "oak"]:
@@ -153,6 +194,7 @@ static func prepare(host: Node) -> bool:
 			return false
 		baked[family] = {"color": color, "shadow": shadow}
 		print("TAMU_TREE_BAKE_OK ", family)
+	bake_origin = "runtime"
 	return true
 
 static func install(root: Node3D) -> void:
@@ -180,8 +222,9 @@ static func set_occluded(root: Node3D, hidden: bool) -> void:
 		wood.visible = true
 		crown.visible = not hidden
 		return
-	card.visible = not hidden
-	shadow.visible = not hidden
+	var individual := not bool(root.get_meta("voxel_batched",false))
+	card.visible = individual and not hidden
+	shadow.visible = individual and not hidden
 	wood.visible = hidden
 	crown.visible = false
 
