@@ -381,8 +381,8 @@ func spawn_object(id: String, kind: String, p: Vector2i, block: bool = true, fam
 		"stone":
 			var rock_kind: String = "rock_v2_small" if cave else (["rock_v2_small","rock_moss","rock_large","rock_v2_medium"][posmod(p.x*17+p.y*11,4)])
 			if not cave and p==Vector2i(0,3): rock_kind="rock_v2_medium"
-		# Geological formations now belong to terrain. Only small collectible loose stones remain in V4.
-		if not generator.legacy: rock_kind="rock_v2_small"
+			# Geological formations now belong to terrain. Only small collectible loose stones remain in V4.
+			if not generator.legacy: rock_kind="rock_v2_small"
 			if family_override in VoxelRocks.FAMILIES and generator.legacy: rock_kind=family_override
 			if rock_kind in VoxelRocks.FAMILIES:
 				VoxelRocks.spawn(root,rock_kind)
