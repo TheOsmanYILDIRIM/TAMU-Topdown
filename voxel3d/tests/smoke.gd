@@ -291,6 +291,9 @@ func verify_v4(scene: PackedScene) -> void:
 	var rules = load("res://voxel3d/world_rules.gd").new(1337)
 	var sample: Vector4 = rules.raw(-13.2,9.4)
 	check(sample.is_finite() and sample==rules.raw(-13.2,9.4),"erosion deterministic and finite")
+	# Reference values executed from the approved HTML JS raw() with seed 1337, strength .14.
+	check(sample.distance_to(Vector4(0.46193496,-0.58422612,0.52945386,0.57275060))<0.005 and rules.raw(9.2,-17.4).distance_to(Vector4(0.13943405,0.22520236,0.54875784,0.48823861))<0.005,"surface erosion matches original HTML at signed world coordinates")
+	check(rules.COLORS.size()==25,"24 terrain materials plus black cave cut material")
 	var rules2 = load("res://voxel3d/world_rules.gd").new(1337)
 	rules.prepare_water(Rect2(-32,-32,64,64))
 	rules2.prepare_water(Rect2(-16,-16,64,64))
@@ -302,6 +305,7 @@ func verify_v4(scene: PackedScene) -> void:
 	game.switch_region("cave",Vector2i.ZERO)
 	gen=game.world.generator
 	check(game.world.cave and game.world.inside(Vector2i.ZERO) and not game.world.path(Vector2i.ZERO,Vector2i(1,0)).is_empty(),"V4 independent cave, walkable entrance")
+	check(game.camera.position.is_equal_approx(game.player.position+game.CAVE_CAMERA_OFFSET),"cave camera uses steeper view without changing terrain")
 	var opens := 0
 	var closed := 0
 	var round_roof := 0

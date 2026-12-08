@@ -33,6 +33,8 @@ var enemy_target_cell := Vector2i.ZERO
 var visibility_timer := 0.0
 var lighting_timer := 0.0
 const CAMERA_OFFSET := Vector3(17,17.4,17)
+# A steeper cave-only view keeps nearby rock walls from hiding the actor.
+const CAVE_CAMERA_OFFSET := Vector3(17,54,17)
 var performance_hud: Label
 var performance_elapsed := 0.0
 var performance_frames := 0
@@ -248,12 +250,15 @@ func spawn_resource(p: Vector2i, kind: String, family_override: String = "") -> 
 		world.spawn_object(id,kind,p,true,family_override)
 
 # Reset only on spawn/load/region changes, not when the impostor bake completes.
+func region_camera_offset() -> Vector3:
+	return CAVE_CAMERA_OFFSET if region=="cave" and not legacy_generation else CAMERA_OFFSET
+
 func camera_follow() -> void:
 	motion_previous = player.position
 	visual_height = player.position.y
 	player_visual.position = Vector3.ZERO
 	camera_focus = player.position
-	camera.position = camera_focus + CAMERA_OFFSET
+	camera.position = camera_focus + region_camera_offset()
 	camera.look_at(camera_focus + Vector3(0,0.5,0), Vector3.UP)
 	world.viewer.position = Vector3(player.position.x,2.0 if legacy_generation else player.position.y,player.position.z)
 	if is_instance_valid(enemy) and is_instance_valid(enemy_visual):
@@ -277,7 +282,7 @@ func update_camera(pose: Vector3, delta: float) -> void:
 		camera_focus.x += change.x
 		camera_focus.z += change.y
 	camera_focus.y = lerpf(camera_focus.y,pose.y,1.0-exp(-CAMERA_HEIGHT_RATE*delta))
-	camera.position = camera_focus+CAMERA_OFFSET
+	camera.position = camera_focus+region_camera_offset()
 
 func render_motion(delta: float, fraction: float) -> void:
 	var alpha := clampf(fraction,0.0,1.0)
