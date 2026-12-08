@@ -17,5 +17,10 @@ void fragment() {
 	float glint=smoothstep(0.76,0.98,ripple)*0.055;
 	float foam=bank*smoothstep(0.63,0.96,0.5+0.5*sin(p.y*7.0+p.x*2.7-TIME*1.15));
 	ALBEDO=mix(water+glint,vec3(0.55,0.70,0.61),foam*0.27);
+	if(COLOR.b>0.5) {
+		vec3 lava=mix(vec3(0.52,0.075,0.015),vec3(1.0,0.39,0.055),ripple);
+		ALBEDO=lava;
+		EMISSION=lava*0.6;
+	}
 	ROUGHNESS=0.9;
 }

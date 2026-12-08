@@ -2,6 +2,7 @@ extends Node3D
 const World = preload("res://voxel3d/world.gd")
 const VoxelTrees = preload("res://voxel3d/voxel_trees.gd")
 const S = preload("res://voxel3d/scale.gd")
+const Rules = preload("res://voxel3d/world_rules.gd")
 const Inventory = preload("res://scripts/inventory_bridge.gd")
 const Crafting = preload("res://scripts/crafting_adapter.gd")
 const Quests = preload("res://scripts/quest_bridge.gd")
@@ -13,6 +14,8 @@ var quests := Quests.new()
 var clock := DayNightClock.new()
 var needs := SurvivalStats.new()
 var world: World
+# V3 remains an explicit regression mode only; new games use isolated V4 saves.
+var legacy_generation := false
 var player := Node3D.new()
 var player_visual: Node3D
 var motion_previous := Vector3.ZERO
@@ -142,7 +145,7 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	region = next
 	world = World.new()
 	add_child(world)
-	world.setup(SEED + (71 if next == "cave" else 0), next == "cave", state()["edits"])
+	world.setup(SEED + (71 if next == "cave" else 0), next == "cave", state()["edits"], legacy_generation)
 	select_marker = make_marker(Color(1.0,0.8,0.18,0.7))
 	select_marker.hide()
 	for child: Node in player.get_children():
@@ -178,6 +181,14 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	core.material_override=glow
 	core.position=Vector3(0.23,0.89,0.23)
 	player_visual.add_child(core)
+	if next=="cave" and not legacy_generation:
+		var lamp := OmniLight3D.new()
+		lamp.light_color=Color("#d2deea")
+		lamp.light_energy=0.7
+		lamp.omni_range=6.0
+		lamp.position.y=1.3
+		lamp.shadow_enabled=false
+		player_visual.add_child(lamp)
 	populate()
 	for value: Variant in state()["placed"]:
 		world.add_structure(String(value["id"]), String(value["kind"]), Vector2i(int(value["x"]),int(value["z"])), int(value["rotation"]))
@@ -205,7 +216,9 @@ func populate() -> void:
 	# Show the newly approved assets close to the starter area, using normal stable resource IDs.
 	if region == "surface":
 		var candidates: Array[Vector2i] = [Vector2i(-2,-2),Vector2i(3,-2),Vector2i(-3,2),Vector2i(2,3),Vector2i(-4,1),Vector2i(4,-1),Vector2i(-4,-2),Vector2i(3,4),Vector2i(4,-3),Vector2i(-4,3)]
-		for entry: Array in [["tree","young"],["tree","old"],["stone","rock_v2_small"]]:
+		var starter: Array = [["tree","young"],["tree","old"],["stone","rock_v2_small"]]
+		if not legacy_generation: starter.append_array([["tree","pine"],["tree","autumn"]])
+		for entry: Array in starter:
 			for p: Vector2i in candidates:
 				if not world.passable(p) or not world.dry(p) or world.occupied.has(p): continue
 				spawn_resource(p,str(entry[0]),str(entry[1]))
@@ -213,15 +226,17 @@ func populate() -> void:
 				break
 	for i: int in range(95):
 		var p := Vector2i(rng.randi_range(-34,34),rng.randi_range(-34,34))
-		if p.length() < 7 or not world.passable(p) or (not world.cave and (world.base_height_at(p)<=S.WATER_HEIGHT or world.generator.surface_type(S.nav_sample(p),world.base_height_at(p))==7)):
+		if p.length() < 7 or not world.passable(p) or not world.dry(p) or (not world.cave and world.generator.surface_type(S.nav_sample(p),world.base_height_at(p))==7):
 			continue
 		var kind := "stone" if region == "cave" or i % 4 == 0 else ("berry" if i % 5 == 0 else "tree")
+		if not legacy_generation and kind!="stone" and not world.generator.surface_type(S.nav_sample(p),world.base_height_at(p)) in [1,6,8,22,24]: continue
+		if not legacy_generation and kind=="stone" and i%3!=0: continue
 		spawn_resource(p, kind)
 	var enemy_id := region + ":enemy"
 	enemy_hp = 30
 	enemy_mode = "roam"
 	enemy_timer = 0.0
-	if not state()["removed"].has(enemy_id):
+	if not state()["removed"].has(enemy_id) and world.passable(Vector2i(4,3)):
 		enemy = world.spawn_object(enemy_id, "enemy", Vector2i(4,3), false)
 		enemy_visual = enemy.get_node("EnemyVisual") as Node3D
 		enemy_nav_cell = world.cell_at(enemy.position)
@@ -229,7 +244,7 @@ func populate() -> void:
 
 func spawn_resource(p: Vector2i, kind: String, family_override: String = "") -> void:
 	var id := "%s:%s:%d:%d" % [region,kind,p.x,p.y]
-	if not state()["removed"].has(id) and not world.occupied.has(p):
+	if not state()["removed"].has(id) and not world.occupied.has(p) and world.inside(p) and world.dry(p):
 		world.spawn_object(id,kind,p,true,family_override)
 
 # Reset only on spawn/load/region changes, not when the impostor bake completes.
@@ -240,7 +255,7 @@ func camera_follow() -> void:
 	camera_focus = player.position
 	camera.position = camera_focus + CAMERA_OFFSET
 	camera.look_at(camera_focus + Vector3(0,0.5,0), Vector3.UP)
-	world.viewer.position = Vector3(player.position.x,2.0,player.position.z)
+	world.viewer.position = Vector3(player.position.x,2.0 if legacy_generation else player.position.y,player.position.z)
 	if is_instance_valid(enemy) and is_instance_valid(enemy_visual):
 		enemy_previous = enemy.position
 		enemy_visual_height = enemy.position.y
@@ -544,13 +559,17 @@ func show_quest() -> void:
 func show_map() -> void:
 	var box := panel("Harita: " + region)
 	var image := Image.create(S.NAV_HALF*2,S.NAV_HALF*2,false,Image.FORMAT_RGB8)
-	image.fill(Color("#252e35"))
+	image.fill(Color.BLACK if world.cave and not legacy_generation else Color("#252e35"))
 	for z: int in range(-S.NAV_HALF,S.NAV_HALF):
 		for x: int in range(-S.NAV_HALF,S.NAV_HALF):
 			var p := Vector2i(x,z)
 			if world.inside(p):
 				var color := Color("#568456").lerp(Color("#b9be84"), float(world.height_at(p)-1)/float(S.MAX_HEIGHT-1))
-				if world.cave: color = Color("#676779").lightened(float(world.height_at(p)-1)*0.02)
+				if not legacy_generation:
+					var id := world.generator.surface_type(S.nav_sample(p),world.height_at(p))
+					color=Rules.COLORS[id-1] if id>0 else Color.BLACK
+					if not world.dry(p): color=Color("#dd6b24") if world.lava_voxel(S.nav_sample(p)) else Color("#397d7c")
+				elif world.cave: color = Color("#676779").lightened(float(world.height_at(p)-1)*0.02)
 				elif not world.dry(p): color = Color("#397d7c")
 				elif world.generator.surface_type(S.nav_sample(p),world.height_at(p))==7: color = Color("#a38b61")
 				if world.reserved.has(p): color = Color("#b48b54")
@@ -715,7 +734,7 @@ func advance_enemy(delta: float) -> void:
 
 func drink() -> void:
 	for d: Vector2i in [Vector2i.ZERO,Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
-		if world.inside(world.player_cell+d) and not world.dry(world.player_cell+d):
+		if world.inside(world.player_cell+d) and not world.dry(world.player_cell+d) and not world.lava_voxel(S.nav_sample(world.player_cell+d)):
 			needs.restore(&"thirst",40)
 			message("Su içildi.")
 			return
@@ -832,7 +851,7 @@ func advance_player(delta: float, input: Vector2i) -> void:
 			route.remove_at(0)
 		else:
 			break
-	var stream_position := Vector3(player.position.x,2.0,player.position.z)
+	var stream_position := Vector3(player.position.x,2.0 if legacy_generation else player.position.y,player.position.z)
 	if world.viewer.position.distance_squared_to(stream_position)>=0.16:
 		world.viewer.position = stream_position
 	if world.player_cell != old_cell:
@@ -843,6 +862,12 @@ func apply_lighting() -> void:
 	sun.light_energy = 0.38 if region=="cave" else daylight*0.82
 	sun.rotation_degrees.x = -38.0-daylight*28.0
 	env.environment.ambient_light_energy = 0.45 if region=="cave" else 0.30+daylight*0.32
+	if not legacy_generation:
+		env.environment.background_color=Color("#08090b") if region=="cave" else Color("#777f70")
+		env.environment.ambient_light_color=Color("#b4b9c7") if region=="cave" else Color("#e0dfca")
+		if region=="cave":
+			sun.light_energy=0.13
+			env.environment.ambient_light_energy=0.32
 	if is_instance_valid(world):
 		world.update_tree_light(daylight,sun.basis)
 
@@ -856,9 +881,10 @@ func refresh() -> void:
 		if select_marker.visible: select_marker.position = node.position+Vector3(0,0.08,0)
 
 func snapshot() -> Dictionary:
-	return {"format":"tamu-voxel-v3","seed":SEED,"region":region,"cell":[world.player_cell.x,world.player_cell.y],"return":[surface_return.x,surface_return.y],"regions":regions.duplicate(true),"inventory":inventory.snapshot_all(),"quests":quests.snapshot_all(),"clock":clock.to_save(),"needs":needs.to_save(),"hp":hp,"xp":xp,"points":stat_points,"strength":strength,"serial":serial}
+	return {"format":"tamu-voxel-v3" if legacy_generation else "tamu-voxel-v4","seed":SEED,"region":region,"cell":[world.player_cell.x,world.player_cell.y],"return":[surface_return.x,surface_return.y],"regions":regions.duplicate(true),"inventory":inventory.snapshot_all(),"quests":quests.snapshot_all(),"clock":clock.to_save(),"needs":needs.to_save(),"hp":hp,"xp":xp,"points":stat_points,"strength":strength,"serial":serial}
 
-func save_game(slot: int = 3) -> Error:
+func save_game(slot: int = -1) -> Error:
+	if slot<0: slot=3 if legacy_generation else 4
 	if crafting.is_active() or not harvest.is_empty() or not route.is_empty():
 		return ERR_BUSY
 	return SaveManager.save_slot(slot,snapshot(),"TAMU Voxel")
@@ -872,7 +898,7 @@ func valid_cell(v: Variant) -> bool:
 	return v is Array and v.size()==2 and (v[0] is int or v[0] is float) and (v[1] is int or v[1] is float) and exact_int(v[0],-S.NAV_HALF,S.NAV_HALF-1) and exact_int(v[1],-S.NAV_HALF,S.NAV_HALF-1) and float(int(v[0]))==float(v[0]) and float(int(v[1]))==float(v[1])
 
 func restore(data: Dictionary) -> Error:
-	if data.get("format")!="tamu-voxel-v3" or not exact_int(data.get("seed"),SEED,SEED) or not data.get("region") in ["surface","cave"] or not valid_cell(data.get("cell")) or not valid_cell(data.get("return")):
+	if data.get("format")!=("tamu-voxel-v3" if legacy_generation else "tamu-voxel-v4") or not exact_int(data.get("seed"),SEED,SEED) or not data.get("region") in ["surface","cave"] or not valid_cell(data.get("cell")) or not valid_cell(data.get("return")):
 		return ERR_INVALID_DATA
 	for k: String in ["inventory","quests","regions","clock","needs"]:
 		if not data.get(k) is Dictionary:
@@ -926,7 +952,8 @@ func restore(data: Dictionary) -> Error:
 	refresh()
 	return OK
 
-func load_game(slot: int = 3) -> Error:
+func load_game(slot: int = -1) -> Error:
+	if slot<0: slot=3 if legacy_generation else 4
 	var result: Dictionary = SaveManager.load_slot(slot)
 	if not result.get("ok",false):
 		return int(result.get("err",ERR_CANT_OPEN)) as Error

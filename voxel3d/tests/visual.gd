@@ -31,7 +31,7 @@ func capture() -> void:
 		var ready := false
 		for i: int in range(480):
 			await physics_frame
-			if game.tree_bake_finished and game.world.terrain.is_area_meshed(AABB(Vector3(-50,0,-50),Vector3(100,16,100))) and viewport_ground_ready(game):
+			if game.tree_bake_finished and game.world.terrain.is_area_meshed(AABB(Vector3(-50,maxf(0.0,game.player.position.y/0.2-8.0),-50),Vector3(100,16,100))) and viewport_ground_ready(game):
 				ready=true
 				break
 		if not ready:
@@ -99,7 +99,7 @@ func capture() -> void:
 				var family := str(body.get_meta("rock_family",""))
 				if family in VoxelRocks.FAMILIES and body.has_node("VoxelRock"):
 					rock_families[family]=true
-			if rock_families.size()!=VoxelRocks.FAMILIES.size():
+			if (game.legacy_generation and rock_families.size()!=VoxelRocks.FAMILIES.size()) or (not game.legacy_generation and (rock_families.size()!=1 or not rock_families.has("rock_v2_small"))):
 				push_error("CAPTURE_FAILED missing new rocks")
 				quit(1)
 				return

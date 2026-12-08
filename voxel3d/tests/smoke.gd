@@ -16,6 +16,7 @@ func _initialize() -> void:
 func run() -> void:
 	var scene := load("res://voxel3d/main.tscn") as PackedScene
 	var game = scene.instantiate()
+	game.legacy_generation=true
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -68,7 +69,7 @@ func run() -> void:
 	game.camera_follow()
 	var gen = game.world.generator
 	var same = load("res://voxel3d/terrain.gd").new()
-	same.configure(20261205,false,{})
+	same.configure(20261205,false,{},true)
 	check(gen.base_levels==same.base_levels and gen.land_types==same.land_types,"seed deterministic")
 	var wet_count: int = game.world.wet_columns
 	check(wet_count>3000 and wet_count<13000,"water occupies only river corridor")
@@ -93,7 +94,7 @@ func run() -> void:
 	check(game.world.water.material_override is ShaderMaterial,"real water shader")
 	check(game.world.dry(Vector2i.ZERO),"dry starter clearing")
 	var alternate = load("res://voxel3d/terrain.gd").new()
-	alternate.configure(20261206,false,{})
+	alternate.configure(20261206,false,{},true)
 	check(alternate.base_levels!=gen.base_levels,"different seed changes landscape")
 	check(is_equal_approx(game.world.terrain.scale.x,0.2),"native terrain voxel is 20cm")
 	check(game.world.terrain.bounds.size.x==320 and game.world.terrain.mesh_block_size==32,"320 voxel map / 32 mesh blocks")
@@ -254,6 +255,92 @@ func run() -> void:
 			var edit_ray := PhysicsRayQueryParameters3D.create(edit_center+Vector3(0,4,0),edit_center-Vector3(0,4,0),1)
 			var edit_hit: Dictionary = game.get_world_3d().direct_space_state.intersect_ray(edit_ray)
 			check(not edit_hit.is_empty() and absf(float(edit_hit.position.y)-edit_center.y)<0.08,"persisted edit agrees with native collider")
-	print("TAMU_VOXEL_SMOKE_FAILURES=",failures)
 	game.free()
+	await process_frame
+	await verify_v4(scene)
+	print("TAMU_VOXEL_SMOKE_FAILURES=",failures)
 	quit(1 if failures else 0)
+
+func verify_v4(scene: PackedScene) -> void:
+	var game = scene.instantiate()
+	root.add_child(game)
+	game.paused_game=true
+	await process_frame
+	var gen = game.world.generator
+	check(not gen.legacy and game.snapshot()["format"]=="tamu-voxel-v4","new game uses V4 world and save schema")
+	check(gen.base_levels.size()==320*320 and gen.rock_types.size()==gen.base_levels.size(),"immutable V4 height/geology tables")
+	var unique: Dictionary = {}
+	for m: int in gen.land_types: unique[m]=true
+	check(unique.size()>=4,"surface erosion/climate produces multiple terrain materials")
+	check(game.world.dry(Vector2i.ZERO) and not game.world.path(Vector2i.ZERO,Vector2i(1,0)).is_empty(),"V4 dry traversable starter")
+	check(game.world.wet_columns>0 and game.world.water_quads<game.world.wet_columns,"V4 actual water runs")
+	var ready := false
+	for attempt: int in range(360):
+		await physics_frame
+		var v: Vector3 = game.player.position/S.VOXEL_M
+		if game.world.terrain.is_area_meshed(AABB(v-Vector3(8,8,8),Vector3(16,16,16))):
+			ready=true
+			break
+	check(ready,"V4 native terrain meshed")
+	if ready:
+		await physics_frame
+		var origin: Vector3 = game.player.position
+		var ray := PhysicsRayQueryParameters3D.create(origin+Vector3(0,4,0),origin-Vector3(0,4,0),1)
+		var hit: Dictionary = game.get_world_3d().direct_space_state.intersect_ray(ray)
+		check(not hit.is_empty() and absf(float(hit.position.y)-origin.y)<0.08,"V4 native collision agrees with height")
+	var rules = load("res://voxel3d/world_rules.gd").new(1337)
+	var sample: Vector4 = rules.raw(-13.2,9.4)
+	check(sample.is_finite() and sample==rules.raw(-13.2,9.4),"erosion deterministic and finite")
+	var rules2 = load("res://voxel3d/world_rules.gd").new(1337)
+	rules.prepare_water(Rect2(-32,-32,64,64))
+	rules2.prepare_water(Rect2(-16,-16,64,64))
+	check(rules.water_at(-7.0,-7.0,sample.x).is_equal_approx(rules2.water_at(-7.0,-7.0,sample.x)),"drainage shared coordinate stable")
+	var saved: Dictionary = game.snapshot()
+	var old: Dictionary = saved.duplicate(true)
+	old["format"]="tamu-voxel-v3"
+	check(game.restore(old)!=OK,"V4 refuses V3 world data without migration")
+	game.switch_region("cave",Vector2i.ZERO)
+	gen=game.world.generator
+	check(game.world.cave and game.world.inside(Vector2i.ZERO) and not game.world.path(Vector2i.ZERO,Vector2i(1,0)).is_empty(),"V4 independent cave, walkable entrance")
+	var opens := 0
+	var closed := 0
+	var round_roof := 0
+	var ores := 0
+	var fluids := 0
+	for z: int in range(-160,160):
+		for x: int in range(-160,160):
+			var p := Vector2i(x,z)
+			var h: int = gen.base_height(p)
+			if gen.cave_clearance(p)>=8:
+				opens+=1
+				var roof: int = h+gen.cave_clearance(p)
+				if gen.full_cave_type(p,h)==0 and gen.full_cave_type(p,roof)>0: round_roof+=1
+			else:
+				closed+=1
+			var m: int = gen.surface_type(p,h)
+			if m>=17 and m<=21: ores+=1
+			if gen.fluid_at(p,h)!=-32768: fluids+=1
+	check(opens>1000 and closed>1000 and round_roof==opens,"squared noise generates real floor and ceiling spans plus solid rock")
+	check(ores>0,"V4 cave contains exposed ore materials")
+	var buffer := VoxelBuffer.new()
+	buffer.create(16,16,16)
+	gen.generate_block(buffer,Vector3i(-8,0,-8),0)
+	var native_match := true
+	for z: int in range(16):
+		for x: int in range(16):
+			var p := Vector2i(x-8,z-8)
+			for y: int in range(16):
+				if buffer.get_voxel(x,y,z,VoxelBuffer.CHANNEL_COLOR)!=gen.type_at(p,y,gen.base_height(p)): native_match=false
+	check(native_match,"native V4 buffer agrees with column material queries")
+	check(fluids>0 and is_instance_valid(game.world.water) and game.world.wet_columns==fluids,"V4 generated fluid columns agree with separate fluid mesh")
+	var wet := false
+	var hot := false
+	for z: int in range(-320,321,8):
+		for x: int in range(-320,321,8):
+			var sample_c: Vector4i = rules.cave_column(x,z)
+			wet=wet or sample_c.w==9
+			hot=hot or sample_c.w==-9
+	check(wet and hot,"world-coordinate cave rules generate water and lava basins")
+	print("TAMU_V4_STATS opens=",opens," closed=",closed," ore=",ores," fluid=",fluids," surface_materials=",unique.keys())
+	check(game.restore(saved)==OK,"V4 save roundtrip")
+	game.free()

@@ -1,5 +1,6 @@
 extends Node3D
 const Generator = preload("res://voxel3d/terrain.gd")
+const Rules = preload("res://voxel3d/world_rules.gd")
 const S = preload("res://voxel3d/scale.gd")
 const Models = preload("res://voxel3d/models.gd")
 const Foliage = preload("res://voxel3d/foliage_cards.gd")
@@ -37,12 +38,12 @@ const TREE_BATCH_METRES := 16.0
 var decor_root: Node3D
 var decoration_count: int = 0
 
-func setup(seed_number: int, is_cave: bool, delta: Dictionary) -> void:
+func setup(seed_number: int, is_cave: bool, delta: Dictionary, legacy: bool = false) -> void:
 	seed_value = seed_number
 	cave = is_cave
 	heights = delta.duplicate(true)
 	generator = Generator.new()
-	generator.configure(seed_number, cave, heights)
+	generator.configure(seed_number, cave, heights, legacy)
 	# All terrain blocks are opaque cubes. Store the stable material ID in COLOR,
 	# so the native C++ mesher can merge equal coplanar faces and build colliders.
 	grass_material = ShaderMaterial.new()
@@ -50,9 +51,12 @@ func setup(seed_number: int, is_cave: bool, delta: Dictionary) -> void:
 	grass_material.set_shader_parameter("grass_detail",preload("res://voxel3d/grass_detail.png"))
 	grass_material.set_shader_parameter("grass_detail_strength",1.0)
 	grass_material.set_shader_parameter("grass_tile_metres",2.0)
+	grass_material.set_shader_parameter("rock_detail",preload("res://voxel3d/rock_detail.png"))
+	grass_material.set_shader_parameter("terrain_v4",not legacy)
 	var palette := VoxelColorPalette.new()
 	palette.set_color(0,Color(0,0,0,0))
-	var colors: Array[Color] = [Color("#697344"),Color("#74563e"),Color("#73756d"),Color("#887957"),Color("#52545e"),Color("#4d6241"),Color("#8c7250")]
+	var colors: Array[Color] = Rules.COLORS.duplicate()
+	if legacy: colors[3]=Color("#887957")
 	for i: int in range(colors.size()):
 		palette.set_color(i+1,colors[i])
 	var mesher := VoxelMesherCubes.new()
@@ -62,7 +66,7 @@ func setup(seed_number: int, is_cave: bool, delta: Dictionary) -> void:
 	mesher.opaque_material = grass_material
 	terrain = VoxelTerrain.new()
 	terrain.scale = Vector3.ONE * S.VOXEL_M
-	terrain.bounds = AABB(Vector3(-S.VOXEL_HALF,0,-S.VOXEL_HALF), Vector3(S.VOXEL_HALF*2,32,S.VOXEL_HALF*2))
+	terrain.bounds = AABB(Vector3(-S.VOXEL_HALF,0,-S.VOXEL_HALF), Vector3(S.VOXEL_HALF*2,32 if legacy else (64 if cave else Rules.MAX_Y),S.VOXEL_HALF*2))
 	terrain.mesh_block_size = S.MESH_SIZE
 	terrain.max_view_distance = 208
 	terrain.generator = generator
@@ -79,7 +83,7 @@ func setup(seed_number: int, is_cave: bool, delta: Dictionary) -> void:
 	viewer.position = Vector3(0, 2, 0)
 	objects_root = Node3D.new()
 	add_child(objects_root)
-	if not cave:
+	if not cave or not legacy:
 		water = MeshInstance3D.new()
 		var mat := ShaderMaterial.new()
 		mat.shader = preload("res://voxel3d/water.gdshader")
@@ -91,41 +95,53 @@ func setup(seed_number: int, is_cave: bool, delta: Dictionary) -> void:
 var wet_columns: int = 0
 var water_quads: int = 0
 
+func fluid_level(p: Vector2i) -> int:
+	return generator.fluid_at(p,voxel_height(p))
+
 func wet_voxel(p: Vector2i) -> bool:
-	return not cave and S.valid_voxel(p) and voxel_height(p)<=S.WATER_HEIGHT
+	return fluid_level(p)!=Rules.NO_FLUID
+
+func lava_voxel(p: Vector2i) -> bool:
+	var level := fluid_level(p)
+	return level!=Rules.NO_FLUID and level<0
 
 func river_style(p: Vector2i) -> Color:
-	var depth := clampf(float(S.WATER_HEIGHT-voxel_height(p)+1)/4.0,0.0,1.0)
-	var edge := not wet_voxel(p+Vector2i.LEFT) or not wet_voxel(p+Vector2i.RIGHT) or not wet_voxel(p+Vector2i.UP) or not wet_voxel(p+Vector2i.DOWN)
-	return Color(depth,1.0 if edge else 0.0,0.0)
+	var level := fluid_level(p)
+	var depth := clampf(float(absi(level)-voxel_height(p)+1)/4.0,0.0,1.0)
+	var edge := false
+	for d: Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+		if fluid_level(p+d)!=level: edge=true
+	return Color(depth,1.0 if edge else 0.0,1.0 if level<0 else 0.0)
 
 func rebuild_water() -> void:
-	if cave or not is_instance_valid(water): return
+	if not is_instance_valid(water): return
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	wet_columns=0
 	water_quads=0
-	var y := float(S.WATER_HEIGHT)*S.VOXEL_M+0.025
 	for z: int in range(-S.VOXEL_HALF,S.VOXEL_HALF):
 		var x := -S.VOXEL_HALF
 		while x<S.VOXEL_HALF:
-			if not wet_voxel(Vector2i(x,z)):
+			var p := Vector2i(x,z)
+			var level := fluid_level(p)
+			if level==Rules.NO_FLUID:
 				x+=1
 				continue
-			var start := x
-			var style := river_style(Vector2i(x,z))
+			var first := x
+			var style := river_style(p)
 			x+=1
-			while x<S.VOXEL_HALF and wet_voxel(Vector2i(x,z)) and river_style(Vector2i(x,z))==style:
+			while x<S.VOXEL_HALF and fluid_level(Vector2i(x,z))==level and river_style(Vector2i(x,z))==style:
 				x+=1
-			var a := Vector3(start*S.VOXEL_M,y,z*S.VOXEL_M)
+			var y := float(absi(level))*S.VOXEL_M+0.025
+			var a := Vector3(first*S.VOXEL_M,y,z*S.VOXEL_M)
 			var b := Vector3(x*S.VOXEL_M,y,z*S.VOXEL_M)
 			var c := Vector3(x*S.VOXEL_M,y,(z+1)*S.VOXEL_M)
-			var d := Vector3(start*S.VOXEL_M,y,(z+1)*S.VOXEL_M)
+			var d := Vector3(first*S.VOXEL_M,y,(z+1)*S.VOXEL_M)
 			for point: Vector3 in [a,b,c,a,c,d]:
 				surface.set_color(style)
 				surface.set_normal(Vector3.UP)
 				surface.add_vertex(point)
-			wet_columns+=x-start
+			wet_columns+=x-first
 			water_quads+=1
 	water.mesh=surface.commit() if water_quads>0 else null
 
@@ -134,7 +150,7 @@ func base_height_at(p: Vector2i) -> int:
 	return generator.base_height(S.nav_sample(p))
 
 func voxel_height(p: Vector2i) -> int:
-	return clampi(generator.base_height(p)+int(heights.get(S.key(S.nav_from_voxel(p)),0)),1,S.MAX_HEIGHT)
+	return clampi(generator.base_height(p)+int(heights.get(S.key(S.nav_from_voxel(p)),0)),1,generator.height_limit())
 
 func height_at(p: Vector2i) -> int:
 	if not height_cache.has(p):
@@ -142,7 +158,10 @@ func height_at(p: Vector2i) -> int:
 	return int(height_cache[p])
 
 func inside(p: Vector2i) -> bool:
-	return S.valid_nav(p) and (not cave or (absi(p.x)<35 and absi(p.y)<35))
+	if not S.valid_nav(p): return false
+	if not cave: return true
+	if generator.legacy: return absi(p.x)<35 and absi(p.y)<35
+	return generator.cave_clearance(S.nav_sample(p))>=8
 
 func center(p: Vector2i) -> Vector3:
 	var xz := S.nav_center(p)
@@ -175,10 +194,10 @@ func id_at(p: Vector2i) -> int:
 	return (p.y+LIMIT)*(LIMIT*2)+p.x+LIMIT
 
 func dry(p: Vector2i) -> bool:
-	return cave or height_at(p)>S.WATER_HEIGHT
+	return not wet_voxel(S.nav_sample(p))
 
 func passable(p: Vector2i) -> bool:
-	return inside(p) and not occupied.has(p)
+	return inside(p) and not occupied.has(p) and not lava_voxel(S.nav_sample(p))
 
 func can_step(p: Vector2i,q: Vector2i) -> bool:
 	if not passable(p) or not passable(q) or absi(p.x-q.x)+absi(p.y-q.y)!=1:
@@ -190,8 +209,9 @@ func can_step(p: Vector2i,q: Vector2i) -> bool:
 	var v := S.nav_sample(p)
 	var previous := height_at(p)
 	for i: int in range(1,S.NAV_VOXELS+1):
-		var h := voxel_height(v+direction*i)
-		if absi(h-previous)>S.MAX_STEP:
+		var sample := v+direction*i
+		var h := voxel_height(sample)
+		if (cave and not generator.legacy and generator.cave_clearance(sample)<8) or lava_voxel(sample) or absi(h-previous)>S.MAX_STEP:
 			return false
 		previous=h
 	return true
@@ -210,8 +230,9 @@ func can_travel(p: Vector2i,q: Vector2i) -> bool:
 	var v := S.nav_sample(p)
 	var previous := height_at(p)
 	for i: int in range(1,S.NAV_VOXELS+1):
-		var h := voxel_height(v+d*i)
-		if absi(h-previous)>S.MAX_STEP:
+		var sample := v+d*i
+		var h := voxel_height(sample)
+		if (cave and not generator.legacy and generator.cave_clearance(sample)<8) or lava_voxel(sample) or absi(h-previous)>S.MAX_STEP:
 			return false
 		previous=h
 	return true
@@ -273,14 +294,21 @@ func edit(p: Vector2i,amount: int) -> bool:
 	if absi(after)>S.EDIT_DEPTH:
 		return false
 	var start := p*S.NAV_VOXELS
-	var area := AABB(Vector3(start.x,0,start.y),Vector3(S.NAV_VOXELS,S.MAX_HEIGHT+1,S.NAV_VOXELS))
+	var low := generator.height_limit()
+	var high := 0
+	for z: int in range(start.y,start.y+S.NAV_VOXELS):
+		for x: int in range(start.x,start.x+S.NAV_VOXELS):
+			var h := voxel_height(Vector2i(x,z))
+			low=mini(low,mini(h,h+amount)-1)
+			high=maxi(high,maxi(h,h+amount))
+	var area := AABB(Vector3(start.x,maxi(0,low),start.y),Vector3(S.NAV_VOXELS,high-maxi(0,low),S.NAV_VOXELS))
 	if not tool.is_area_editable(area):
 		return false
 	for z: int in range(start.y,start.y+S.NAV_VOXELS):
 		for x: int in range(start.x,start.x+S.NAV_VOXELS):
 			var v := Vector2i(x,z)
 			var base := generator.base_height(v)
-			if base+after<1 or base+after>S.MAX_HEIGHT:
+			if base+after<1 or base+after>generator.height_limit():
 				return false
 	for z: int in range(start.y,start.y+S.NAV_VOXELS):
 		for x: int in range(start.x,start.x+S.NAV_VOXELS):
@@ -299,7 +327,7 @@ func edit(p: Vector2i,amount: int) -> bool:
 	for z: int in range(start.y,start.y+S.NAV_VOXELS):
 		for x: int in range(start.x,start.x+S.NAV_VOXELS):
 			var h := voxel_height(Vector2i(x,z))
-			if mini(h,h-amount)<=S.WATER_HEIGHT:
+			if generator.fluid_at(Vector2i(x,z),h)!=Rules.NO_FLUID or generator.fluid_at(Vector2i(x,z),h-amount)!=Rules.NO_FLUID:
 				water_changed=true
 	if water_changed: rebuild_water()
 	rebuild_decor()
@@ -353,7 +381,9 @@ func spawn_object(id: String, kind: String, p: Vector2i, block: bool = true, fam
 		"stone":
 			var rock_kind: String = "rock_v2_small" if cave else (["rock_v2_small","rock_moss","rock_large","rock_v2_medium"][posmod(p.x*17+p.y*11,4)])
 			if not cave and p==Vector2i(0,3): rock_kind="rock_v2_medium"
-			if family_override in VoxelRocks.FAMILIES: rock_kind=family_override
+		# Geological formations now belong to terrain. Only small collectible loose stones remain in V4.
+		if not generator.legacy: rock_kind="rock_v2_small"
+			if family_override in VoxelRocks.FAMILIES and generator.legacy: rock_kind=family_override
 			if rock_kind in VoxelRocks.FAMILIES:
 				VoxelRocks.spawn(root,rock_kind)
 			else:
@@ -454,7 +484,7 @@ func rebuild_decor() -> void:
 		var position_xz:=S.nav_center(p)+Vector2(rng.randf_range(-0.27,0.27),rng.randf_range(-0.27,0.27))
 		var voxel:=S.voxel_at(Vector3(position_xz.x,0,position_xz.y))
 		var h:=voxel_height(voxel)
-		if not generator.surface_type(voxel,h) in [1,6]: continue
+		if not generator.surface_type(voxel,h) in [1,6,8]: continue
 		var kind: String="flowers" if attempt%11==0 else ("mushrooms" if attempt%31==0 else "grass")
 		var tile:=Vector2i(floori(position_xz.x/12.8),floori(position_xz.y/12.8))
 		var key: String=kind+":"+str(tile)
