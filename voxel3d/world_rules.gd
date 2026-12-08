@@ -80,7 +80,7 @@ static func sat(v: float) -> float:
 static func fract(v: float) -> float:
 	return v-floorf(v)
 
-static func ease(v: float) -> float:
+static func erosion_ease(v: float) -> float:
 	return 1.0-pow(1.0-sat(v),2.0)
 
 static func smooth_start(t: float,s: float) -> float:
@@ -160,8 +160,8 @@ static func erosion(x: float,y: float,n: Vector3,s: int) -> Vector3:
 	var sl := maxf(sqrt(dx*dx+dy*dy),EPS)
 	var round_mult := 1.0
 	var round_input := lerpf(0.0,0.1,sat(fade+0.5))*0.1
-	var mask := ease(smooth_start(sl*1.25,round_input*1.25))
-	var ridge_mask := ease(sl*2.8)
+	var mask := erosion_ease(smooth_start(sl*1.25,round_input*1.25))
+	var ridge_mask := erosion_ease(sl*2.8)
 	var ridge_fade := fade
 	var gx := dx/sl*0.7
 	var gy := dy/sl*0.7
@@ -180,9 +180,9 @@ static func erosion(x: float,y: float,n: Vector3,s: int) -> Vector3:
 		dy+=p.y*py*0.5*mask*strength
 		fade=faded
 		var rounding := lerpf(0.0,0.1,sat(p.x+0.5))*round_mult
-		mask=(1.0-pow(1.0-sat(mask),1.5))*ease(smooth_start(sloping*1.25,rounding*1.25))
+		mask=(1.0-pow(1.0-sat(mask),1.5))*erosion_ease(smooth_start(sloping*1.25,rounding*1.25))
 		ridge_fade=lerpf(ridge_fade,gully,ridge_mask)
-		ridge_mask*=ease(sloping*1.5)
+		ridge_mask*=erosion_ease(sloping*1.5)
 		strength*=0.5
 		freq*=2.0
 		round_mult*=2.0
