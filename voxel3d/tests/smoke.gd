@@ -1,5 +1,7 @@
 extends SceneTree
 const S = preload("res://voxel3d/scale.gd")
+const World = preload("res://voxel3d/world.gd")
+const Game = preload("res://voxel3d/game.gd")
 const Trees = preload("res://voxel3d/voxel_trees.gd")
 const VoxelRocks = preload("res://voxel3d/voxel_rocks.gd")
 var failures := 0
@@ -275,6 +277,7 @@ func verify_v4(scene: PackedScene) -> void:
 	check(unique.size()>=4,"surface erosion/climate produces multiple terrain materials")
 	check(game.world.dry(Vector2i.ZERO) and not game.world.path(Vector2i.ZERO,Vector2i(1,0)).is_empty(),"V4 dry traversable starter")
 	check(game.world.wet_columns>0 and game.world.water_quads<game.world.wet_columns,"V4 actual water runs")
+	await verify_v4_navigation(game)
 	var ready := false
 	for attempt: int in range(360):
 		await physics_frame
@@ -307,6 +310,7 @@ func verify_v4(scene: PackedScene) -> void:
 	gen=game.world.generator
 	check(game.world.cave and game.world.inside(Vector2i.ZERO) and not game.world.path(Vector2i.ZERO,Vector2i(1,0)).is_empty(),"V4 independent cave, walkable entrance")
 	check(game.camera.position.is_equal_approx(game.player.position+game.CAVE_CAMERA_OFFSET),"cave camera uses steeper view without changing terrain")
+	await verify_v4_navigation(game)
 	var opens := 0
 	var closed := 0
 	var round_roof := 0
@@ -350,8 +354,10 @@ func verify_v4(scene: PackedScene) -> void:
 	check(game.restore(saved)==OK,"V4 save roundtrip")
 	game.free()
 
-func verify_async_navigation(game) -> void:
-	var world=game.world
+func verify_async_navigation(game: Game) -> void:
+	var world: World=game.world
+	var was_paused: bool=game.paused_game
+	game.paused_game=true
 	var expected: PackedVector2Array=world.path(Vector2i.ZERO,Vector2i(1,-1))
 	var token: int=world.request_path("fixture",Vector2i.ZERO,[Vector2i(1,-1)])
 	var response: Dictionary={}
@@ -395,3 +401,89 @@ func verify_async_navigation(game) -> void:
 		if not world.can_travel(Vector2i(route[k-1]),Vector2i(route[k])): valid=false
 	check(valid,"worker path preserves fine terrain and diagonal collision rules")
 	print("TAMU_NAV_BENCH submit_usec=",submit," worker_usec=",world.nav_last_usec," nodes=",world.nav_last_expanded," frames=",frames," route=",route.size())
+	game.paused_game=was_paused
+
+# The removed full-graph build is reproduced only in this benchmark, using
+# original authoritative collision predicates. No legacy graph in gameplay.
+func reference_graph(world: World) -> AStar2D:
+	var graph := AStar2D.new()
+	for z: int in range(-S.NAV_HALF,S.NAV_HALF):
+		for x: int in range(-S.NAV_HALF,S.NAV_HALF):
+			var p := Vector2i(x,z)
+			if world.passable(p): graph.add_point(world.id_at(p),Vector2(p))
+	for z: int in range(-S.NAV_HALF,S.NAV_HALF):
+		for x: int in range(-S.NAV_HALF,S.NAV_HALF):
+			var p := Vector2i(x,z)
+			if not graph.has_point(world.id_at(p)): continue
+			for d: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN,Vector2i(1,1),Vector2i(-1,1)]:
+				var q := p+d
+				if S.valid_nav(q) and world.can_travel(p,q): graph.connect_points(world.id_at(p),world.id_at(q))
+	return graph
+
+func verify_v4_navigation(game: Game) -> void:
+	var world: World=game.world
+	var origin := Vector2i.ZERO
+	var start := Time.get_ticks_usec()
+	var graph := reference_graph(world)
+	var old_usec := Time.get_ticks_usec()-start
+	# Select the furthest reachable and furthest disconnected passable point,
+	# not a blocked target that returns trivially.
+	var far := Vector2i(1,0)
+	var unreachable := Vector2i.ZERO
+	var far_dist := 0
+	var unreachable_dist := 0
+	var seen: Dictionary = {world.id_at(origin):true}
+	var queue: Array[int]=[world.id_at(origin)]
+	var cursor := 0
+	while cursor<queue.size():
+		var i := queue[cursor]
+		cursor+=1
+		for j: int in graph.get_point_connections(i):
+			if seen.has(j): continue
+			seen[j]=true
+			queue.append(j)
+	for i: int in graph.get_point_ids():
+		var p := Vector2i(graph.get_point_position(i))
+		var d := p.length_squared()
+		if seen.has(i):
+			if d>far_dist:
+				far=p
+				far_dist=d
+		elif d>unreachable_dist:
+			unreachable=p
+			unreachable_dist=d
+	var targets: Array[Vector2i]=[far]
+	if unreachable_dist>0: targets.append(unreachable)
+	for target: Vector2i in targets:
+		var began := Time.get_ticks_usec()
+		var token := world.request_path("bench",origin,[target])
+		var dispatch := Time.get_ticks_usec()-began
+		var response: Dictionary={}
+		var frames := 0
+		var max_poll := 0
+		for frame: int in range(360):
+			await process_frame
+			frames+=1
+			var t0 := Time.get_ticks_usec()
+			world.pump_navigation()
+			response=world.take_path("bench",token)
+			max_poll=maxi(max_poll,Time.get_ticks_usec()-t0)
+			if not response.is_empty(): break
+		var actual: PackedVector2Array=response.get("path",PackedVector2Array())
+		var expected := graph.get_point_path(world.id_at(origin),world.id_at(target))
+		check(not response.is_empty() and actual.is_empty()==expected.is_empty(),"V4 lazy worker agrees with old graph reachability")
+		var valid := actual.is_empty() or (Vector2i(actual[0])==origin and Vector2i(actual[-1])==target)
+		for k: int in range(1,actual.size()):
+			if not world.can_travel(Vector2i(actual[k-1]),Vector2i(actual[k])): valid=false
+		check(valid,"V4 worker path obeys authoritative terrain constraints")
+		check(dispatch<20000 and max_poll<20000,"V4 worker dispatch and poll stay below desktop frame budget")
+		print("TAMU_NAV_V4 ", "cave" if world.cave else "surface"," reachable=",not expected.is_empty()," target=",target," old_build_usec=",old_usec," new_worker_usec=",world.nav_last_usec," dispatch_usec=",dispatch," max_poll_usec=",max_poll," nodes=",world.nav_last_expanded," frames=",frames," route=",actual.size())
+	# Exercise the actual player entry point while normal simulation is paused.
+	game.request_player_path([Vector2i(1,0)])
+	for frame: int in range(120):
+		await process_frame
+		world.pump_navigation()
+		game.accept_player_path()
+		if game.player_path_token<0: break
+	check(game.player_path_token<0 and game.route.size()==1 and Vector2i(game.route[0])==Vector2i(1,0),"V4 actual player receives asynchronous route")
+	game.cancel_player_path()
