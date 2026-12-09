@@ -1,7 +1,6 @@
 extends SceneTree
 const S = preload("res://voxel3d/scale.gd")
 const World = preload("res://voxel3d/world.gd")
-const Game = preload("res://voxel3d/game.gd")
 const Trees = preload("res://voxel3d/voxel_trees.gd")
 const VoxelRocks = preload("res://voxel3d/voxel_rocks.gd")
 var failures := 0
@@ -354,7 +353,7 @@ func verify_v4(scene: PackedScene) -> void:
 	check(game.restore(saved)==OK,"V4 save roundtrip")
 	game.free()
 
-func verify_async_navigation(game: Game) -> void:
+func verify_async_navigation(game) -> void:
 	var world: World=game.world
 	var was_paused: bool=game.paused_game
 	game.paused_game=true
@@ -420,7 +419,7 @@ func reference_graph(world: World) -> AStar2D:
 				if S.valid_nav(q) and world.can_travel(p,q): graph.connect_points(world.id_at(p),world.id_at(q))
 	return graph
 
-func verify_v4_navigation(game: Game) -> void:
+func verify_v4_navigation(game) -> void:
 	var world: World=game.world
 	var origin := Vector2i.ZERO
 	var start := Time.get_ticks_usec()
@@ -479,7 +478,8 @@ func verify_v4_navigation(game: Game) -> void:
 		check(dispatch<20000 and max_poll<20000,"V4 worker dispatch and poll stay below desktop frame budget")
 		print("TAMU_NAV_V4 ", "cave" if world.cave else "surface"," reachable=",not expected.is_empty()," target=",target," old_build_usec=",old_usec," new_worker_usec=",world.nav_last_usec," dispatch_usec=",dispatch," max_poll_usec=",max_poll," nodes=",world.nav_last_expanded," frames=",frames," route=",actual.size())
 	# Exercise the actual player entry point while normal simulation is paused.
-	game.request_player_path([Vector2i(1,0)])
+	var near_targets: Array[Vector2i]=[Vector2i(1,0)]
+	game.request_player_path(near_targets)
 	for frame: int in range(120):
 		await process_frame
 		world.pump_navigation()
