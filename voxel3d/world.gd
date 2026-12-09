@@ -1,5 +1,6 @@
 extends Node3D
 const Generator = preload("res://voxel3d/terrain.gd")
+const NavSearch = preload("res://voxel3d/nav_search.gd")
 const Rules = preload("res://voxel3d/world_rules.gd")
 const S = preload("res://voxel3d/scale.gd")
 const Models = preload("res://voxel3d/models.gd")
@@ -11,8 +12,14 @@ var generator: Generator
 var terrain: VoxelTerrain
 var tool: VoxelTool
 var viewer: VoxelViewer
-var grid := AStar2D.new()
-var nav_rect := Rect2i()
+var nav_snapshot: Dictionary = {}
+var nav_jobs: Dictionary = {}
+var nav_pending: Dictionary = {}
+var nav_results: Dictionary = {}
+var nav_serial := 0
+var nav_last_usec := 0
+var nav_last_expanded := 0
+var nav_peak_submit_usec := 0
 var nav_revision: int = 0
 var height_cache: Dictionary = {}
 var occupied: Dictionary = {}
@@ -237,52 +244,100 @@ func can_travel(p: Vector2i,q: Vector2i) -> bool:
 		previous=h
 	return true
 
-## Invalidate on topology changes, not on every frame or every query.
+# Capture immutable packed data only. Sparse occupancy/edits are copied on the
+# main thread; all fine-column expansion happens in an isolated worker.
+func navigation_snapshot() -> Dictionary:
+	if not nav_snapshot.is_empty(): return nav_snapshot
+	var blocked := PackedByteArray()
+	var delta := PackedInt32Array()
+	blocked.resize(NavSearch.COUNT)
+	delta.resize(NavSearch.COUNT)
+	for p: Vector2i in occupied:
+		if S.valid_nav(p): blocked[id_at(p)]=1
+	for key: String in heights:
+		var parts := key.split(":")
+		var p := Vector2i(int(parts[0]),int(parts[1]))
+		if S.valid_nav(p): delta[id_at(p)]=int(heights[key])
+	nav_snapshot={"base":generator.base_levels,"roofs":generator.roof_levels,"fluids":generator.fluid_levels,"edits":delta,"blocked":blocked,"cave":cave,"legacy":generator.legacy,"limit":generator.height_limit(),"revision":nav_revision}
+	return nav_snapshot
+
 func rebuild_navigation() -> void:
-	nav_rect = Rect2i()
-	grid.clear()
-	nav_revision += 1
+	nav_snapshot={}
+	nav_revision+=1
+	# A topology revision cannot publish a stale route.
+	for record: Dictionary in nav_jobs.values(): record.job.cancel()
+	nav_pending.clear()
+	nav_results.clear()
 
-func build_navigation(area: Rect2i) -> void:
-	grid.clear()
-	nav_rect = area.intersection(S.NAV_BOUNDS)
-	for z: int in range(nav_rect.position.y,nav_rect.end.y):
-		for x: int in range(nav_rect.position.x,nav_rect.end.x):
-			var p := Vector2i(x,z)
-			if passable(p):
-				grid.add_point(id_at(p),Vector2(p))
-	for z: int in range(nav_rect.position.y,nav_rect.end.y):
-		for x: int in range(nav_rect.position.x,nav_rect.end.x):
-			var p := Vector2i(x,z)
-			if not grid.has_point(id_at(p)):
-				continue
-			for offset: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN,Vector2i(1,1),Vector2i(-1,1)]:
-				var q := p+offset
-				if nav_rect.has_point(q) and can_travel(p,q):
-					grid.connect_points(id_at(p),id_at(q))
+func cancel_path(channel: String) -> void:
+	nav_pending.erase(channel)
+	nav_results.erase(channel)
+	if nav_jobs.has(channel): nav_jobs[channel].job.cancel()
 
+func request_path(channel: String, from: Vector2i, targets: Array[Vector2i]) -> int:
+	var start := Time.get_ticks_usec()
+	cancel_path(channel)
+	nav_serial+=1
+	var token := nav_serial
+	nav_pending[channel]={"token":token,"from":from,"targets":targets.duplicate(),"snapshot":navigation_snapshot()}
+	pump_navigation()
+	nav_peak_submit_usec=maxi(nav_peak_submit_usec,Time.get_ticks_usec()-start)
+	return token
+
+func pump_navigation() -> void:
+	# Never join an active thread during gameplay.
+	for channel: String in nav_jobs.keys():
+		var record: Dictionary=nav_jobs[channel]
+		var job: NavSearch=record.job
+		if job.thread.is_alive(): continue
+		job.thread.wait_to_finish()
+		nav_jobs.erase(channel)
+		if job.revision==nav_revision and not job.is_cancelled() and not nav_pending.has(channel):
+			nav_last_usec=job.elapsed_usec
+			nav_last_expanded=job.expanded
+			nav_results[channel]={"token":record.token,"path":job.result,"revision":job.revision,"from":record.from}
+	for channel: String in nav_pending.keys():
+		if nav_jobs.has(channel): continue
+		var request: Dictionary=nav_pending[channel]
+		nav_pending.erase(channel)
+		var job := NavSearch.new(request.snapshot)
+		var error := job.thread.start(job.solve.bind(request.from,request.targets),Thread.PRIORITY_LOW)
+		if error==OK:
+			nav_jobs[channel]={"job":job,"token":request.token,"from":request.from}
+		else:
+			# Do not fall back to a blocking solve if the platform rejects a thread.
+			push_warning("Navigation worker start failed: "+error_string(error))
+			nav_results[channel]={"token":request.token,"path":PackedVector2Array(),"revision":nav_revision,"from":request.from}
+
+func take_path(channel: String, token: int) -> Dictionary:
+	if not nav_results.has(channel): return {}
+	var record: Dictionary=nav_results[channel]
+	nav_results.erase(channel)
+	return record if record.token==token and record.revision==nav_revision else {}
+
+func _exit_tree() -> void:
+	# Cancellation is checked every 32 expansions; the worker owns only data.
+	for record: Dictionary in nav_jobs.values(): record.job.cancel()
+	for record: Dictionary in nav_jobs.values(): record.job.thread.wait_to_finish()
+	nav_jobs.clear()
+	nav_pending.clear()
+	nav_results.clear()
+
+func adjacent_targets(to: Vector2i) -> Array[Vector2i]:
+	return [to+Vector2i.LEFT,to+Vector2i.RIGHT,to+Vector2i.UP,to+Vector2i.DOWN]
+
+# Synchronous entry point for headless correctness/benchmark tests only.
+# Runtime input and AI use request_path / take_path.
 func path(from: Vector2i,to: Vector2i) -> PackedVector2Array:
-	if not passable(from) or not passable(to):
-		return PackedVector2Array()
-	var rect := Rect2i(Vector2i(mini(from.x,to.x),mini(from.y,to.y)),Vector2i(absi(from.x-to.x)+1,absi(from.y-to.y)+1))
-	for margin: int in [8,16,40]:
-		var needed := rect.grow(margin).intersection(S.NAV_BOUNDS)
-		if not nav_rect.encloses(needed):
-			build_navigation(needed if nav_rect.size==Vector2i.ZERO else nav_rect.merge(needed))
-		var result := grid.get_point_path(id_at(from),id_at(to))
-		if not result.is_empty():
-			return result
-		if nav_rect==S.NAV_BOUNDS:
-			break
-	return PackedVector2Array()
+	var job := NavSearch.new(navigation_snapshot())
+	var result := job.solve(from,[to])
+	nav_last_expanded=job.expanded
+	nav_last_usec=job.elapsed_usec
+	return result
 
 func adjacent_path(from: Vector2i,to: Vector2i) -> PackedVector2Array:
-	var best := PackedVector2Array()
-	for offset: Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
-		var candidate := path(from,to+offset)
-		if not candidate.is_empty() and (best.is_empty() or candidate.size()<best.size()):
-			best = candidate
-	return best
+	var job := NavSearch.new(navigation_snapshot())
+	return job.solve(from,adjacent_targets(to))
 
 ## One edit covers one 0.8m interaction patch, one 0.2m layer only.
 ## Native coordinates are never confused with navigation/world coordinates.

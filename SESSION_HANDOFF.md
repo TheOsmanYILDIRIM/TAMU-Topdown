@@ -1,5 +1,9 @@
 # Session handoff
 
+## Navigasyon takılma düzeltmesi — 2026-12-09
+
+- V4'te uzak/ulaşılamayan rota için ana thread'de genişleyen AStar2D grafiğini tekrar kuran üç marjlı yol ve dört ayrı nesne yaklaşma araması kaldırıldı. Salt packed snapshot üzerinden talep üzerine kenar doğrulayan lazy A*, octile heuristic, binary heap, tek çok-hedef arama; oyuncu/düşman için ayrı, iptal edilebilir düşük öncelikli thread, yeni hedef eskisini geçersiz kılar. Topoloji revision koruması, fizik adımında mevcut can_travel doğrulaması ve save sırasında pending guard korunur. HUD yol süresi/ziyaret edilen düğüm sayısı. Cihaz benchmark henüz yok. CI kabulü bekleniyor.
+
 ## V4 dünya üretimi — yüzey erozyonu ve 2D squared-noise mağara (2026-12-08)
 
 - Kullanıcı sonsuz yüzey demosundaki Advanced Terrain Erosion Filter ve Voxel Tools 2D squared-noise + Y parabola yöntemini, ayrı mağara boyutu ve tüm 24 terrain malzemeleriyle oyuna entegre etmek istedi. Demo kaynak `TAMU_sonsuz_dunya.html` içindeki analitik gradient/Phacelle 5 oktav çekirdeği GDScript'e aktarıldı. Dünya koordinatlı kıtasallık, iklim ve yaklaşık drenaj ağı; 40 cm filtre örneklemesi/20 cm voxel, sabit 12 m deniz datumu. V4 sabit 64×64 m oynanış penceresi; **sonsuz runtime nav/nesne/save streaming henüz yok**. Yalnız çekirdek dünya koordinatlı. Tavan fiziksel span olarak sorgulanabilir; izometrik oyun mesh'i tavanı keser, kapalı kaya üst yüzleri siyah. İki boyutlu cave noise ve açıklık/merkez yükseklik modülasyonu. V4 kaydı slot 4, V3 slot 3 ve tarihsel format korunur. Yeraltında yerel sıvı düzlemleri, lav emisyonu, geçit clearance ve lav engeli, koyu ambient/oyuncu ışığı; gerçek akış fiziği ve tam cevher kazma/loot sistemi henüz yok. Tüm 24 malzeme ID'si ve renkleri, kaya yüzeyleri terrain, yalnız küçük toplanabilir taş nesnesi; onaylı model kaynakları silinmedi. V3 regresyon testleri legacy fixture olarak korunuyor. V4 Godot ve Android CI doğrulandı. Mobil cihaz testi ve Beyin DirectSync açık.

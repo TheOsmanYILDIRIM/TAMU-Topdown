@@ -49,6 +49,11 @@ var context: Button
 var overlay: VBoxContainer
 var selected := ""
 var route := PackedVector2Array()
+var player_path_token := -1
+var player_path_revision := -1
+var player_path_origin := Vector2i.ZERO
+var player_targets: Array[Vector2i] = []
+var enemy_path_token := -1
 var placement := ""
 var rotation_steps := 0
 var preview: MeshInstance3D
@@ -130,6 +135,9 @@ func state() -> Dictionary:
 
 func switch_region(next: String, spawn: Vector2i) -> void:
 	ready_world = false
+	player_path_token=-1
+	player_targets.clear()
+	enemy_path_token=-1
 	route.clear()
 	selected = ""
 	placement = ""
@@ -331,6 +339,8 @@ func update_performance() -> void:
 	if is_instance_valid(world):
 		var mode := "paket" if VoxelTrees.bake_origin=="packaged" else ("canlı" if tree_bake_ok else ("3D fallback" if tree_bake_finished else "hazırlanıyor"))
 		performance_hud.text += "\nGreedy | Impostor %d/%d · %s" % [world.tree_impostor_count,world.tree_impostor_total,mode]
+	if is_instance_valid(world):
+		performance_hud.text += "\nYol %.1f ms | %d düğüm" % [world.nav_last_usec/1000.0,world.nav_last_expanded]
 	performance_elapsed = 0.0
 	performance_frames = 0
 	performance_worst = 0.0
@@ -471,6 +481,7 @@ func start_placement(kind: String) -> void:
 	placement = kind
 	rotation_steps = 0
 	selected = ""
+	cancel_player_path()
 	route.clear()
 	harvest.clear()
 	var box := panel("Zeminde konum seç")
@@ -617,11 +628,10 @@ func select_object(id: String) -> void:
 	if not is_instance_valid(node):
 		return
 	harvest.clear()
-	route.clear()
 	if not in_range():
-		route = world.adjacent_path(world.player_cell,node.get_meta("cell"))
-		if not route.is_empty():
-			route.remove_at(0)
+		request_player_path(world.adjacent_targets(node.get_meta("cell")))
+	else:
+		cancel_player_path()
 	message("Seçili: "+selected_kind())
 	refresh()
 
@@ -674,6 +684,8 @@ func attack() -> void:
 		var id := String(enemy.get_meta("id"))
 		state()["removed"][id] = true
 		world.remove_object(id)
+		world.cancel_path("enemy")
+		enemy_path_token=-1
 		enemy = null
 		enemy_visual = null
 		selected = ""
@@ -701,6 +713,10 @@ func tick_enemy(delta: float) -> void:
 		enemy_mode = "chase"
 		advance_enemy(delta)
 	else:
+		if enemy_mode=="chase":
+			world.cancel_path("enemy")
+			enemy_path_token=-1
+			enemy_nav_revision=-1
 		enemy_mode = "roam"
 
 # Replan only at a reached waypoint, not from a cell crossed mid-edge.
@@ -713,13 +729,20 @@ func advance_enemy(delta: float) -> void:
 			enemy_route.clear()
 			enemy.position = world.center(enemy_nav_cell)
 			at_center = true
-		if at_center and (enemy_nav_revision!=world.nav_revision or (enemy_repath<=0.0 and (enemy_route.is_empty() or enemy_target_cell!=world.player_cell))):
-			enemy_target_cell = world.player_cell
-			enemy_route = world.path(enemy_nav_cell,enemy_target_cell)
-			if not enemy_route.is_empty():
-				enemy_route.remove_at(0)
-			enemy_repath = 0.25
-			enemy_nav_revision = world.nav_revision
+		if at_center and enemy_path_token>=0:
+			var response := world.take_path("enemy",enemy_path_token)
+			if not response.is_empty():
+				enemy_path_token=-1
+				if response.from==enemy_nav_cell:
+					enemy_route=response.path
+					if not enemy_route.is_empty(): enemy_route.remove_at(0)
+		if at_center and (enemy_nav_revision!=world.nav_revision or (enemy_repath<=0.0 and enemy_target_cell!=world.player_cell)):
+			enemy_target_cell=world.player_cell
+			enemy_route.clear()
+			enemy_path_token=world.request_path("enemy",enemy_nav_cell,[enemy_target_cell])
+			enemy_repath=0.25
+			enemy_nav_revision=world.nav_revision
+		if enemy_path_token>=0: break
 		if enemy_route.is_empty():
 			break
 		var next := Vector2i(enemy_route[0])
@@ -781,13 +804,50 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	selected = ""
 	harvest.clear()
-	route = world.path(world.player_cell,cell)
-	if not route.is_empty():
-		route.remove_at(0)
+	request_player_path([cell])
+
+func cancel_player_path() -> void:
+	world.cancel_path("player")
+	player_path_token=-1
+	player_targets.clear()
+	route.clear()
+
+func request_player_path(targets: Array[Vector2i]) -> void:
+	var requested := targets.duplicate()
+	var origin := world.player_cell
+	var mid_edge := Vector2(player.position.x,player.position.z).distance_to(S.nav_center(origin))>0.001
+	if mid_edge and not route.is_empty() and world.can_travel(origin,Vector2i(route[0])):
+		origin=Vector2i(route[0])
+	cancel_player_path()
+	# Finish the current safe edge while the next path is computed.
+	if origin!=world.player_cell: route.append(Vector2(origin))
+	elif mid_edge: player.position=world.center(origin)
+	player_targets=requested
+	player_path_revision=world.nav_revision
+	player_path_origin=origin
+	player_path_token=world.request_path("player",origin,player_targets)
+
+func accept_player_path() -> void:
+	if player_path_token<0: return
+	if player_path_revision!=world.nav_revision:
+		request_player_path(player_targets)
+		return
+	if world.player_cell!=player_path_origin:
+		if route.is_empty(): request_player_path(player_targets)
+		return
+	var response := world.take_path("player",player_path_token)
+	if response.is_empty(): return
+	player_path_token=-1
+	player_targets.clear()
+	if response.from!=world.player_cell: return
+	route=response.path
+	if not route.is_empty(): route.remove_at(0)
+	else: message("Bu hedefe yol yok.")
 
 func _physics_process(delta: float) -> void:
 	if not ready_world:
 		return
+	world.pump_navigation()
 	motion_previous = player.position
 	if is_instance_valid(enemy):
 		enemy_previous = enemy.position
@@ -798,6 +858,11 @@ func _physics_process(delta: float) -> void:
 	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): input.y += 1
 	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): input.x -= 1
 	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): input.x += 1
+	if input!=Vector2i.ZERO and player_path_token>=0:
+		var current_edge := route.duplicate()
+		cancel_player_path()
+		route=current_edge
+	accept_player_path()
 	advance_player(delta,input)
 	if not harvest.is_empty():
 		if not in_range() or selected != harvest["id"]:
@@ -890,7 +955,7 @@ func snapshot() -> Dictionary:
 
 func save_game(slot: int = -1) -> Error:
 	if slot<0: slot=3 if legacy_generation else 4
-	if crafting.is_active() or not harvest.is_empty() or not route.is_empty():
+	if crafting.is_active() or not harvest.is_empty() or not route.is_empty() or player_path_token>=0:
 		return ERR_BUSY
 	return SaveManager.save_slot(slot,snapshot(),"TAMU Voxel")
 

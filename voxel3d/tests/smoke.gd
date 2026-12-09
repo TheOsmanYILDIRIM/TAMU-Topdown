@@ -123,10 +123,11 @@ func run() -> void:
 	print("TAMU_GREEDY_CHUNK_TRIANGLES ",old_tri," -> ",new_tri)
 	check(not game.world.path(Vector2i.ZERO,Vector2i(1,0)).is_empty(),"3D surface path")
 	check(game.world.can_step(Vector2i.ZERO,Vector2i(1,0)) and not game.world.can_step(Vector2i.ZERO,Vector2i(2,0)),"only adjacent walkable patches connect")
-	check(game.world.grid.get_point_count()<1000,"nearby path does not build entire map")
+	check(game.world.nav_last_expanded<20,"lazy AStar visits only necessary nearby nodes")
 	var rev: int = game.world.nav_revision
 	game.world.path(Vector2i.ZERO,Vector2i(1,0))
 	check(game.world.nav_revision==rev,"repeat path preserves topology revision")
+	await verify_async_navigation(game)
 	# Exercise a corner with leftover movement time; no navigation-grid pause.
 	var origin: Vector3 = game.player.position
 	var first := Vector2i(1,0)
@@ -348,3 +349,49 @@ func verify_v4(scene: PackedScene) -> void:
 	print("TAMU_V4_STATS opens=",opens," closed=",closed," ore=",ores," fluid=",fluids," surface_materials=",unique.keys())
 	check(game.restore(saved)==OK,"V4 save roundtrip")
 	game.free()
+
+func verify_async_navigation(game) -> void:
+	var world=game.world
+	var expected: PackedVector2Array=world.path(Vector2i.ZERO,Vector2i(1,-1))
+	var token: int=world.request_path("fixture",Vector2i.ZERO,[Vector2i(1,-1)])
+	var response: Dictionary={}
+	for frame: int in range(240):
+		await process_frame
+		world.pump_navigation()
+		response=world.take_path("fixture",token)
+		if not response.is_empty(): break
+	check(not response.is_empty() and response.get("path")==expected,"worker async path matches synchronous solver")
+	var first: int=world.request_path("fixture",Vector2i.ZERO,[Vector2i(39,39)])
+	var latest: int=world.request_path("fixture",Vector2i.ZERO,[Vector2i(1,0)])
+	response={}
+	for frame: int in range(240):
+		await process_frame
+		world.pump_navigation()
+		response=world.take_path("fixture",latest)
+		if not response.is_empty(): break
+	check(first!=latest and not response.is_empty() and response.get("path",PackedVector2Array()).size()==2,"new tap supersedes older worker request")
+	var stale: int=world.request_path("fixture",Vector2i.ZERO,[Vector2i(39,39)])
+	world.rebuild_navigation()
+	for frame: int in range(20):
+		await process_frame
+		world.pump_navigation()
+	check(world.take_path("fixture",stale).is_empty(),"topology invalidation rejects stale worker route")
+	var start := Time.get_ticks_usec()
+	var far: int=world.request_path("fixture",Vector2i.ZERO,[Vector2i(-39,-39)])
+	var submit := Time.get_ticks_usec()-start
+	response={}
+	var frames := 0
+	for frame: int in range(360):
+		await process_frame
+		frames+=1
+		world.pump_navigation()
+		response=world.take_path("fixture",far)
+		if not response.is_empty(): break
+	check(not response.is_empty(),"long worker search completes while frames continue")
+	check(submit<20000,"long route dispatch stays below 20 ms desktop budget")
+	var route: PackedVector2Array=response.get("path",PackedVector2Array())
+	var valid := true
+	for k: int in range(1,route.size()):
+		if not world.can_travel(Vector2i(route[k-1]),Vector2i(route[k])): valid=false
+	check(valid,"worker path preserves fine terrain and diagonal collision rules")
+	print("TAMU_NAV_BENCH submit_usec=",submit," worker_usec=",world.nav_last_usec," nodes=",world.nav_last_expanded," frames=",frames," route=",route.size())
