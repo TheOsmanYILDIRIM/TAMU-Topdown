@@ -1,11 +1,21 @@
 extends RefCounted
-# Pure-data lazy A*. No scene tree, generator calls, physics or shared mutable graph.
+# HPA*: connected subregions and border portals, refined with local A*.
+# No scene tree, generator calls, physics or shared mutable graph.
 const S = preload("res://voxel3d/scale.gd")
 const WIDTH := S.NAV_HALF*2
 const COUNT := WIDTH*WIDTH
 const SIDE := S.VOXEL_HALF*2
 const DIRS: Array[Vector2i] = [Vector2i.RIGHT,Vector2i.LEFT,Vector2i.DOWN,Vector2i.UP,Vector2i(1,1),Vector2i(-1,-1),Vector2i(1,-1),Vector2i(-1,1)]
 const INF := 1000000000
+const CLUSTER := 8 # 6.4 metres, matches native mesh block footprint
+var hierarchy: Dictionary = {}
+var build_usec := 0
+var abstract_expanded := 0
+var mode := "lazy-cold"
+var prefix := PackedVector2Array()
+var first_usec := 0
+var started_usec := 0
+var stream_prefix := false
 var base: PackedByteArray
 var roofs: PackedByteArray
 var fluids: PackedInt32Array
@@ -24,7 +34,7 @@ var mutex := Mutex.new()
 var cancelled := false
 var thread := Thread.new()
 
-func _init(snapshot: Dictionary) -> void:
+func _init(snapshot: Dictionary, index: Dictionary = {}) -> void:
 	base=snapshot.base
 	roofs=snapshot.roofs
 	fluids=snapshot.fluids
@@ -36,6 +46,10 @@ func _init(snapshot: Dictionary) -> void:
 	revision=snapshot.revision
 	edge_cache.resize(COUNT*8)
 	cell_cache.resize(COUNT)
+	hierarchy=index
+	if not index.is_empty():
+		edge_cache=index.edges
+		cell_cache=index.cells
 
 func cancel() -> void:
 	mutex.lock()
@@ -140,14 +154,23 @@ static func pop(heap: Array[Vector2i]) -> Vector2i:
 	heap[i]=last
 	return first
 
-func solve(from: Vector2i, targets: Array[Vector2i]) -> PackedVector2Array:
-	var begin := Time.get_ticks_usec()
+func solve(from: Vector2i, targets: Array[Vector2i], publish_first: bool = false) -> PackedVector2Array:
+	started_usec=Time.get_ticks_usec()
+	stream_prefix=publish_first
 	expanded=0
-	result=search(from,targets)
-	elapsed_usec=Time.get_ticks_usec()-begin
+	abstract_expanded=0
+	result=direct_route(from,targets)
+	if not result.is_empty(): mode="direct"
+	elif not hierarchy.is_empty():
+		mode="HPA*"
+		result=hierarchical_route(from,targets)
+	else:
+		mode="lazy-cold"
+		result=search(from,targets)
+	elapsed_usec=Time.get_ticks_usec()-started_usec
 	return result
 
-func search(from: Vector2i, targets: Array[Vector2i]) -> PackedVector2Array:
+func search(from: Vector2i, targets: Array[Vector2i], component: int = -1) -> PackedVector2Array:
 	if not passable(from): return PackedVector2Array()
 	var goals: Array[Vector2i] = []
 	var goal_ids := PackedByteArray()
@@ -188,6 +211,7 @@ func search(from: Vector2i, targets: Array[Vector2i]) -> PackedVector2Array:
 			var q := p+DIRS[k]
 			if not S.valid_nav(q): continue
 			var v := id(q)
+			if component>=0 and int(hierarchy.labels[v])!=component: continue
 			if closed[v]!=0: continue
 			var cost := costs[u]+(10 if k<4 else 14)
 			if cost>=costs[v] or not edge(p,k): continue
@@ -195,3 +219,216 @@ func search(from: Vector2i, targets: Array[Vector2i]) -> PackedVector2Array:
 			parents[v]=u
 			push(heap,Vector2i((cost+heuristic(q,goals))*4096-mini(cost,4095),v))
 	return PackedVector2Array()
+
+static func cluster_id(p: Vector2i) -> Vector2i:
+	return Vector2i((p.x+S.NAV_HALF)/CLUSTER,(p.y+S.NAV_HALF)/CLUSTER)
+
+static func octile(a: Vector2i,b: Vector2i) -> int:
+	var d := (a-b).abs()
+	return 10*maxi(d.x,d.y)+4*mini(d.x,d.y)
+
+# One revision-scoped worker builds the abstract graph before queries need it.
+# Four-connected components suffice: every legal diagonal requires both
+# orthogonal corridors. Keep every legal cardinal border portal, not a sample.
+func build_hierarchy() -> void:
+	var start := Time.get_ticks_usec()
+	var labels := PackedInt32Array()
+	labels.resize(COUNT)
+	labels.fill(-1)
+	var reps := PackedInt32Array()
+	var neighbors: Dictionary = {}
+	var portals: Dictionary = {}
+	for i: int in range(COUNT):
+		if i%32==0 and is_cancelled(): return
+		if labels[i]>=0 or not passable(cell(i)): continue
+		var comp := reps.size()
+		reps.append(i)
+		var region := cluster_id(cell(i))
+		var queue := PackedInt32Array([i])
+		var cursor := 0
+		labels[i]=comp
+		while cursor<queue.size():
+			var u := queue[cursor]
+			cursor+=1
+			var p := cell(u)
+			for k: int in range(4):
+				var q := p+DIRS[k]
+				if not S.valid_nav(q) or cluster_id(q)!=region: continue
+				var v := id(q)
+				if labels[v]>=0 or not edge(p,k): continue
+				labels[v]=comp
+				queue.append(v)
+		neighbors[comp]=PackedInt32Array()
+	for i: int in range(COUNT):
+		if i%32==0 and is_cancelled(): return
+		if labels[i]<0: continue
+		var p := cell(i)
+		for k: int in [0,2]:
+			var q := p+DIRS[k]
+			if not S.valid_nav(q) or cluster_id(p)==cluster_id(q): continue
+			var v := id(q)
+			var a := labels[i]
+			var b := labels[v]
+			if b<0 or not edge(p,k): continue
+			var key := Vector2i(a,b)
+			var reverse := Vector2i(b,a)
+			if not portals.has(key):
+				portals[key]=PackedVector2Array()
+				portals[reverse]=PackedVector2Array()
+				var an: PackedInt32Array=neighbors[a]
+				var bn: PackedInt32Array=neighbors[b]
+				an.append(b)
+				bn.append(a)
+				neighbors[a]=an
+				neighbors[b]=bn
+			var forward: PackedVector2Array=portals[key]
+			var back: PackedVector2Array=portals[reverse]
+			forward.append(Vector2(i,v))
+			back.append(Vector2(v,i))
+			portals[key]=forward
+			portals[reverse]=back
+	# Global connected-component labels provide O(1) unreachable rejection.
+	var connected := PackedInt32Array()
+	connected.resize(reps.size())
+	connected.fill(-1)
+	for i: int in range(reps.size()):
+		if connected[i]>=0: continue
+		var queue := PackedInt32Array([i])
+		connected[i]=i
+		var cursor := 0
+		while cursor<queue.size():
+			var u := queue[cursor]
+			cursor+=1
+			for v: int in neighbors[u]:
+				if connected[v]>=0: continue
+				connected[v]=i
+				queue.append(v)
+	if is_cancelled(): return
+	hierarchy={"labels":labels,"reps":reps,"neighbors":neighbors,"portals":portals,"connected":connected,"edges":edge_cache,"cells":cell_cache}
+	build_usec=Time.get_ticks_usec()-start
+
+# Safe straight line with adjacent 8-way steps, no corner cutting.
+func direct_route(from: Vector2i,targets: Array[Vector2i]) -> PackedVector2Array:
+	if not passable(from): return PackedVector2Array()
+	var nearest := INF
+	var target := from
+	for q: Vector2i in targets:
+		if passable(q) and octile(from,q)<nearest:
+			nearest=octile(from,q)
+			target=q
+	if nearest==INF: return PackedVector2Array()
+	var delta := target-from
+	var steps := maxi(absi(delta.x),absi(delta.y))
+	var route := PackedVector2Array([Vector2(from)])
+	var p := from
+	for i: int in range(1,steps+1):
+		var q := from+Vector2i((Vector2(delta)*float(i)/float(steps)).round())
+		var k := DIRS.find(q-p)
+		if k<0 or not edge(p,k): return PackedVector2Array()
+		route.append(Vector2(q))
+		p=q
+	return route
+
+# Abstract A* on connected cluster components. All adjacency links represent
+# real portals; refinement is bounded to one cluster at a time.
+func abstract_route(start: int, goals: Array[Vector2i]) -> PackedInt32Array:
+	var labels: PackedInt32Array=hierarchy.labels
+	var reps: PackedInt32Array=hierarchy.reps
+	var connected: PackedInt32Array=hierarchy.connected
+	var neighbors: Dictionary=hierarchy.neighbors
+	var accepted: Array[Vector2i]=[]
+	var goal_ids := PackedByteArray()
+	goal_ids.resize(reps.size())
+	for q: Vector2i in goals:
+		if not passable(q): continue
+		var c := labels[id(q)]
+		if c<0 or connected[c]!=connected[start]: continue
+		accepted.append(cell(reps[c]))
+		goal_ids[c]=1
+	if accepted.is_empty(): return PackedInt32Array()
+	var costs := PackedInt32Array()
+	var parents := PackedInt32Array()
+	var closed := PackedByteArray()
+	costs.resize(reps.size())
+	costs.fill(INF)
+	parents.resize(reps.size())
+	parents.fill(-1)
+	closed.resize(reps.size())
+	var heap: Array[Vector2i]=[]
+	costs[start]=0
+	push(heap,Vector2i(heuristic(cell(reps[start]),accepted)*4096,start))
+	while not heap.is_empty():
+		if is_cancelled(): return PackedInt32Array()
+		var u := pop(heap).y
+		if closed[u]!=0: continue
+		closed[u]=1
+		abstract_expanded+=1
+		if goal_ids[u]!=0:
+			var route := PackedInt32Array()
+			while u>=0:
+				route.append(u)
+				u=parents[u]
+			route.reverse()
+			return route
+		for v: int in neighbors[u]:
+			if closed[v]!=0: continue
+			var cost := costs[u]+octile(cell(reps[u]),cell(reps[v]))
+			if cost>=costs[v]: continue
+			costs[v]=cost
+			parents[v]=u
+			push(heap,Vector2i((cost+heuristic(cell(reps[v]),accepted))*4096-mini(cost,4095),v))
+	return PackedInt32Array()
+
+func publish_prefix(path: PackedVector2Array) -> void:
+	if not stream_prefix or path.size()<2 or first_usec>0: return
+	mutex.lock()
+	prefix=path.duplicate()
+	first_usec=maxi(1,Time.get_ticks_usec()-started_usec)
+	mutex.unlock()
+
+func take_prefix() -> PackedVector2Array:
+	mutex.lock()
+	var output := prefix
+	prefix=PackedVector2Array()
+	mutex.unlock()
+	return output
+
+func hierarchical_route(from: Vector2i,targets: Array[Vector2i]) -> PackedVector2Array:
+	if not passable(from): return PackedVector2Array()
+	var labels: PackedInt32Array=hierarchy.labels
+	var comp := labels[id(from)]
+	if comp<0: return PackedVector2Array()
+	var coarse := abstract_route(comp,targets)
+	if coarse.is_empty(): return PackedVector2Array()
+	var path := PackedVector2Array([Vector2(from)])
+	var p := from
+	var final_goals: Array[Vector2i]=[]
+	for q: Vector2i in targets:
+		if S.valid_nav(q) and labels[id(q)]==coarse[-1]: final_goals.append(q)
+	if final_goals.is_empty(): return PackedVector2Array()
+	for i: int in range(coarse.size()-1):
+		if is_cancelled(): return PackedVector2Array()
+		var a := coarse[i]
+		var b := coarse[i+1]
+		var options: PackedVector2Array=hierarchy.portals[Vector2i(a,b)]
+		var best := INF
+		var entry := p
+		var exit := p
+		for pair: Vector2 in options:
+			var u := cell(int(pair.x))
+			var v := cell(int(pair.y))
+			var score := octile(p,u)+heuristic(v,final_goals)
+			if score<best:
+				best=score
+				entry=u
+				exit=v
+		var local := search(p,[entry],a)
+		if local.is_empty(): return PackedVector2Array()
+		for j: int in range(1,local.size()): path.append(local[j])
+		path.append(Vector2(exit))
+		p=exit
+		publish_prefix(path)
+	var tail := search(p,final_goals,coarse[-1])
+	if tail.is_empty(): return PackedVector2Array()
+	for j: int in range(1,tail.size()): path.append(tail[j])
+	return path

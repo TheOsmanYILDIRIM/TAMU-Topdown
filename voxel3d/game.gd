@@ -52,6 +52,8 @@ var route := PackedVector2Array()
 var player_path_token := -1
 var player_path_revision := -1
 var player_path_origin := Vector2i.ZERO
+var player_prefix_count := 0
+var player_prefix_end := Vector2i.ZERO
 var player_targets: Array[Vector2i] = []
 var enemy_path_token := -1
 var placement := ""
@@ -340,7 +342,7 @@ func update_performance() -> void:
 		var mode := "paket" if VoxelTrees.bake_origin=="packaged" else ("canlı" if tree_bake_ok else ("3D fallback" if tree_bake_finished else "hazırlanıyor"))
 		performance_hud.text += "\nGreedy | Impostor %d/%d · %s" % [world.tree_impostor_count,world.tree_impostor_total,mode]
 	if is_instance_valid(world):
-		performance_hud.text += "\nYol %.1f ms | %d düğüm" % [world.nav_last_usec/1000.0,world.nav_last_expanded]
+		performance_hud.text += "\n%s %.1f ms | ilk %.1f ms | %d/%d" % [world.nav_last_mode,world.nav_last_usec/1000.0,world.nav_last_first_usec/1000.0,world.nav_last_abstract,world.nav_last_expanded]
 	performance_elapsed = 0.0
 	performance_frames = 0
 	performance_worst = 0.0
@@ -809,6 +811,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func cancel_player_path() -> void:
 	world.cancel_path("player")
 	player_path_token=-1
+	player_prefix_count=0
 	player_targets.clear()
 	route.clear()
 
@@ -832,15 +835,37 @@ func accept_player_path() -> void:
 	if player_path_revision!=world.nav_revision:
 		request_player_path(player_targets)
 		return
-	if world.player_cell!=player_path_origin:
+	if player_prefix_count==0 and world.player_cell!=player_path_origin:
 		if route.is_empty(): request_player_path(player_targets)
 		return
+	if player_prefix_count>0 and route.is_empty() and world.player_cell!=player_prefix_end:
+		request_player_path(player_targets)
+		return
 	var response := world.take_path("player",player_path_token)
-	if response.is_empty(): return
+	if response.is_empty():
+		if player_prefix_count==0:
+			var partial := world.take_path_prefix("player",player_path_token)
+			if partial.size()>1 and Vector2i(partial[0])==world.player_cell:
+				player_prefix_count=partial.size()
+				player_prefix_end=Vector2i(partial[-1])
+				route=partial
+				route.remove_at(0)
+		return
 	player_path_token=-1
 	player_targets.clear()
+	var full: PackedVector2Array=response.path
+	if player_prefix_count>0:
+		# Preserve movement already performed or queued. Append only the suffix.
+		if full.size()>=player_prefix_count and Vector2i(full[player_prefix_count-1])==player_prefix_end and response.from==player_path_origin:
+			for k: int in range(player_prefix_count,full.size()): route.append(full[k])
+		else:
+			route.clear()
+			player.position=world.center(world.player_cell)
+			message("Bu hedefe yol yok.")
+		player_prefix_count=0
+		return
 	if response.from!=world.player_cell: return
-	route=response.path
+	route=full
 	if not route.is_empty(): route.remove_at(0)
 	else: message("Bu hedefe yol yok.")
 
@@ -859,7 +884,9 @@ func _physics_process(delta: float) -> void:
 	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): input.x -= 1
 	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): input.x += 1
 	if input!=Vector2i.ZERO and player_path_token>=0:
-		var current_edge := route.duplicate()
+		var current_edge := PackedVector2Array()
+		if not route.is_empty() and Vector2(player.position.x,player.position.z).distance_to(S.nav_center(world.player_cell))>0.001:
+			current_edge.append(route[0])
 		cancel_player_path()
 		route=current_edge
 	accept_player_path()

@@ -1,5 +1,9 @@
 # Session handoff
 
+## HPA* navigasyon — 2026-12-09
+
+- Kullanıcı HPA* seçti. 8×8 navigasyon hücreli (6.4 m) bölgelerde gerçek geçişlere dayalı connected component + tüm kardinal sınır portalları, üst seviye A*, yerel A* ile portal arası refinement. Doğrudan güvenli hat kısa devresi, global bağlantısız hedef reddi, revision başına ayrı worker'da ön hazırlık, immutable index reuse. Oyuncuya ilk doğrulanmış bölge parçası iletilebilir; tam rota sonradan kalan kısım olarak eklenir. Index henüz hazır değilse önceki lazy worker geçici fallback; topoloji değişikliğinde bütün küçük index asenkron yeniden kurulur, yerel invalidation ve sonsuz streaming henüz yok. Android/CI doğrulaması bekleniyor.
+
 ## Navigasyon takılma düzeltmesi — 2026-12-09
 
 - V4'te uzak/ulaşılamayan rota için ana thread'de genişleyen AStar2D grafiğini tekrar kuran üç marjlı yol ve dört ayrı nesne yaklaşma araması kaldırıldı. Salt packed snapshot üzerinden talep üzerine kenar doğrulayan lazy A*, octile heuristic, binary heap, tek çok-hedef arama; oyuncu/düşman için ayrı, iptal edilebilir düşük öncelikli thread, yeni hedef eskisini geçersiz kılar. Topoloji revision koruması, fizik adımında mevcut can_travel doğrulaması ve save sırasında pending guard korunur. HUD yol süresi/ziyaret edilen düğüm sayısı. Cihaz benchmark henüz yok. CI doğrulandı.

@@ -124,7 +124,7 @@ func run() -> void:
 	print("TAMU_GREEDY_CHUNK_TRIANGLES ",old_tri," -> ",new_tri)
 	check(not game.world.path(Vector2i.ZERO,Vector2i(1,0)).is_empty(),"3D surface path")
 	check(game.world.can_step(Vector2i.ZERO,Vector2i(1,0)) and not game.world.can_step(Vector2i.ZERO,Vector2i(2,0)),"only adjacent walkable patches connect")
-	check(game.world.nav_last_expanded<20,"lazy AStar visits only necessary nearby nodes")
+	check(game.world.nav_last_expanded<20,"nearby direct route visits only necessary nodes")
 	var rev: int = game.world.nav_revision
 	game.world.path(Vector2i.ZERO,Vector2i(1,0))
 	check(game.world.nav_revision==rev,"repeat path preserves topology revision")
@@ -422,6 +422,11 @@ func reference_graph(world: World) -> AStar2D:
 func verify_v4_navigation(game) -> void:
 	var world: World=game.world
 	var origin := Vector2i.ZERO
+	for frame: int in range(600):
+		world.pump_navigation()
+		if not world.nav_index.is_empty(): break
+		await process_frame
+	check(not world.nav_index.is_empty(),"HPA background index available")
 	var start := Time.get_ticks_usec()
 	var graph := reference_graph(world)
 	var old_usec := Time.get_ticks_usec()-start
@@ -453,6 +458,7 @@ func verify_v4_navigation(game) -> void:
 			unreachable_dist=d
 	var targets: Array[Vector2i]=[far]
 	if unreachable_dist>0: targets.append(unreachable)
+	var saw_hierarchy := false
 	for target: Vector2i in targets:
 		var began := Time.get_ticks_usec()
 		var token := world.request_path("bench",origin,[target])
@@ -470,13 +476,16 @@ func verify_v4_navigation(game) -> void:
 			if not response.is_empty(): break
 		var actual: PackedVector2Array=response.get("path",PackedVector2Array())
 		var expected := graph.get_point_path(world.id_at(origin),world.id_at(target))
-		check(not response.is_empty() and actual.is_empty()==expected.is_empty(),"V4 lazy worker agrees with old graph reachability")
+		check(not response.is_empty() and actual.is_empty()==expected.is_empty(),"V4 HPA worker agrees with old graph reachability")
+		saw_hierarchy=saw_hierarchy or world.nav_last_mode=="HPA*"
+		if expected.is_empty(): check(world.nav_last_mode=="HPA*" and world.nav_last_expanded==0,"HPA rejects disconnected target without fine search")
 		var valid := actual.is_empty() or (Vector2i(actual[0])==origin and Vector2i(actual[-1])==target)
 		for k: int in range(1,actual.size()):
 			if not world.can_travel(Vector2i(actual[k-1]),Vector2i(actual[k])): valid=false
 		check(valid,"V4 worker path obeys authoritative terrain constraints")
 		check(dispatch<20000 and max_poll<20000,"V4 worker dispatch and poll stay below desktop frame budget")
-		print("TAMU_NAV_V4 ", "cave" if world.cave else "surface"," reachable=",not expected.is_empty()," target=",target," old_build_usec=",old_usec," new_worker_usec=",world.nav_last_usec," dispatch_usec=",dispatch," max_poll_usec=",max_poll," nodes=",world.nav_last_expanded," frames=",frames," route=",actual.size())
+		print("TAMU_HPA_V4 ", "cave" if world.cave else "surface"," reachable=",not expected.is_empty()," target=",target," old_build_usec=",old_usec," worker_usec=",world.nav_last_usec," dispatch_usec=",dispatch," max_poll_usec=",max_poll," nodes=",world.nav_last_expanded," abstract=",world.nav_last_abstract," mode=",world.nav_last_mode," frames=",frames," route=",actual.size())
+	check(saw_hierarchy,"real world query exercises hierarchical search")
 	# Exercise the actual player entry point while normal simulation is paused.
 	var near_targets: Array[Vector2i]=[Vector2i(1,0)]
 	game.request_player_path(near_targets)
@@ -487,3 +496,18 @@ func verify_v4_navigation(game) -> void:
 		if game.player_path_token<0: break
 	check(game.player_path_token<0 and game.route.size()==1 and Vector2i(game.route[0])==Vector2i(1,0),"V4 actual player receives asynchronous route")
 	game.cancel_player_path()
+	await verify_hpa_prefix(world,far)
+
+func verify_hpa_prefix(world: World, goal: Vector2i) -> void:
+	var solver=load("res://voxel3d/nav_search.gd").new(world.navigation_snapshot(),world.nav_index)
+	var goals: Array[Vector2i]=[goal]
+	var full: PackedVector2Array=solver.solve(Vector2i.ZERO,goals,true)
+	var partial: PackedVector2Array=solver.take_prefix()
+	check(not full.is_empty(),"HPA refinement yields complete route")
+	if solver.mode=="HPA*" and solver.abstract_expanded>1:
+		check(partial.size()>1 and partial.size()<=full.size(),"HPA publishes first safe cluster segment")
+		var prefix_ok := true
+		for k: int in range(partial.size()):
+			if partial[k]!=full[k]: prefix_ok=false
+		check(prefix_ok and solver.first_usec<=solver.elapsed_usec,"partial segment is exact prefix of final route")
+	print("TAMU_HPA_PREFIX first_usec=",solver.first_usec," total_usec=",solver.elapsed_usec," prefix=",partial.size()," full=",full.size())

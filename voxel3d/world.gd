@@ -13,6 +13,13 @@ var terrain: VoxelTerrain
 var tool: VoxelTool
 var viewer: VoxelViewer
 var nav_snapshot: Dictionary = {}
+var nav_index: Dictionary = {}
+var nav_index_job: NavSearch
+var nav_index_attempted := -1
+var nav_index_build_usec := 0
+var nav_last_abstract := 0
+var nav_last_first_usec := 0
+var nav_last_mode := "cold"
 var nav_jobs: Dictionary = {}
 var nav_pending: Dictionary = {}
 var nav_results: Dictionary = {}
@@ -263,7 +270,9 @@ func navigation_snapshot() -> Dictionary:
 
 func rebuild_navigation() -> void:
 	nav_snapshot={}
+	nav_index={}
 	nav_revision+=1
+	if nav_index_job!=null: nav_index_job.cancel()
 	# A topology revision cannot publish a stale route.
 	for record: Dictionary in nav_jobs.values(): record.job.cancel()
 	nav_pending.clear()
@@ -285,6 +294,14 @@ func request_path(channel: String, from: Vector2i, targets: Array[Vector2i]) -> 
 	return token
 
 func pump_navigation() -> void:
+	# Index is published only after its worker has finished, then immutable.
+	if nav_index_job!=null and not nav_index_job.thread.is_alive():
+		nav_index_job.thread.wait_to_finish()
+		if nav_index_job.revision==nav_revision and not nav_index_job.is_cancelled():
+			nav_index=nav_index_job.hierarchy
+			nav_index_build_usec=nav_index_job.build_usec
+			print("TAMU_HPA_INDEX revision=",nav_revision," build_usec=",nav_index_build_usec," components=",nav_index.get("reps",PackedInt32Array()).size())
+		nav_index_job=null
 	# Never join an active thread during gameplay.
 	for channel: String in nav_jobs.keys():
 		var record: Dictionary=nav_jobs[channel]
@@ -295,19 +312,37 @@ func pump_navigation() -> void:
 		if job.revision==nav_revision and not job.is_cancelled() and not nav_pending.has(channel):
 			nav_last_usec=job.elapsed_usec
 			nav_last_expanded=job.expanded
+			nav_last_abstract=job.abstract_expanded
+			nav_last_first_usec=job.first_usec if job.first_usec>0 else job.elapsed_usec
+			nav_last_mode=job.mode
 			nav_results[channel]={"token":record.token,"path":job.result,"revision":job.revision,"from":record.from}
 	for channel: String in nav_pending.keys():
 		if nav_jobs.has(channel): continue
 		var request: Dictionary=nav_pending[channel]
 		nav_pending.erase(channel)
-		var job := NavSearch.new(request.snapshot)
-		var error := job.thread.start(job.solve.bind(request.from,request.targets),Thread.PRIORITY_LOW)
+		var job := NavSearch.new(request.snapshot,nav_index)
+		var error := job.thread.start(job.solve.bind(request.from,request.targets,channel=="player"),Thread.PRIORITY_LOW)
 		if error==OK:
 			nav_jobs[channel]={"job":job,"token":request.token,"from":request.from}
 		else:
 			# Do not fall back to a blocking solve if the platform rejects a thread.
 			push_warning("Navigation worker start failed: "+error_string(error))
 			nav_results[channel]={"token":request.token,"path":PackedVector2Array(),"revision":nav_revision,"from":request.from}
+	# Start warming after dispatching interactive work. On cold queries the old
+	# lazy solver stays available off-thread, never blocking the game loop.
+	if nav_index_job==null and nav_index_attempted!=nav_revision:
+		nav_index_attempted=nav_revision
+		var job := NavSearch.new(navigation_snapshot())
+		if job.thread.start(job.build_hierarchy,Thread.PRIORITY_LOW)==OK:
+			nav_index_job=job
+		else: push_warning("HPA index worker start failed")
+
+func take_path_prefix(channel: String, token: int) -> PackedVector2Array:
+	if not nav_jobs.has(channel) or nav_pending.has(channel): return PackedVector2Array()
+	var record: Dictionary=nav_jobs[channel]
+	var job: NavSearch=record.job
+	if record.token!=token or job.revision!=nav_revision or job.is_cancelled(): return PackedVector2Array()
+	return job.take_prefix()
 
 func take_path(channel: String, token: int) -> Dictionary:
 	if not nav_results.has(channel): return {}
@@ -316,6 +351,10 @@ func take_path(channel: String, token: int) -> Dictionary:
 	return record if record.token==token and record.revision==nav_revision else {}
 
 func _exit_tree() -> void:
+	if nav_index_job!=null:
+		nav_index_job.cancel()
+		nav_index_job.thread.wait_to_finish()
+		nav_index_job=null
 	# Cancellation is checked every 32 expansions; the worker owns only data.
 	for record: Dictionary in nav_jobs.values(): record.job.cancel()
 	for record: Dictionary in nav_jobs.values(): record.job.thread.wait_to_finish()
@@ -329,14 +368,14 @@ func adjacent_targets(to: Vector2i) -> Array[Vector2i]:
 # Synchronous entry point for headless correctness/benchmark tests only.
 # Runtime input and AI use request_path / take_path.
 func path(from: Vector2i,to: Vector2i) -> PackedVector2Array:
-	var job := NavSearch.new(navigation_snapshot())
+	var job := NavSearch.new(navigation_snapshot(),nav_index)
 	var result := job.solve(from,[to])
 	nav_last_expanded=job.expanded
 	nav_last_usec=job.elapsed_usec
 	return result
 
 func adjacent_path(from: Vector2i,to: Vector2i) -> PackedVector2Array:
-	var job := NavSearch.new(navigation_snapshot())
+	var job := NavSearch.new(navigation_snapshot(),nav_index)
 	return job.solve(from,adjacent_targets(to))
 
 ## One edit covers one 0.8m interaction patch, one 0.2m layer only.
