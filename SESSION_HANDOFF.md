@@ -1,5 +1,12 @@
 # Session handoff
 
+## V4 arazi dokuları — 2026-12-09
+
+- Kullanıcının gönderdiği yedi doku ve onayladığı toprak V2, TAMU_V4_8_doku.zip içindeki 8 adet 128×128 L8 runtime PNG olarak değişmeden aktarılıyor. Yerel ZIP CRC, piksel formatı, karşılıklı kenar eşitliği ve 128 ortalama (cevher maskesi hariç) doğrulandı. Kaynak orijinaller teslim ZIP'inde korunur.
+- Tek mevcut terrain shader: ID 1/6/8 üstte eski çimen, yanlarda ve 2/7 toprak; 4/9 kil-çamur; 10 kum; 11 çakıl; 16 yosun; 22/24 kar/kırağı; 23 buz; 3/5/12–15 taş, 17–21 ortak taş + ayrı mineral maskesi. 25 siyah kesit korunur. ID isimleri kodda açık olmadığı için eşleştirme mevcut palet ve üretici kullanımından çıkarılmış görsel karardır. Renkler shader'da, dünya koordinatlı UV, ayarlanabilir etki; V3 davranışı, arazi ID'leri, kayıt ve nav değişmez.
+- 8 yeni mipmap import ayarı ve mevcut texture_budget testine format, boyut, mipmap, palet, kenar ve ortalama kontrolleri eklendi. GitHub Actions yüzey/mağara capture ve Android paket kapıları korunuyor. Bu teslim commit'i için CI ve cihaz sonucu henüz doğrulanmadı. Mevcut Beyin görevini oku; mükerrer kayıt yok.
+
+
 ## HPA* navigasyon — 2026-12-09
 
 - Kullanıcı HPA* seçti. 8×8 navigasyon hücreli (6.4 m) bölgelerde gerçek geçişlere dayalı connected component + tüm kardinal sınır portalları, üst seviye A*, yerel A* ile portal arası refinement. Doğrudan güvenli hat kısa devresi, global bağlantısız hedef reddi, revision başına ayrı worker'da ön hazırlık, immutable index reuse. Oyuncuya ilk doğrulanmış bölge parçası iletilebilir; tam rota sonradan kalan kısım olarak eklenir. Index henüz hazır değilse önceki lazy worker geçici fallback; topoloji değişikliğinde bütün küçük index asenkron yeniden kurulur, yerel invalidation ve sonsuz streaming henüz yok. Android/CI doğrulandı.

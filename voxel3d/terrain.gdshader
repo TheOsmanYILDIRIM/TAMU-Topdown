@@ -2,6 +2,14 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 uniform sampler2D grass_detail : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D rock_detail : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D soil_detail : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D sand_detail : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D mud_detail : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D gravel_detail : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D moss_detail : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D ore_mask : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D snow_detail : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D ice_detail : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool terrain_v4=false;
 uniform float grass_detail_strength : hint_range(0.0,1.0)=0.0;
 uniform float grass_tile_metres : hint_range(0.5,8.0)=2.0;
@@ -55,20 +63,54 @@ void fragment() {
 	else if (terrain_id==23.0) { authored=vec3(148.0,186.0,196.0)/255.0; }
 	else if (terrain_id==24.0) { authored=vec3(116.0,119.0,115.0)/255.0; }
 	else if (terrain_id==25.0) { authored=vec3(0.0,0.0,0.0)/255.0; }
-	vec3 matte=OUTPUT_IS_SRGB ? authored : pow(authored,vec3(2.2));
-	// Detail data is neutral at 128/255; only grass material and upward faces.
+	// Preserve the original V3 grass-only detail behavior. V4 samples a
+	// single world-space detail texture per material (two only for ores).
 	float detail_factor=1.0;
-	if (grass_detail_strength > 0.0 && top > 0.99 && (terrain_id==1.0 || terrain_id==6.0 || terrain_id==8.0)) {
-		float detail=texture(grass_detail,world_pos.xz/grass_tile_metres).r;
-		detail_factor=1.0+grass_detail_strength*2.0*(detail-128.0/255.0);
+	bool grass_top=top>0.99 && (terrain_id==1.0 || terrain_id==6.0 || terrain_id==8.0);
+	vec3 n=abs(world_normal);
+	vec2 uv=world_pos.xz;
+	if(n.x>0.9) uv=world_pos.zy;
+	else if(n.z>0.9) uv=world_pos.xy;
+	float detail=128.0/255.0;
+	float strength=0.0;
+	if (grass_detail_strength>0.0 && grass_top) {
+		detail=texture(grass_detail,world_pos.xz/grass_tile_metres).r;
+		strength=grass_detail_strength;
+	} else if (terrain_v4) {
+		if (terrain_id==1.0 || terrain_id==2.0 || terrain_id==6.0 || terrain_id==7.0 || terrain_id==8.0) {
+			detail=texture(soil_detail,uv/1.2).r;
+			strength=0.95;
+		} else if (terrain_id==4.0 || terrain_id==9.0) {
+			detail=texture(mud_detail,uv/1.2).r;
+			strength=0.85;
+		} else if (terrain_id==10.0) {
+			detail=texture(sand_detail,uv/1.4).r;
+			strength=0.95;
+		} else if (terrain_id==11.0) {
+			detail=texture(gravel_detail,uv/0.8).r;
+			strength=1.0;
+		} else if (terrain_id==16.0) {
+			detail=texture(moss_detail,uv/1.0).r;
+			strength=1.0;
+		} else if (terrain_id==22.0 || terrain_id==24.0) {
+			detail=texture(snow_detail,uv/1.4).r;
+			strength=terrain_id==22.0 ? 0.80 : 0.55;
+		} else if (terrain_id==23.0) {
+			detail=texture(ice_detail,uv/1.2).r;
+			strength=0.90;
+		} else if (terrain_id==3.0 || terrain_id==5.0 || (terrain_id>=12.0 && terrain_id<=15.0) || (terrain_id>=17.0 && terrain_id<=21.0)) {
+			detail=texture(rock_detail,uv/0.7).r;
+			strength=0.65;
+			if (terrain_id>=17.0 && terrain_id<=21.0) {
+				float coverage=texture(ore_mask,uv/0.7).r;
+				vec3 host=vec3(82.0,84.0,94.0)/255.0;
+				// The existing ID palette is the mineral tint, not the host rock.
+				authored=mix(host,authored,coverage);
+			}
+		}
 	}
-	if (terrain_v4 && (terrain_id==3.0 || terrain_id==5.0 || (terrain_id>=12.0 && terrain_id<=21.0))) {
-		vec3 n=abs(world_normal);
-		vec2 uv=world_pos.xz;
-		if(n.x>0.9) uv=world_pos.zy;
-		else if(n.z>0.9) uv=world_pos.xy;
-		detail_factor*=1.0+0.65*2.0*(texture(rock_detail,uv/0.7).r-128.0/255.0);
-	}
+	detail_factor=1.0+strength*2.0*(detail-128.0/255.0);
+	vec3 matte=OUTPUT_IS_SRGB ? authored : pow(authored,vec3(2.2));
 	ALBEDO=matte*variation*mix(0.88,1.0,top)*detail_factor;
 	if(terrain_id==25.0) ALBEDO=vec3(0.0);
 	ROUGHNESS=1.0;
