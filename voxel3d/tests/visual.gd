@@ -118,5 +118,26 @@ func capture() -> void:
 			quit(1)
 			return
 		print("CAPTURE_OK ",area," ",image.get_size())
+		if area=="surface":
+			game.world.tree_batch_root.hide()
+			var hidden_count := 0
+			for value: Variant in game.world.objects.values():
+				var body := value as Node3D
+				if is_instance_valid(body) and body.has_meta("voxel_tree_v2"):
+					body.hide()
+					hidden_count+=1
+			for child: Node in game.get_children():
+				if child is CanvasLayer:
+					for ui: Node in child.get_children():
+						if ui is CanvasItem: ui.hide()
+			for i: int in range(12):
+				await RenderingServer.frame_post_draw
+			var clean := root.get_texture().get_image()
+			if hidden_count==0 or game.world.tree_batch_root.is_visible_in_tree() or clean==null or clean.is_empty() or clean.save_png("res://voxel-captures/surface-treeless.png")!=OK:
+				push_error("CAPTURE_FAILED treeless")
+				quit(1)
+				return
+			print("CAPTURE_OK treeless ",hidden_count," trees hidden ",clean.get_size())
+
 	game.free()
 	quit(0)
