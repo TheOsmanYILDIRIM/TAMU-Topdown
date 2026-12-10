@@ -721,12 +721,12 @@ func rebuild_decor(changed: Vector2i = Vector2i(999,999), extent: int = 0) -> vo
 		var h:=voxel_height(voxel)
 		if not generator.surface_type(voxel,h) in [1,6,8]: continue
 		var kind: String="flowers" if attempt%11==0 else ("mushrooms" if attempt%31==0 else "grass")
-		if kind=="grass" and not generator.legacy: continue
 		var tile:=Vector2i(floori(position_xz.x/12.8),floori(position_xz.y/12.8))
 		var key: String=kind+":"+str(tile)
-		if not batches.has(key): batches[key]={"kind":kind,"transforms":[]}
 		var scale_value:=rng.randf_range(0.7,1.15)
 		var basis:=Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3.ONE*scale_value)
+		if kind=="grass" and not generator.legacy: continue
+		if not batches.has(key): batches[key]={"kind":kind,"transforms":[]}
 		batches[key].transforms.append(Transform3D(basis,Vector3(position_xz.x,h*S.VOXEL_M,position_xz.y)))
 		decoration_count+=1
 	for data: Variant in batches.values():

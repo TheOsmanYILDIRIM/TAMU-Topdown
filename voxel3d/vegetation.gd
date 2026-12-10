@@ -178,7 +178,7 @@ func activate(key: Vector2i, direction: Vector2, strength: float) -> void:
 		active[key]={"slot":index,"until":elapsed+RECOVERY,"strength":strength,"angle":0.0}
 		var cards: MultiMesh=batches[item.region].cards.multimesh
 		var tr: Transform3D=item.transform
-		cards.set_instance_transform(item.slot,Transform3D(Basis.from_scale(Vector3.ZERO),tr.origin))
+		cards.set_instance_transform(item.slot,Transform3D(Basis.from_scale(Vector3.ONE*0.00001),tr.origin))
 		pool.set_instance_transform(index,tr)
 		pool.visible_instance_count=active_keys.size()
 	var entry: Dictionary=active[key]
@@ -200,7 +200,9 @@ func release(key: Vector2i) -> void:
 		active[last].slot=index
 		var other: Dictionary=records[last]
 		pool.set_instance_transform(index,other.transform)
-		pool.set_instance_custom_data(index,pool.get_instance_custom_data(active_keys.size()))
+		var other_entry: Dictionary=active[last]
+		var amount := float(other_entry.strength)*smoothstep(0.0,RECOVERY,float(other_entry.until)-elapsed)
+		pool.set_instance_custom_data(index,custom_data(other.id,other.palette,other_entry.angle,amount))
 	pool.visible_instance_count=active_keys.size()
 
 func contact_segment(from: Vector3, to: Vector3, camera: Camera3D) -> void:
