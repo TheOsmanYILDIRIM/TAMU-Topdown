@@ -7,6 +7,7 @@ const Models = preload("res://voxel3d/models.gd")
 const Foliage = preload("res://voxel3d/foliage_cards.gd")
 const VoxelTrees = preload("res://voxel3d/voxel_trees.gd")
 const VoxelRocks = preload("res://voxel3d/voxel_rocks.gd")
+const Vegetation = preload("res://voxel3d/vegetation.gd")
 const LIMIT := S.NAV_HALF
 var generator: Generator
 var terrain: VoxelTerrain
@@ -50,6 +51,7 @@ var tree_light_basis := Basis.IDENTITY
 var tree_light_initialized := false
 const TREE_BATCH_METRES := 16.0
 var decor_root: Node3D
+var vegetation: Vegetation
 var decoration_count: int = 0
 
 func setup(seed_number: int, is_cave: bool, delta: Dictionary, legacy: bool = false) -> void:
@@ -432,7 +434,7 @@ func edit(p: Vector2i,amount: int) -> bool:
 			if generator.fluid_at(Vector2i(x,z),h)!=Rules.NO_FLUID or generator.fluid_at(Vector2i(x,z),h-amount)!=Rules.NO_FLUID:
 				water_changed=true
 	if water_changed: rebuild_water()
-	rebuild_decor()
+	rebuild_decor(p)
 	rebuild_navigation()
 	return true
 
@@ -697,11 +699,11 @@ func add_structure(id: String, kind: String, p: Vector2i, rotation_steps: int) -
 					local = Vector2i(local.y, -local.x)
 				occupied[p + local] = id
 				solid_box(root, Vector3(S.NAV_M*0.9, 2.0, S.NAV_M*0.9), Vector3(x*S.NAV_M, 1.0, z*S.NAV_M), Color("#a57a4e"))
-	rebuild_decor()
+	rebuild_decor(p,1 if kind=="cabin" else 0)
 	rebuild_navigation()
 
 ## Noninteractive ground detail is grouped into spatial batches. No physics or per-frame nodes.
-func rebuild_decor() -> void:
+func rebuild_decor(changed: Vector2i = Vector2i(999,999), extent: int = 0) -> void:
 	if cave: return
 	if is_instance_valid(decor_root): decor_root.free()
 	decor_root=Node3D.new()
@@ -719,6 +721,7 @@ func rebuild_decor() -> void:
 		var h:=voxel_height(voxel)
 		if not generator.surface_type(voxel,h) in [1,6,8]: continue
 		var kind: String="flowers" if attempt%11==0 else ("mushrooms" if attempt%31==0 else "grass")
+		if kind=="grass" and not generator.legacy: continue
 		var tile:=Vector2i(floori(position_xz.x/12.8),floori(position_xz.y/12.8))
 		var key: String=kind+":"+str(tile)
 		if not batches.has(key): batches[key]={"kind":kind,"transforms":[]}
@@ -736,6 +739,16 @@ func rebuild_decor() -> void:
 		node.multimesh=mm
 		node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		decor_root.add_child(node)
+	if not generator.legacy:
+		if changed==Vector2i(999,999) or not is_instance_valid(vegetation):
+			if is_instance_valid(vegetation): vegetation.free()
+			vegetation=Vegetation.new()
+			vegetation.name="VegetationB01B02B03"
+			add_child(vegetation)
+			vegetation.build(self)
+		else:
+			vegetation.rebuild_near(changed,extent)
+		decoration_count+=vegetation.plant_count
 
 func update_roofs(p: Vector2i) -> void:
 	for value: Variant in roofs.values():

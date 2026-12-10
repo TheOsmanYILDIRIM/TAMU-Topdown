@@ -398,6 +398,10 @@ func render_motion(delta: float, fraction: float) -> void:
 		enemy_pose.y = enemy_visual_height
 		enemy_visual.position = enemy_pose-enemy.position
 	update_camera(pose,delta)
+	if is_instance_valid(world.vegetation):
+		var actors: Dictionary={"player":pose}
+		if is_instance_valid(enemy) and is_instance_valid(enemy_visual): actors["enemy"]=enemy_visual.global_position
+		world.vegetation.tick(delta,actors,camera)
 	visibility_timer += delta
 	if visibility_timer >= 0.1:
 		visibility_timer = 0.0

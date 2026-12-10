@@ -1,5 +1,11 @@
 # Session handoff
 
+## B01–B03 — çimen ve eğrelti sistemi (2026-12-10)
+
+- Kullanıcı onaylı V2 kısa/uzun çimen ve dokulu eğrelti kaynakları: beşer varyant; kaynak PNG blobları sırasıyla `988a10263774935e1551bf6c9897f53f23d26d6a`, `7f3f717687ed6a797924f4cb6575e1e610f91644`, `76e676290a4dfc45d41f46386bef849e18b180be`. 640×384 RGBA atlas: R bağımsız malzeme parlaklığı, G canlı/yaprak, B kuru/sap, A coverage; maskeler kaynak dominant kanaldan, 8px gutter, alpha scissor, mipmap. Kaynaklar paketten hariç; üretim tarifi `voxel3d/data/pack_vegetation.py`.
+- V4 yüzeyde 0.4 m jitter grid, 6.4 m bölgesel MultiMesh, düşük frekanslı yama ve onaylanan beş (02–06) palet. Kısa ~19cm, uzun ~59cm, eğrelti ~48cm nominal; boyutlar ve yoğunluk ilk Godot ayarlarıdır. Kuru zemin, çimen materyalleri ve boş hücreler; legacy, mağara, save/nav/hasat korunur. Eski çiçek/mantar detayları değişmez. Fizik/collision yok. Sabit hafif temas gölgesi ayrı batch; dinamik gölge üretmez.
+- Normal iki plane/dört üçgen. 12Hz yerel swept-contact; kamera frustum dışı bitki etkileşimi yok. 128 kapasiteli ortak 4 segment/plane geçici havuz, iki plane'i shader ile kökten kavisli büker; uzunlar düz yatmaz, mobun bulunduğu taraftan dışarı açılır. Kısa daha çok çöker, eğrelti yayılır. Dört saniye toparlanma, görünüm dışına çıkışta anında kayıt silinir. Per-plant Node/save/timer yok. Arazi edit ve yapıda yalnız etkilenen bitki bölgeleri yeniden kurulur. Test CI'a eklendi. Godot/Android sonucu henüz doğrulanmadı.
+
 ## Ortak fidan standardı (2026-12-10)
 
 - Kullanıcı dört tür için aynı fiziksel fidan standardını onayladı. 20 fidan kaynak hücreleri yeniden oluşturuldu: tam mesh yüksekliği 1.10–1.40 m, maksimum yatay genişlik 0.40–0.70 m, her gövde kesit ekseni 1–2 gerçek 5 cm hücre. Türlere özgü dallar ve az sayıda iki çapraz yaprak kartı, mevcut kabuk/yaprak materyalleri; 60 diğer yaş kaynağı değişmedi. Kaynak üretim kontrolü 20 bağlı semantik model, ölçülen yükseklik 1.126–1.300 m, genişlik 0.565–0.699 m; kırılan dal parçaları her kaynakta en az dört bağlı hücre içeriyor. Yeni ölçü/semantik/hasat kontrolleri ve ortak 2 m fiziksel kadrajlı Godot paftası eklendi. Godot ve APK doğrulandı: 1048 PASS / 0 FAIL; 20 fidanın gerçek mesh sınırları, gövde/dal bağlantıları ve iki dal fragmenti kontrolü geçti; 80 impostor, 4 devrilmiş ağaç ve 21 dal paketli sahnede doğrulandı. Kod `5c8a082cc9a16d6af4ba5b8922b647c521f9071a`; [CI](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48610450479), [ortak fiziksel kadrajlı Godot görselleri](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48610450479/artifacts/16435946736), [APK](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48610450479/artifacts/16435909222) SHA256 `5821f8ed31e9bcb2d3663baf37c2f1cb1d282b0a02d33814edd15a3513bc3a75`. 20 model paftası ve oyun görüntüsü açılıp incelendi; fiziksel cihaz FPS testi yapılmadı. İlk CI'daki JS kayan nokta byte farkı, sayısal kanonikleştirme ve deterministik aday puanı ile düzeltildi; byte-eşitlik kontrolü korundu.
@@ -155,9 +161,9 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 
 | ID | Model | V2 durum | Mevcut kaynak / not | Sahip |
 |---|---|---|---|---|
-| B01 | Kısa çimen | queued | models.gd grass blade | — |
-| B02 | Uzun çimen | queued | — | — |
-| B03 | Eğrelti otu | queued | — | — |
+| B01 | Kısa çimen | source_committed | V2 atlas, bölgesel kartlar ve etkileşim; CI bekliyor | SOHBET-VOX-B01-B03 |
+| B02 | Uzun çimen | source_committed | V2 atlas, yama dağılımı ve yana açılma; CI bekliyor | SOHBET-VOX-B01-B03 |
+| B03 | Eğrelti otu | source_committed | V2 atlas, bağımsız sap detayı ve geçici bükülme; CI bekliyor | SOHBET-VOX-B01-B03 |
 | B04 | Meyvesiz çalı | queued | — | — |
 | B05 | Meyveli çalı | queued | models.gd berry | — |
 | B06 | Beyaz çiçek | queued | models.gd flowers blade | — |

@@ -1,5 +1,9 @@
 # TAMU — 3D voxel prototype
 
+## B01–B03 — ground vegetation
+
+Five short grass, five tall grass and five fern cards, encoded in one 640×384 material atlas; two crossed planes / four triangles, regional MultiMesh, coherent meadow palettes and tall grass patches. Static contact shadows, no collisions. Nearby moving actors trigger a bounded shared curved-card pool via swept 12Hz contacts; outward bending, species-specific squash and four-second recovery; offscreen records are released. See SESSION_HANDOFF.md for the design and verification status.
+
 ## Planlanan mevsim sistemi (ertelendi)
 
 Kullanıcı kararı ve gelecekteki uygulama notları: [SESSION_HANDOFF.md — Mevsim sistemi](../SESSION_HANDOFF.md#mevsim-sistemi--ertelenmiş-geliştirme-kararı-2026-12-10). Sonbaharda aynı ağaçta karışık doğal yaprak renkleri, kışın kar ve geniş yapraklıların yaprak dökmesi; çam iğnelerini korur. Tür başına ortak yaş/sağlık/kuruma sistemi; iklim ve mevsime bağlı akışkan renk/yaprak geçişleri. Ağaç başına her frame simülasyon yok, seyrek veya yüklemede basit hesap ve paylaşılan impostorlar. Şimdilik uygulama yok.

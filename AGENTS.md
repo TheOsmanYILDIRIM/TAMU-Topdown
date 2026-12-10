@@ -5,6 +5,10 @@ Do not import old TAMU scenes, scripts or art. Reuse game data and rules only af
 Ste’s Project is a reference, not an upstream to merge. Keep integrations narrow; never allow two inventories or two sources of save state.
 Read SESSION_HANDOFF.md before changing the project. Report static checks, headless tests and Android verification separately.
 
+## Ground vegetation exception — B01–B03 (user approved 2026-12-10)
+
+Ground grass and ferns use two crossed alpha-cutout cards, four static triangles per cluster, shared texture atlas with independent grayscale material detail and masks. Only touched visible plants enter the bounded curved mesh pool; static contact shadows, no collision, no per-plant Nodes/save state. Preserve the five approved meadow palettes and patch distribution; no dither LOD. See SESSION_HANDOFF.md.
+
 ## Active tree replacement — 2026-12-10 (user approved)
 
 All 20 saplings must have actual source-mesh height 1.10–1.40 m, maximum horizontal crown/mesh extent 0.40–0.70 m, and 1–2 cells (5–10 cm) per trunk cross-section axis. Use species-specific short connected branches and sparse two-card foliage; never apply runtime scaling. `voxel3d/data/sapling_standard_generate.js` is the canonical deterministic sapling authoring tool. Compare previews using one orthographic camera, center and physical span. Young, adult and old source geometries remain unchanged.

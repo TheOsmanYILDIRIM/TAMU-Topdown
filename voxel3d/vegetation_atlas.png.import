@@ -1,0 +1,23 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+path="res://.godot/imported/vegetation_atlas.png-328134116f8afc23aba129a1e0ed5f90.ctex"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://voxel3d/vegetation_atlas.png"
+dest_files=["res://.godot/imported/vegetation_atlas.png-328134116f8afc23aba129a1e0ed5f90.ctex"]
+
+[params]
+
+compress/mode=0
+mipmaps/generate=true
+mipmaps/limit=-1
+process/fix_alpha_border=false
+process/premult_alpha=false
+process/size_limit=0
+detect_3d/compress_to=0
