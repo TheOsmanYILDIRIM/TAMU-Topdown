@@ -1,5 +1,6 @@
 extends SceneTree
 const Trees = preload("res://voxel3d/voxel_trees.gd")
+const TreeWorld = preload("res://voxel3d/world.gd")
 const VoxelRocks = preload("res://voxel3d/voxel_rocks.gd")
 
 func _initialize() -> void:
@@ -48,6 +49,8 @@ func capture() -> void:
 			var pine_count := 0
 			var oak_variants: Dictionary = {}
 			var pine_variants: Dictionary = {}
+			var age_variants: Dictionary = {}
+			var expected_batches: Dictionary = {}
 			var installed := 0
 			var active := 0
 			for value: Variant in game.world.objects.values():
@@ -69,9 +72,13 @@ func capture() -> void:
 				if species=="oak":
 					hybrid_count += 1
 					oak_variants[visual_id]=true
-				else:
+				elif species=="pine":
 					pine_count += 1
 					pine_variants[visual_id]=true
+				else:
+					age_variants[visual_id]=true
+				var sector := Vector2i(floori(body.position.x/TreeWorld.TREE_BATCH_METRES),floori(body.position.z/TreeWorld.TREE_BATCH_METRES))
+				expected_batches[visual_id+":"+str(sector)]=true
 				installed += 1
 				if not bool(body.get_meta("voxel_canopy_hidden",false)):
 					active += 1
@@ -88,7 +95,7 @@ func capture() -> void:
 					quit(1)
 					return
 				actual += color_node.multimesh.visible_instance_count
-			if families.size() != Trees.ACTIVE_FAMILIES.size() or installed!=game.world.tree_impostor_total or active!=actual or active!=game.world.tree_impostor_count or game.world.tree_batches.size()>=installed:
+			if families.size() != Trees.ACTIVE_FAMILIES.size() or installed!=game.world.tree_impostor_total or active!=actual or active!=game.world.tree_impostor_count or game.world.tree_batches.size()!=expected_batches.size():
 
 				push_error("CAPTURE_FAILED missing species")
 				quit(1)
@@ -114,8 +121,9 @@ func capture() -> void:
 				return
 			print("TAMU_HYBRID_OAK_WORLD_OK ",hybrid_count)
 			print("TAMU_HYBRID_PINE_WORLD_OK ",pine_count)
-			print("TAMU_WORLD_VARIANTS oak=",oak_variants.size()," pine=",pine_variants.size())
-			if oak_variants.size()<2 or pine_variants.size()<2:
+			print("TAMU_WORLD_VARIANTS oak=",oak_variants.size()," pine=",pine_variants.size()," birch/willow=",age_variants.size())
+			print("TAMU_AGE_WORLD_OK ",age_variants.size())
+			if oak_variants.size()<2 or pine_variants.size()<2 or age_variants.size()<2:
 				push_error("CAPTURE_FAILED tree variant diversity")
 				quit(1)
 				return

@@ -466,15 +466,15 @@ func spawn_object(id: String, kind: String, p: Vector2i, block: bool = true, fam
 	root.add_child(pick)
 	match kind:
 		"tree":
-			# Preserve resource positions and IDs; both generation modes use only approved A01/A02 visuals.
+			# Preserve resource positions, save IDs and occupancy; select four species deterministically.
 			var former: String = ["oak","pine","autumn","young","old"][posmod(p.x*17+p.y*11,5)]
 			if p==Vector2i(2,0): former="oak"
 			if family_override in VoxelTrees.FAMILIES: former=family_override
-			var family := "pine" if former in ["pine","young"] else "oak"
+			var family: String = {"pine":"pine","young":"pine","oak":"oak","autumn":"birch","old":"willow","willow":"willow","birch":"birch"}[former]
 			var visual_family := VoxelTrees.Hybrid.variant(p,family)
 			tree_canopies[id]=VoxelTrees.spawn(root,visual_family)
 			var source_mesh: Mesh = VoxelTrees.source(visual_family)["full"]
-			shape.size.y=source_mesh.get_aabb().size.y
+			shape.size.y=source_mesh.get_aabb().end.y
 			pick.position.y=shape.size.y*0.5
 			root.set_meta("tree_family",family)
 		"stone":

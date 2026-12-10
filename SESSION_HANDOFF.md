@@ -1,5 +1,10 @@
 # Session handoff
 
+## Söğüt ve huş — 40 yaş geometrisi (2026-12-10)
+
+- Kullanıcının verdiği TAMU_hus_sogut_yasam.zip ve iki anatomi paftasından fidan/genç/yaşlı geometri yeniden oluşturuldu. Kayıp son sürüm bulunamadı; bu paftaya dayalı yeni rekonstrüksiyondur. On yetişkin JSON byte-for-byte korundu. Her tür 5 varyasyon × 4 evre; söğüt 4/11/18/23, huş 5/13/18/24 semantik odun parçası. 5 cm grid; fidan/genç seçici dal anatomisi, yaşlı gerçek ek uç sürgünler. Python 80 kontrol PASS, iki kaynak-geometri raster paftası incelendi. Godot/CI ve fiziksel cihaz kanıtı henüz bekleniyor.
+- Mevcut 10 çam/meşe modeli korunur. Yeni 40 model kaynakları ve dört özgün doku; sabit deterministik yaş/varyasyon dağılımı, eski resource/save/nav konumları korunur. İki türün 256² renk/gölge impostorları mevcut 512² on modeli değiştirmez. Paketli yüklemede yeni aileler için analitik AABB ile gereksiz tam mesh üretimi önlenir. Gerçek yaş ilerlemesi/kuraklık/mevsim ve kar sistemi hâlâ ayrı plan; bu teslim yalnız geometri ve statik yaş seçimi. Godot, APK ve cihaz performansı doğrulanmadan tamamlandı sayılmaz.
+
 ## Mevsim sistemi — ertelenmiş geliştirme kararı (2026-12-10)
 
 **Durum: PLANLANDI / BEKLİYOR.** Kullanıcı şimdi kodlanmasını değil, GitHub'a not alınarak ileride yapılmasını istedi. Mevcut 5 meşe + 5 çam modeli, doku, oyun kodu ve APK aynen korunur.

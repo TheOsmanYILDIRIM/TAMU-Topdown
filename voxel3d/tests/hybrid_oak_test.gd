@@ -21,11 +21,11 @@ func run() -> void:
 	var oak_seen: Dictionary = {}
 	for x: int in range(-20,21):
 		for y: int in range(-20,21):
-			if posmod(x*17+y*11,5) in [0,2,4]:
+			if posmod(x*17+y*11,5)==0:
 				oak_seen[Hybrid.variant(Vector2i(x,y),"oak")]=true
 	check(oak_seen.size()==5,"all five A02 adult variants reachable by normal oak distribution")
-	check(Hybrid.variant(Vector2i(2,0),"oak")=="oak_hybrid_06" and Trees.BAKE_FAMILIES.size()==10,"ten active impostor models; approved starter oak unchanged")
-	check(Trees.BAKE_FAMILIES==Hybrid.VARIANTS,"runtime and bake families match exactly")
+	check(Hybrid.variant(Vector2i(2,0),"oak")=="oak_hybrid_06" and Hybrid.VARIANTS.size()==10,"ten original impostor models; approved starter oak unchanged")
+	check(Trees.BAKE_FAMILIES==Hybrid.ALL_VARIANTS and Trees.BAKE_FAMILIES.size()==50,"runtime and bake families include original ten plus forty age models")
 	for i: int in range(Hybrid.VARIANTS.size()):
 		var family: String = Hybrid.VARIANTS[i]
 		var data := Hybrid.read_source(family)

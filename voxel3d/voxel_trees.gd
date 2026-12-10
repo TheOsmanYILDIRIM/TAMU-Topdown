@@ -2,15 +2,19 @@ extends RefCounted
 ## Approved sources at their authored 5cm scale. Cache by species, not instance.
 const Hybrid = preload("res://voxel3d/hybrid_oak.gd")
 # Former IDs are kept only for stable generation mapping; no historical model is loaded.
-const FAMILIES := ["pine","oak","autumn","young","old"]
-const ACTIVE_FAMILIES := ["pine","oak"]
-const BAKE_FAMILIES := ["oak_hybrid_06","oak_hybrid_07","oak_hybrid_08","oak_hybrid_09","oak_hybrid_10","pine_hybrid_01","pine_hybrid_02","pine_hybrid_03","pine_hybrid_04","pine_hybrid_05"]
+const FAMILIES := ["pine","oak","autumn","young","old","willow","birch"]
+const ACTIVE_FAMILIES := ["pine","oak","willow","birch"]
+const BAKE_FAMILIES := Hybrid.ALL_VARIANTS
 const VIEW_DIR := Vector3(17, 16.9, 17)
 # Match the surface game's full daylight instead of a brighter studio bake.
 const BAKE_LIGHT := Vector3(-66, -40, 0)
 const BAKE_SUN_ENERGY := 0.82
 const BAKE_AMBIENT_ENERGY := 0.62
 const SIZE := 512
+const AGE_SIZE := 256
+
+static func bake_size(family: String) -> int:
+	return AGE_SIZE if family in Hybrid.AGE_VARIANTS else SIZE
 static var sources: Dictionary = {}
 static var baked: Dictionary = {}
 static var bake_origin := "none"
@@ -37,7 +41,9 @@ static func spawn(root: Node3D, family: String) -> MeshInstance3D:
 
 ## Project all corners of the source bounds to fit a square, padded capture.
 static func frame(mesh: Mesh, direction: Vector3) -> Dictionary:
-	var bounds := mesh.get_aabb()
+	return frame_bounds(mesh.get_aabb(),direction)
+
+static func frame_bounds(bounds: AABB, direction: Vector3) -> Dictionary:
 	var center := bounds.get_center()
 	var basis := Basis.looking_at(-direction.normalized(), Vector3.UP)
 	var half := 0.0
@@ -46,10 +52,10 @@ static func frame(mesh: Mesh, direction: Vector3) -> Dictionary:
 		half = maxf(half, maxf(absf(p.x), absf(p.y)))
 	return {"center": center, "basis": basis, "span": half * 2.24}
 
-static func capture(host: Node, mesh: Mesh, direction: Vector3, light_basis: Basis, is_shadow: bool) -> Dictionary:
+static func capture(host: Node, mesh: Mesh, direction: Vector3, light_basis: Basis, is_shadow: bool, resolution: int = SIZE) -> Dictionary:
 	var fit := frame(mesh, direction)
 	var vp := SubViewport.new()
-	vp.size = Vector2i(SIZE, SIZE)
+	vp.size = Vector2i(resolution, resolution)
 	vp.own_world_3d = true
 	vp.transparent_bg = true
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -89,7 +95,8 @@ static func capture(host: Node, mesh: Mesh, direction: Vector3, light_basis: Bas
 		return {}
 	img.convert(Image.FORMAT_RGBA8)
 	var used := img.get_used_rect()
-	if used.size.x < 20 or used.size.y < 20 or used.position.x <= 0 or used.position.y <= 0 or used.end.x >= SIZE or used.end.y >= SIZE:
+	var minimum := 6 if resolution==AGE_SIZE else 20
+	if used.size.x < minimum or used.size.y < minimum or used.position.x <= 0 or used.position.y <= 0 or used.end.x >= resolution or used.end.y >= resolution:
 		return {}
 	img.fix_alpha_edges()
 	img.generate_mipmaps()
@@ -110,7 +117,8 @@ static func load_packaged() -> bool:
 	var loaded: Dictionary = {}
 	var light_basis := Basis.from_euler(BAKE_LIGHT * PI / 180.0)
 	for family: String in BAKE_FAMILIES:
-		var mesh: Mesh = source(family)["full"]
+		var resolution := bake_size(family)
+		var bounds: AABB = source(family)["full"].get_aabb() if family in Hybrid.VARIANTS else Hybrid.bounds(family)
 		var pair: Dictionary = {}
 		for kind: String in ["color","shadow"]:
 			var path := "res://voxel3d/baked/"+family+"-"+kind+".res"
@@ -118,13 +126,14 @@ static func load_packaged() -> bool:
 				return false
 			# Load CPU-side baked pixels directly; avoid GPU readback on mobile.
 			var img := load(path) as Image
-			if img == null or img.is_empty() or img.get_width()!=SIZE or img.get_height()!=SIZE:
+			if img == null or img.is_empty() or img.get_width()!=resolution or img.get_height()!=resolution:
 				return false
 			var tex := ImageTexture.create_from_image(img)
 			var used := img.get_used_rect()
-			if used.size.x<20 or used.size.y<20 or used.position.x<=0 or used.position.y<=0 or used.end.x>=SIZE or used.end.y>=SIZE:
+			var minimum := 6 if resolution==AGE_SIZE else 20
+			if used.size.x<minimum or used.size.y<minimum or used.position.x<=0 or used.position.y<=0 or used.end.x>=resolution or used.end.y>=resolution:
 				return false
-			var fit := frame(mesh, VIEW_DIR if kind=="color" else light_basis.z)
+			var fit := frame_bounds(bounds, VIEW_DIR if kind=="color" else light_basis.z)
 			var material := ShaderMaterial.new()
 			material.shader = preload("res://voxel3d/voxel_tree_impostor.gdshader")
 			material.set_shader_parameter("tree_image",tex)
@@ -148,9 +157,11 @@ static func prepare(host: Node) -> bool:
 		return true
 	var light_basis := Basis.from_euler(BAKE_LIGHT * PI / 180.0)
 	for family: String in BAKE_FAMILIES:
-		var mesh: Mesh = source(family)["full"]
-		var color := await capture(host, mesh, VIEW_DIR, light_basis, false)
-		var shadow := await capture(host, mesh, light_basis.z, light_basis, true)
+		var resolution := bake_size(family)
+		var mesh: Mesh = source(family)["full"] if sources.has(family) or family in Hybrid.VARIANTS else Hybrid.source(family)["full"]
+		var color := await capture(host, mesh, VIEW_DIR, light_basis, false,resolution)
+		var shadow := await capture(host, mesh, light_basis.z, light_basis, true,resolution)
+		if not sources.has(family): Hybrid.cache.erase(family)
 		if color.is_empty() or shadow.is_empty():
 			baked.clear()
 			push_warning("TAMU_TREE_BAKE_FAILED " + family + "; using actual voxel mesh")

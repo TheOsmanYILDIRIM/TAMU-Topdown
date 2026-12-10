@@ -50,7 +50,7 @@ func run() -> void:
 		var data := Trees.source(visual_id)
 		if not is_same(crown.mesh,data["foliage"]) or not is_same(wood.mesh,data["wood"]) or crown.scale != Vector3.ONE or wood.scale != Vector3.ONE:
 			valid_trees = false
-	check(families.size()==Trees.ACTIVE_FAMILIES.size() and valid_trees,"world uses only both approved cached 5cm hybrid tree families")
+	check(families.size()==Trees.ACTIVE_FAMILIES.size() and valid_trees,"world uses four cached 5cm hybrid tree families")
 	var rock_families: Dictionary = {}
 	for value: Variant in game.world.objects.values():
 		var body := value as Node3D
