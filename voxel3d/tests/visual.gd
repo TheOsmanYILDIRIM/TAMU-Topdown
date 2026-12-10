@@ -146,6 +146,26 @@ func capture() -> void:
 				quit(1)
 				return
 			print("TAMU_FALLEN_WORLD_OK ",fallen_count)
+			var branch_species: Dictionary = {}
+			var loose_count := 0
+			for body: Node3D in game.world.objects.values():
+				if not body.has_meta("branch_source"): continue
+				loose_count+=1
+				var family := str(body.get_meta("branch_source"))
+				var species := family.split("_")[0]
+				if branch_species.has(species): continue
+				var twig := body.get_node("LooseBranch") as MeshInstance3D
+				var twig_image := await Trees.capture(game,twig.mesh,Trees.VIEW_DIR,Basis.from_euler(Trees.BAKE_LIGHT*PI/180.0),false,256,twig.transform)
+				if twig_image.is_empty() or twig_image["image"].save_png("res://voxel-captures/branch-"+species+".png")!=OK:
+					push_error("CAPTURE_FAILED loose branch")
+					quit(1)
+					return
+				branch_species[species]=true
+			if loose_count<4 or branch_species.size()<2:
+				push_error("CAPTURE_FAILED loose branch population")
+				quit(1)
+				return
+			print("TAMU_BRANCH_WORLD_OK ",loose_count," species=",branch_species.size())
 			var rock_families: Dictionary = {}
 			for value: Variant in game.world.objects.values():
 				var body := value as Node3D

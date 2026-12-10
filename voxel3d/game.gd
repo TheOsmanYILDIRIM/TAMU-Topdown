@@ -204,7 +204,17 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	populate()
 	for value: Variant in state()["placed"]:
 		world.add_structure(String(value["id"]), String(value["kind"]), Vector2i(int(value["x"]),int(value["z"])), int(value["rotation"]))
-	if next=="surface": populate_fallen(spawn)
+	if next=="surface":
+		# Existing branch positions remain protected while fallen trees are placed.
+		var held: Array[Vector2i] = []
+		for record: Dictionary in state().get("branches",[]):
+			var p := Vector2i(int(record["x"]),int(record["z"]))
+			if not state()["removed"].has(record["id"]) and not world.reserved.has(p):
+				world.reserved[p]=record["id"]
+				held.append(p)
+		populate_fallen(spawn)
+		for p: Vector2i in held: world.reserved.erase(p)
+		populate_branches()
 	if not world.passable(spawn):
 		spawn = Vector2i.ZERO
 	player.position = world.center(spawn)
@@ -279,6 +289,58 @@ func populate_fallen(protected: Vector2i) -> void:
 					break
 				if placed: break
 			if placed: break
+
+# Persistent branch placements are initialized once per surface save, after
+# all trees/buildings. Harvesting the parent does not delete loose branches.
+func populate_branches() -> void:
+	if state().has("branches"):
+		for record: Dictionary in state()["branches"]:
+			if not state()["removed"].has(record["id"]): world.spawn_branch(record)
+		return
+	var records: Array = []
+	var parents: Array = world.objects.values()
+	# Fallen trees get first choice of nearby patches; standing trees are sparse.
+	parents.sort_custom(func(a: Node3D,b: Node3D):
+		if a.has_meta("fallen_source")!=b.has_meta("fallen_source"): return a.has_meta("fallen_source")
+		return str(a.get_meta("id"))<str(b.get_meta("id")))
+	for body: Node3D in parents:
+		var fallen := body.has_meta("fallen_source")
+		if not fallen and not body.has_meta("voxel_tree_v2"): continue
+		var parent := str(body.get_meta("id"))
+		var family := str(body.get_meta("fallen_source" if fallen else "voxel_tree_v2"))
+		var origin: Vector2i = body.get_meta("cell")
+		if not fallen and origin!=Vector2i(2,0) and posmod(origin.x*31+origin.y*17,3)!=0: continue
+		var bases: Array = body.get_meta("fallen_cells") if fallen else [origin]
+		var options: Array[Vector2i] = []
+		for base: Vector2i in bases:
+			for dx: int in range(-2,3):
+				for dz: int in range(-2,3):
+					var delta := Vector2i(dx,dz)
+					if delta.length_squared()<1 or delta.length_squared()>5: continue
+					var q := base+delta
+					if q.length()<3.5 or not world.inside(q) or options.has(q): continue
+					options.append(q)
+		options.sort_custom(func(a: Vector2i,b: Vector2i):
+			var da := 1000
+			var db := 1000
+			for base: Vector2i in bases:
+				da=mini(da,(a-base).length_squared())
+				db=mini(db,(b-base).length_squared())
+			if da!=db: return da<db
+			var ha := posmod(a.x*73+a.y*101+origin.x*17,997)
+			var hb := posmod(b.x*73+b.y*101+origin.x*17,997)
+			if ha!=hb: return ha<hb
+			return a.x<b.x if a.x!=b.x else a.y<b.y)
+		var count := 0
+		for q: Vector2i in options:
+			if not world.branch_site(q): continue
+			var style := posmod(q.x*19+q.y*31,2)
+			var record := {"id":"surface:branch:%d:%d" % [q.x,q.y],"x":q.x,"z":q.y,"family":family,"style":style,"turn":posmod(q.x*23+q.y*41,8),"parent":parent}
+			if world.spawn_branch(record)==null: continue
+			records.append(record)
+			count+=1
+			if count>=(3 if fallen else 1): break
+	state()["branches"]=records
 
 func spawn_resource(p: Vector2i, kind: String, family_override: String = "") -> void:
 	var id := "%s:%s:%d:%d" % [region,kind,p.x,p.y]
@@ -642,6 +704,9 @@ func show_settings() -> void:
 	button(box,"FPS / performans aç-kapat",toggle_performance)
 	button(box,"Sesi aç / kapat",func(): AudioServer.set_bus_mute(0,not AudioServer.is_bus_mute(0)))
 
+func resource_label(kind: String) -> String:
+	return "Devrilmiş ağaç" if kind=="fallen_tree" else ("Dal" if kind=="branch" else kind)
+
 func selected_kind() -> String:
 	var node: Node3D = world.objects.get(selected)
 	return "" if not is_instance_valid(node) else String(node.get_meta("kind"))
@@ -660,7 +725,7 @@ func select_object(id: String) -> void:
 		request_player_path(world.interaction_targets(node))
 	else:
 		cancel_player_path()
-	message("Seçili: "+("Devrilmiş ağaç" if selected_kind()=="fallen_tree" else selected_kind()))
+	message("Seçili: "+resource_label(selected_kind()))
 	refresh()
 
 func interact() -> void:
@@ -669,9 +734,9 @@ func interact() -> void:
 		return
 	var kind := selected_kind()
 	match kind:
-		"tree", "fallen_tree", "stone", "berry":
+		"tree", "fallen_tree", "branch", "stone", "berry":
 			if harvest.is_empty():
-				harvest = {"id":selected,"kind":kind,"elapsed":0.0,"duration":2.0 if kind == "stone" else 1.5}
+				harvest = {"id":selected,"kind":kind,"elapsed":0.0,"duration":0.5 if kind=="branch" else (2.0 if kind == "stone" else 1.5)}
 				message("Toplanıyor…")
 		"chest":
 			show_bag()
@@ -690,15 +755,15 @@ func finish_harvest(id: String, kind: String) -> bool:
 	var node: Node3D = world.objects.get(id)
 	if not is_instance_valid(node) or state()["removed"].has(id) or String(node.get_meta("kind"))!=kind or player.position.distance_to(world.interaction_position(node,player.position))>RANGE:
 		return false
-	var item: StringName = &"core:wood_log" if kind in ["tree","fallen_tree"] else (&"core:stone" if kind == "stone" else &"tamu:berry")
-	var amount := 3 if kind in ["tree","fallen_tree"] else 2
+	var item: StringName = &"core:wood_log" if kind in ["tree","fallen_tree","branch"] else (&"core:stone" if kind == "stone" else &"tamu:berry")
+	var amount := 1 if kind=="branch" else (3 if kind in ["tree","fallen_tree"] else 2)
 	if inventory.add_item_to_bag_atomic(item,amount) != amount:
 		message("Çanta dolu.")
 		return false
 	quests.record_collection(item,amount)
 	state()["removed"][id] = true
 	world.remove_object(id)
-	award_xp(3)
+	award_xp(1 if kind=="branch" else 3)
 	selected = ""
 	message("Toplandı: %d %s" % [amount,inventory.item_display_name(item)])
 	return true
@@ -996,7 +1061,7 @@ func apply_lighting() -> void:
 
 func refresh() -> void:
 	hud.text = "%s | Gün %d %02d:00\nCan %d   Açlık %d   Su %d\nOdun %d  Tahta %d  Taş %d  Meyve %d\nTezgâh %d  | Sv %d XP %d" % ["Mağara" if region=="cave" else "TAMU",clock.day,int(clock.time_of_day*24),hp,needs.hunger,needs.thirst,inventory.count(inventory.bag),inventory.count_item(inventory.bag,&"core:wood_plank"),inventory.count_item(inventory.bag,&"core:stone"),inventory.count_item(inventory.bag,&"tamu:berry"),inventory.count_item(inventory.bag,&"core:workbench"),1+int(xp/25),xp]
-	context.text = "Etkileşim: "+("Devrilmiş ağaç" if selected_kind()=="fallen_tree" else selected_kind()) if not selected.is_empty() else "Etkileşim"
+	context.text = "Etkileşim: "+resource_label(selected_kind()) if not selected.is_empty() else "Etkileşim"
 	context.disabled = not in_range() or death
 	if is_instance_valid(select_marker):
 		var node: Node3D = world.objects.get(selected)
@@ -1032,6 +1097,14 @@ func restore(data: Dictionary) -> Error:
 		var record: Variant = data.regions.get(r)
 		if not record is Dictionary or not record.get("edits") is Dictionary or not record.get("removed") is Dictionary or not record.get("placed") is Array:
 			return ERR_INVALID_DATA
+		if record.has("branches"):
+			if not record.branches is Array or record.branches.size()>128 or (r=="cave" and not record.branches.is_empty()): return ERR_INVALID_DATA
+			var seen: Dictionary = {}
+			for branch: Variant in record.branches:
+				if not branch is Dictionary or not valid_cell([branch.get("x"),branch.get("z")]) or not branch.get("family") in VoxelTrees.BAKE_FAMILIES or not exact_int(branch.get("style"),0,1) or not exact_int(branch.get("turn"),0,7) or not branch.get("parent") is String: return ERR_INVALID_DATA
+				var id := "surface:branch:%d:%d" % [int(branch.x),int(branch.z)]
+				if branch.get("id")!=id or seen.has(id): return ERR_INVALID_DATA
+				seen[id]=true
 		for k: Variant in record.edits:
 			var parts := String(k).split(":")
 			if parts.size()!=2 or not parts[0].is_valid_int() or not parts[1].is_valid_int() or not valid_cell([int(parts[0]),int(parts[1])]) or not (record.edits[k] is int or record.edits[k] is float) or not exact_int(record.edits[k],-S.EDIT_DEPTH,S.EDIT_DEPTH):

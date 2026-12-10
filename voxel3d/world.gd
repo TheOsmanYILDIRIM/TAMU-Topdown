@@ -558,6 +558,56 @@ func spawn_fallen(id: String, p: Vector2i, family: String, turn: int, layout: Di
 	objects[id]=root
 	return root
 
+# Loose branches are pickable but do not block navigation. Reserve only their
+# construction/terrain patch, so later editing cannot bury a collectible.
+func branch_site(p: Vector2i) -> bool:
+	if cave or not passable(p) or reserved.has(p) or not dry(p) or not flat_patch(p): return false
+	if generator.surface_type(S.nav_sample(p),height_at(p))==7: return false
+	for node: Node3D in objects.values():
+		if node.get_meta("cell")==p: return false
+	for z: int in range(S.NAV_VOXELS):
+		for x: int in range(S.NAV_VOXELS):
+			if wet_voxel(p*S.NAV_VOXELS+Vector2i(x,z)): return false
+	return true
+
+func spawn_branch(record: Dictionary) -> StaticBody3D:
+	var id := str(record["id"])
+	var p := Vector2i(int(record["x"]),int(record["z"]))
+	if objects.has(id) or not branch_site(p): return null
+	var family := str(record["family"])
+	var data := VoxelTrees.branch_data(family,int(record["style"]))
+	if data.is_empty(): return null
+	var mesh: Mesh = data["mesh"]
+	var pose := VoxelTrees.branch_pose(data,int(record["turn"]))
+	var bounds := pose*mesh.get_aabb()
+	if bounds.size.x>S.NAV_M-0.04 or bounds.size.z>S.NAV_M-0.04: return null
+	var root := StaticBody3D.new()
+	root.collision_layer=2
+	root.collision_mask=0
+	root.set_meta("id",id)
+	root.set_meta("kind","branch")
+	root.set_meta("cell",p)
+	root.set_meta("branch_source",family)
+	root.set_meta("branch_parent",str(record["parent"]))
+	root.set_meta("branch_style",int(record["style"]))
+	root.set_meta("branch_turn",int(record["turn"]))
+	objects_root.add_child(root)
+	root.position=center(p)
+	var visual := MeshInstance3D.new()
+	visual.name="LooseBranch"
+	visual.mesh=mesh
+	visual.transform=pose
+	root.add_child(visual)
+	var shape := BoxShape3D.new()
+	shape.size=Vector3(maxf(bounds.size.x,0.24),maxf(bounds.size.y,0.16),maxf(bounds.size.z,0.24))
+	var pick := CollisionShape3D.new()
+	pick.shape=shape
+	pick.position=bounds.get_center()
+	root.add_child(pick)
+	reserved[p]=id
+	objects[id]=root
+	return root
+
 func interaction_position(body: Node3D, actor: Vector3) -> Vector3:
 	if not body.has_meta("fallen_cells"): return body.position
 	var best := body.position
@@ -571,6 +621,11 @@ func interaction_position(body: Node3D, actor: Vector3) -> Vector3:
 	return best
 
 func interaction_targets(body: Node3D) -> Array[Vector2i]:
+	if body.has_meta("branch_source"):
+		var p: Vector2i = body.get_meta("cell")
+		var targets := adjacent_targets(p)
+		targets.append(p)
+		return targets
 	if not body.has_meta("fallen_cells"): return adjacent_targets(body.get_meta("cell"))
 	var result: Array[Vector2i] = []
 	for q: Vector2i in body.get_meta("fallen_cells"):
@@ -587,12 +642,14 @@ func remove_object(id: String) -> void:
 		occupied.erase(p)
 	for q: Vector2i in body.get_meta("fallen_cells",[]):
 		if occupied.get(q)==id: occupied.erase(q)
+	if reserved.get(p)==id and body.has_meta("branch_source"): reserved.erase(p)
 	objects.erase(id)
 	tree_canopies.erase(id)
 	if body.has_meta("voxel_batched"):
 		rebuild_tree_batches()
+	var blocks_navigation := not body.has_meta("branch_source")
 	body.queue_free()
-	rebuild_navigation()
+	if blocks_navigation: rebuild_navigation()
 
 func flat_patch(p: Vector2i) -> bool:
 	var h := height_at(p)

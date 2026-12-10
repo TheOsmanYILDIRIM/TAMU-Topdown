@@ -133,6 +133,81 @@ static func spawn_fallen(root: Node3D, family: String, turn: int, lift: float) -
 	root.set_meta("fallen_turn",posmod(turn,4))
 	return visual
 
+# Loose branches are connected fragments of the ground-facing wood removed
+# from the same tree. Keep original cell coordinates, bark UVs and 5cm cubes.
+static var branch_cache: Dictionary = {}
+
+static func branch_data(family: String, style: int) -> Dictionary:
+	var key := family+":"+str(posmod(style,2))
+	if branch_cache.has(key): return branch_cache[key]
+	var kept := fallen_cells(family)
+	var original := Hybrid.read_source(family)
+	var candidates: Dictionary = {}
+	for row: Array in original["wood_voxels"]:
+		var c := Vector3i(int(row[0]),int(row[1]),int(row[2]))
+		if not kept.has(c): candidates[c]=true
+	if candidates.is_empty(): return {}
+	var ordered: Array = candidates.keys()
+	ordered.sort_custom(func(a: Vector3i,b: Vector3i): return a.x>b.x if a.x!=b.x else (a.z>b.z if a.z!=b.z else a.y>b.y))
+	var best: Dictionary = {}
+	var best_score := -INF
+	var best_low := Vector3i.ZERO
+	var best_high := Vector3i.ZERO
+	# Sample distal tips at deterministic positions; choose a short slender
+	# connected fragment, never a scaled trunk or disconnected voxel scatter.
+	var trials := mini(12,ordered.size())
+	for i: int in range(trials):
+		var seed: Vector3i = ordered[posmod(floori(float(i)*ordered.size()/trials)+posmod(style,2)*maxi(1,floori(float(ordered.size())/7.0)),ordered.size())]
+		var cells: Dictionary = {seed:true}
+		var queue: Array[Vector3i] = [seed]
+		var lo := seed
+		var hi := seed
+		var cursor := 0
+		while cursor<queue.size() and cells.size()<64:
+			var c := queue[cursor]
+			cursor+=1
+			for d: Vector3i in Hybrid.FACE_DIRS:
+				var n := c+d
+				if not candidates.has(n) or cells.has(n): continue
+				var next_lo := Vector3i(mini(lo.x,n.x),mini(lo.y,n.y),mini(lo.z,n.z))
+				var next_hi := Vector3i(maxi(hi.x,n.x),maxi(hi.y,n.y),maxi(hi.z,n.z))
+				var span := next_hi-next_lo+Vector3i.ONE
+				if maxi(span.x,maxi(span.y,span.z))>10 or mini(span.x,mini(span.y,span.z))>4: continue
+				lo=next_lo
+				hi=next_hi
+				cells[n]=true
+				queue.append(n)
+				if cells.size()>=64: break
+		var extent := hi-lo+Vector3i.ONE
+		var length := maxi(extent.x,maxi(extent.y,extent.z))
+		var thickness := mini(extent.x,mini(extent.y,extent.z))
+		var score := float(length)*4.0-float(thickness)*2.5-float(cells.size())*0.035
+		if score>best_score:
+			best_score=score
+			best=cells
+			best_low=lo
+			best_high=hi
+	if best.size()<4: return {}
+	var extent := best_high-best_low+Vector3i.ONE
+	# The smallest dimension faces up, making the twig lie on its side.
+	var pose := Basis.IDENTITY
+	if extent.x<=extent.y and extent.x<=extent.z:
+		pose=Basis(Vector3.FORWARD,PI*0.5)
+	elif extent.y<=extent.z:
+		pose=Basis(Vector3.RIGHT,PI*0.5)
+	var mesh := Hybrid.build_wood(family,best)
+	var result := {"cells":best,"mesh":mesh,"basis":pose}
+	branch_cache[key]=result
+	return result
+
+static func branch_pose(data: Dictionary, turn: int) -> Transform3D:
+	var base: Basis = data["basis"]
+	var basis := Basis(Vector3.UP,posmod(turn,8)*PI/4.0)*base
+	var mesh: Mesh = data["mesh"]
+	var bounds: AABB = Transform3D(basis,Vector3.ZERO)*mesh.get_aabb()
+	var middle := bounds.get_center()
+	return Transform3D(basis,Vector3(-middle.x,-bounds.position.y+0.005,-middle.z))
+
 ## Project all corners of the source bounds to fit a square, padded capture.
 static func frame(mesh: Mesh, direction: Vector3) -> Dictionary:
 	return frame_bounds(mesh.get_aabb(),direction)
