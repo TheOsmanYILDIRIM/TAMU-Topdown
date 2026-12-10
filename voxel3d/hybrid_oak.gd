@@ -1,6 +1,7 @@
 extends RefCounted
 ## A01/A02 active hybrid trees: authored 5cm wood and two crossed cards per cluster.
-const VARIANTS := ["oak_hybrid_06","pine_hybrid_01","pine_hybrid_02","pine_hybrid_03","pine_hybrid_04","pine_hybrid_05"]
+const VARIANTS := ["oak_hybrid_06","oak_hybrid_07","oak_hybrid_08","oak_hybrid_09","oak_hybrid_10","pine_hybrid_01","pine_hybrid_02","pine_hybrid_03","pine_hybrid_04","pine_hybrid_05"]
+const OAK_VARIANTS := ["oak_hybrid_06","oak_hybrid_07","oak_hybrid_08","oak_hybrid_09","oak_hybrid_10"]
 const PINE_VARIANTS := ["pine_hybrid_01","pine_hybrid_02","pine_hybrid_03","pine_hybrid_04","pine_hybrid_05"]
 const UNIT := 0.05
 const FACE_DIRS := [Vector3i(1,0,0),Vector3i(-1,0,0),Vector3i(0,1,0),Vector3i(0,-1,0),Vector3i(0,0,1),Vector3i(0,0,-1)]
@@ -19,7 +20,8 @@ static var pine_leaf_material: StandardMaterial3D
 
 static func variant(cell: Vector2i, family: String = "oak") -> String:
 	if family == "pine": return PINE_VARIANTS[posmod(cell.x*31+cell.y*47, PINE_VARIANTS.size())]
-	return "oak_hybrid_06"
+	if cell == Vector2i(2,0): return OAK_VARIANTS[0]
+	return OAK_VARIANTS[posmod(cell.x*31+cell.y*47,OAK_VARIANTS.size())]
 
 static func read_source(family: String) -> Dictionary:
 	assert(family in VARIANTS)

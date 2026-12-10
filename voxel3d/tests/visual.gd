@@ -46,6 +46,8 @@ func capture() -> void:
 			var families: Dictionary = {}
 			var hybrid_count := 0
 			var pine_count := 0
+			var oak_variants: Dictionary = {}
+			var pine_variants: Dictionary = {}
 			var installed := 0
 			var active := 0
 			for value: Variant in game.world.objects.values():
@@ -64,8 +66,12 @@ func capture() -> void:
 					push_error("CAPTURE_FAILED obsolete or incorrect tree visual variant")
 					quit(1)
 					return
-				if species=="oak": hybrid_count += 1
-				else: pine_count += 1
+				if species=="oak":
+					hybrid_count += 1
+					oak_variants[visual_id]=true
+				else:
+					pine_count += 1
+					pine_variants[visual_id]=true
 				installed += 1
 				if not bool(body.get_meta("voxel_canopy_hidden",false)):
 					active += 1
@@ -108,6 +114,11 @@ func capture() -> void:
 				return
 			print("TAMU_HYBRID_OAK_WORLD_OK ",hybrid_count)
 			print("TAMU_HYBRID_PINE_WORLD_OK ",pine_count)
+			print("TAMU_WORLD_VARIANTS oak=",oak_variants.size()," pine=",pine_variants.size())
+			if oak_variants.size()<2 or pine_variants.size()<2:
+				push_error("CAPTURE_FAILED tree variant diversity")
+				quit(1)
+				return
 			print("TAMU_APPROVED_WORLD_TREES_OK")
 			var rock_families: Dictionary = {}
 			for value: Variant in game.world.objects.values():

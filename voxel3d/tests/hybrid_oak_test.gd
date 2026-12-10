@@ -10,15 +10,22 @@ func check(ok: bool, label: String) -> void:
 func _initialize() -> void:
 	call_deferred("run")
 func run() -> void:
-	var counts := [923,1794,1776,1162,1802,2385]
-	var clusters := [16,65,61,65,65,67]
+	var counts := [923,1129,1037,1045,1449,1794,1776,1162,1802,2385]
+	var clusters := [16,16,16,16,16,65,61,65,65,67]
 	var seen: Dictionary = {}
 	for x: int in range(-20,21):
 		for y: int in range(-20,21):
 			if posmod(x*17+y*11,5) in [1,3]:
 				seen[Hybrid.variant(Vector2i(x,y),"pine")]=true
 	check(seen.size()==5,"all five A01 visual variants reachable by normal pine distribution")
-	check(Hybrid.variant(Vector2i.ZERO,"oak")=="oak_hybrid_06" and Trees.BAKE_FAMILIES.size()==6,"only six approved active impostor models")
+	var oak_seen: Dictionary = {}
+	for x: int in range(-20,21):
+		for y: int in range(-20,21):
+			if posmod(x*17+y*11,5) in [0,2,4]:
+				oak_seen[Hybrid.variant(Vector2i(x,y),"oak")]=true
+	check(oak_seen.size()==5,"all five A02 adult variants reachable by normal oak distribution")
+	check(Hybrid.variant(Vector2i(2,0),"oak")=="oak_hybrid_06" and Trees.BAKE_FAMILIES.size()==10,"ten active impostor models; approved starter oak unchanged")
+	check(Trees.BAKE_FAMILIES==Hybrid.VARIANTS,"runtime and bake families match exactly")
 	for i: int in range(Hybrid.VARIANTS.size()):
 		var family: String = Hybrid.VARIANTS[i]
 		var data := Hybrid.read_source(family)
@@ -59,8 +66,14 @@ func run() -> void:
 		check(cells.size()==counts[i] and data["leaf_clusters"].size()==clusters[i],family+" exact authored source")
 		check(wi.size()==faces*6 and li.size()==clusters[i]*2*6,family+" exposed wood faces and exact two-card clusters")
 		check(full.get_surface_count()==2 and is_zero_approx(full.get_aabb().position.y) and is_same(Trees.source(family)["full"],full),family+" correct pivot and cached two surfaces")
-		var expected_height: Array[float] = [4.15,5.24,6.14,4.29,5.54,5.94]
+		var expected_height: Array[float] = [4.15,4.60076,4.16207,4.24858,4.67806,5.24,6.14,4.29,5.54,5.94]
 		check(absf(full.get_aabb().size.y-expected_height[i])<0.03,family+" authored height")
+		if family in Hybrid.OAK_VARIANTS:
+			var base_count := 0
+			for key: Variant in cells:
+				var cell: Vector3i = key
+				if cell.z==0: base_count+=1
+			check(base_count>=16 and base_count<=36,family+" adult 20-30cm trunk base")
 		var material := leaves.surface_get_material(0) as StandardMaterial3D
 		check(material != null and material.transparency==BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR and material.cull_mode==BaseMaterial3D.CULL_DISABLED,family+" double-sided alpha cutout")
 		for mesh: ArrayMesh in [wood,leaves]:

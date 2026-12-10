@@ -4,7 +4,7 @@ const Hybrid = preload("res://voxel3d/hybrid_oak.gd")
 # Former IDs are kept only for stable generation mapping; no historical model is loaded.
 const FAMILIES := ["pine","oak","autumn","young","old"]
 const ACTIVE_FAMILIES := ["pine","oak"]
-const BAKE_FAMILIES := ["oak_hybrid_06","pine_hybrid_01","pine_hybrid_02","pine_hybrid_03","pine_hybrid_04","pine_hybrid_05"]
+const BAKE_FAMILIES := ["oak_hybrid_06","oak_hybrid_07","oak_hybrid_08","oak_hybrid_09","oak_hybrid_10","pine_hybrid_01","pine_hybrid_02","pine_hybrid_03","pine_hybrid_04","pine_hybrid_05"]
 const VIEW_DIR := Vector3(17, 16.9, 17)
 # Match the surface game's full daylight instead of a brighter studio bake.
 const BAKE_LIGHT := Vector3(-66, -40, 0)
