@@ -66,6 +66,8 @@ jobs:
           if grep -E 'SCRIPT ERROR|Parse Error|Shader compilation failed|SHADER ERROR|CAPTURE_FAILED|CAPTURE_TERRAIN_NOT_READY' "$RUNNER_TEMP/visual.log"; then exit 1; fi
           test -s voxel-captures/surface.png
           test -s voxel-captures/surface-all-canopies.png
+          test -s voxel-captures/surface-plant-contact.png
+          grep -F "TAMU_VEGETATION_CONTACT_CAPTURE_OK" "$RUNNER_TEMP/visual.log"
           grep -F "CAPTURE_OK all canopies" "$RUNNER_TEMP/visual.log"
           test -s voxel-captures/cave.png
       - name: Verify packaged impostors in actual game
@@ -186,6 +188,9 @@ jobs:
             exit 1
           fi
           test -s "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk"
+          unzip -Z1 "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" > "$RUNNER_TEMP/tamu-apk-files.txt"
+          grep -F "assets/voxel3d/vegetation_atlas.png.import" "$RUNNER_TEMP/tamu-apk-files.txt"
+          if grep -E "assets/voxel3d/data/B0[123]_source.png(\\.import)?$" "$RUNNER_TEMP/tamu-apk-files.txt"; then exit 1; fi
           unzip -t "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" >/dev/null
           if unzip -Z1 "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" | grep -E 'assets/voxel3d/(data|tests)/(A0[1-5]_|a0[1-5]_|oak_hybrid_0[1-5]\.json|oak_hybrid_06_scale_preview\.json)'; then
             echo "Obsolete tree asset present in APK"; exit 1

@@ -111,11 +111,11 @@ func build_region(region: Vector2i) -> void:
 			if not world.generator.surface_type(voxel,h) in [1,6,8]: continue
 			var field := patches.get_noise_2d(xz.x,xz.y)
 			var family := 0
-			if field>0.10 and chance<clampf((field-0.10)*2.2,0.0,0.9): family=1
+			if field>0.14 and chance<clampf((field-0.10)*3.1,0.0,0.9): family=1
 			elif field< -0.10 and fern_chance<0.035: family=2
 			elif chance>0.93: continue
 			var id := family*5+variant
-			var height := float([0.19,0.59,0.48][family])*size
+			var height := float([0.33,1.06,0.76][family])*size
 			var width := height*float(ASPECTS[id])
 			p.y=float(h)*S.VOXEL_M+0.004
 			var palette := clampi(floori((palettes.get_noise_2d(xz.x,xz.y)*1.65+1.0)*2.5),0,4)

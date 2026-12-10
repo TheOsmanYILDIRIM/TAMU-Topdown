@@ -222,6 +222,37 @@ func capture() -> void:
 		if area=="surface":
 			# Art-review capture only. The ordinary gameplay screenshot above retains real occlusion.
 			game.set_process(false)
+			var plants: Variant=game.world.vegetation
+			if is_instance_valid(plants):
+				var contacted: int=0
+				for family: int in range(3):
+					var found := false
+					var best := Vector3.ZERO
+					var best_distance := INF
+					for item: Dictionary in plants.records.values():
+						if int(item.family)!=family or not plants.visible_plant(item,game.camera): continue
+						var tr: Transform3D=item.transform
+						var distance := tr.origin.distance_squared_to(game.player.position)
+						if distance<best_distance:
+							best_distance=distance
+							best=tr.origin
+							found=true
+					if found:
+						plants.contact_segment(best-Vector3(0.65,0,0),best+Vector3(0.65,0,0),game.camera)
+						contacted+=1
+				plants.tick(0.1,{},game.camera)
+				if contacted!=3 or plants.active_keys.is_empty():
+					push_error("CAPTURE_FAILED vegetation contact")
+					quit(1)
+					return
+				for frame: int in range(4): await RenderingServer.frame_post_draw
+				var bent_image := root.get_texture().get_image()
+				if bent_image==null or bent_image.is_empty() or bent_image.save_png("res://voxel-captures/surface-plant-contact.png")!=OK:
+					push_error("CAPTURE_FAILED vegetation contact image")
+					quit(1)
+					return
+				print("TAMU_VEGETATION_CONTACT_CAPTURE_OK ",plants.active_keys.size()," families=",contacted)
+				for key: Vector2i in plants.active_keys.duplicate(): plants.release(key)
 			for body: Node3D in game.world.objects.values():
 				if body.has_meta("voxel_tree_v2"): Trees.set_occluded(body,false)
 			game.world.sync_tree_batches()
