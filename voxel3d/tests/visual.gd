@@ -129,6 +129,23 @@ func capture() -> void:
 				quit(1)
 				return
 			print("TAMU_APPROVED_WORLD_TREES_OK")
+			var fallen_count := 0
+			for body: Node3D in game.world.objects.values():
+				if not body.has_meta("fallen_source"): continue
+				var fallen := body.get_node("FallenWood") as MeshInstance3D
+				var id := str(body.get_meta("fallen_source"))
+				var pose := fallen.transform
+				var image_data := await Trees.capture(game,fallen.mesh,Trees.VIEW_DIR,Basis.from_euler(Trees.BAKE_LIGHT*PI/180.0),false,512,pose)
+				if image_data.is_empty() or image_data["image"].save_png("res://voxel-captures/fallen-"+id+".png")!=OK:
+					push_error("CAPTURE_FAILED fallen tree")
+					quit(1)
+					return
+				fallen_count+=1
+			if fallen_count<1 or fallen_count>4:
+				push_error("CAPTURE_FAILED fallen tree population")
+				quit(1)
+				return
+			print("TAMU_FALLEN_WORLD_OK ",fallen_count)
 			var rock_families: Dictionary = {}
 			for value: Variant in game.world.objects.values():
 				var body := value as Node3D

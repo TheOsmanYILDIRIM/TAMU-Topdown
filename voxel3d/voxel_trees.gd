@@ -39,6 +39,37 @@ static func spawn(root: Node3D, family: String) -> MeshInstance3D:
 	install(root)
 	return crown
 
+# Fallen deadwood is the exact standing wood mesh in a rigid quarter-turn.
+# A projection is computed once per requested family/direction, in terrain-column
+# coordinates relative to the origin. No new JSON, texture or impostor is needed.
+static func fallen_basis(turn: int) -> Basis:
+	return Basis(Vector3.UP, posmod(turn,4)*PI*0.5)*Basis(Vector3.FORWARD,PI*0.5)
+
+static func fallen_projection(family: String, turn: int) -> Dictionary:
+	var data := Hybrid.read_source(family)
+	var rotation := fallen_basis(turn)
+	var columns: Dictionary = {}
+	for row: Array in data["wood_voxels"]:
+		var point := rotation*Hybrid.godot_axis((Hybrid.v3(row)+Vector3.ONE*0.5)*Hybrid.UNIT)
+		var col := Vector2i(floori(point.x/0.2),floori(point.z/0.2))
+		var span := Vector2(point.y-Hybrid.UNIT*0.5,point.y+Hybrid.UNIT*0.5)
+		if columns.has(col):
+			var prev: Vector2 = columns[col]
+			span=Vector2(minf(prev.x,span.x),maxf(prev.y,span.y))
+		columns[col]=span
+	return columns
+
+static func spawn_fallen(root: Node3D, family: String, turn: int, lift: float) -> MeshInstance3D:
+	var visual := MeshInstance3D.new()
+	visual.name="FallenWood"
+	visual.mesh=source(family)["wood"]
+	visual.basis=fallen_basis(turn)
+	visual.position.y=lift
+	root.add_child(visual)
+	root.set_meta("fallen_source",family)
+	root.set_meta("fallen_turn",posmod(turn,4))
+	return visual
+
 ## Project all corners of the source bounds to fit a square, padded capture.
 static func frame(mesh: Mesh, direction: Vector3) -> Dictionary:
 	return frame_bounds(mesh.get_aabb(),direction)
@@ -52,8 +83,8 @@ static func frame_bounds(bounds: AABB, direction: Vector3) -> Dictionary:
 		half = maxf(half, maxf(absf(p.x), absf(p.y)))
 	return {"center": center, "basis": basis, "span": half * 2.24}
 
-static func capture(host: Node, mesh: Mesh, direction: Vector3, light_basis: Basis, is_shadow: bool, resolution: int = SIZE) -> Dictionary:
-	var fit := frame(mesh, direction)
+static func capture(host: Node, mesh: Mesh, direction: Vector3, light_basis: Basis, is_shadow: bool, resolution: int = SIZE, pose: Transform3D = Transform3D.IDENTITY) -> Dictionary:
+	var fit := frame_bounds(pose*mesh.get_aabb(), direction)
 	var vp := SubViewport.new()
 	vp.size = Vector2i(resolution, resolution)
 	vp.own_world_3d = true
@@ -77,6 +108,7 @@ static func capture(host: Node, mesh: Mesh, direction: Vector3, light_basis: Bas
 	vp.add_child(light)
 	var model := MeshInstance3D.new()
 	model.mesh = mesh
+	model.transform=pose
 	vp.add_child(model)
 	var cam := Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL

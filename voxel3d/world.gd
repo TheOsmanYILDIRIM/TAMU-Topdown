@@ -503,6 +503,81 @@ func spawn_object(id: String, kind: String, p: Vector2i, block: bool = true, fam
 		occupied[p] = id
 	return root
 
+# Resolve all wood columns against actual 20cm terrain, then build a shared
+# 80cm navigation/pick footprint. Reject steep, wet, occupied and path sites.
+func fallen_layout(p: Vector2i, columns: Dictionary, protected: Vector2i) -> Dictionary:
+	if cave or columns.is_empty() or not inside(p): return {}
+	var offset := p*S.NAV_VOXELS+Vector2i(2,2)
+	var anchor := center(p)
+	var footprint: Dictionary = {}
+	var lift := -INF
+	var low := INF
+	var high := -INF
+	for key: Vector2i in columns:
+		var v := offset+key
+		var q := S.nav_from_voxel(v)
+		if not S.valid_voxel(v) or not inside(q) or q.length()<5.0 or q==protected or occupied.has(q) or reserved.has(q):
+			return {}
+		var h := voxel_height(v)
+		if wet_voxel(v) or generator.surface_type(v,h)==7: return {}
+		var ground := h*S.VOXEL_M-anchor.y
+		low=minf(low,ground)
+		high=maxf(high,ground)
+		if high-low>0.41: return {}
+		var span: Vector2 = columns[key]
+		lift=maxf(lift,ground-span.x)
+		if footprint.has(q):
+			var prev: Vector2 = footprint[q]
+			span=Vector2(minf(prev.x,span.x),maxf(prev.y,span.y))
+		footprint[q]=span
+	return {"lift":lift,"footprint":footprint}
+
+func spawn_fallen(id: String, p: Vector2i, family: String, turn: int, layout: Dictionary) -> StaticBody3D:
+	if layout.is_empty() or objects.has(id): return null
+	var root := StaticBody3D.new()
+	root.collision_layer=2
+	root.collision_mask=0
+	root.set_meta("id",id)
+	root.set_meta("kind","fallen_tree")
+	root.set_meta("cell",p)
+	var footprint: Dictionary = layout["footprint"]
+	root.set_meta("fallen_cells",footprint.keys())
+	objects_root.add_child(root)
+	root.position=center(p)
+	VoxelTrees.spawn_fallen(root,family,turn,float(layout["lift"]))
+	for q: Vector2i in footprint:
+		var span: Vector2 = footprint[q]
+		var shape := BoxShape3D.new()
+		shape.size=Vector3(S.NAV_M,maxf(0.10,span.y-span.x),S.NAV_M)
+		var pick := CollisionShape3D.new()
+		pick.shape=shape
+		var xz := center(q)-root.position
+		pick.position=Vector3(xz.x,float(layout["lift"])+(span.x+span.y)*0.5,xz.z)
+		root.add_child(pick)
+		occupied[q]=id
+	objects[id]=root
+	return root
+
+func interaction_position(body: Node3D, actor: Vector3) -> Vector3:
+	if not body.has_meta("fallen_cells"): return body.position
+	var best := body.position
+	var distance := INF
+	for q: Vector2i in body.get_meta("fallen_cells"):
+		var point := center(q)
+		var d := actor.distance_squared_to(point)
+		if d<distance:
+			best=point
+			distance=d
+	return best
+
+func interaction_targets(body: Node3D) -> Array[Vector2i]:
+	if not body.has_meta("fallen_cells"): return adjacent_targets(body.get_meta("cell"))
+	var result: Array[Vector2i] = []
+	for q: Vector2i in body.get_meta("fallen_cells"):
+		for target: Vector2i in adjacent_targets(q):
+			if passable(target) and not result.has(target): result.append(target)
+	return result
+
 func remove_object(id: String) -> void:
 	var body: Node3D = objects.get(id)
 	if body == null:
@@ -510,6 +585,8 @@ func remove_object(id: String) -> void:
 	var p: Vector2i = body.get_meta("cell")
 	if occupied.get(p) == id:
 		occupied.erase(p)
+	for q: Vector2i in body.get_meta("fallen_cells",[]):
+		if occupied.get(q)==id: occupied.erase(q)
 	objects.erase(id)
 	tree_canopies.erase(id)
 	if body.has_meta("voxel_batched"):

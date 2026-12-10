@@ -4,6 +4,10 @@
 
 Kullanıcı kararı ve gelecekteki uygulama notları: [SESSION_HANDOFF.md — Mevsim sistemi](../SESSION_HANDOFF.md#mevsim-sistemi--ertelenmiş-geliştirme-kararı-2026-12-10). Sonbaharda aynı ağaçta karışık doğal yaprak renkleri, kışın kar ve geniş yapraklıların yaprak dökmesi; çam iğnelerini korur. Tür başına ortak yaş/sağlık/kuruma sistemi; iklim ve mevsime bağlı akışkan renk/yaprak geçişleri. Ağaç başına her frame simülasyon yok, seyrek veya yüklemede basit hesap ve paylaşılan impostorlar. Şimdilik uygulama yok.
 
+## Fallen deadwood — A08
+
+Natural surface fallen trees reuse the exact source wood mesh and bark of the existing 50 variants. A rigid quarter-turn and terrain-column support fit determine placement; at most four persistent harvestable slots, with multi-cell navigation and selection. No new source assets, baked textures, live physics, save migration or standing-tree harvesting changes. See SESSION_HANDOFF.md.
+
 ## Active tree replacement — 2026-12-10 (user approved)
 
 A01 pine and A02 adult oak remain unchanged; willow and birch each add five variants with four age geometries (40 additional models). New ages are deterministic initial visuals, not a live lifecycle simulation. See SESSION_HANDOFF.md. Shared 5 cm cubic wood, exactly two crossed alpha-cutout cards per cluster; the A02 base is thickened to 4×4 cells while retaining all original cells and foliage anchors. Old small hybrid oak JSONs are removed; historical solid voxel models remain solely as regression fixtures, never selected, baked or drawn in worlds. Preserve resource coordinates, save IDs, harvest and nav occupancy. Fifty visual keys have baked color/shadow resources (10 original 512², 40 new 256²). A02 06 remains unchanged; 07–10 are derived from the original approved oak 02–05 using new integer-grid wood, 20–25 cm trunk bases, and 16 pairs of 3× larger foliage cards. Pine uses the approved V3 baked-color 768×1024 leaf texture, linear mip filtering, and same bark as oak; RG material source remains available for later shader-driven seasonal recoloring. No runtime recolor claim. All previews/CI captures from actual code geometry.

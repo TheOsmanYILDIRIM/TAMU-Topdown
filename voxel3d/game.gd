@@ -204,6 +204,7 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	populate()
 	for value: Variant in state()["placed"]:
 		world.add_structure(String(value["id"]), String(value["kind"]), Vector2i(int(value["x"]),int(value["z"])), int(value["rotation"]))
+	if next=="surface": populate_fallen(spawn)
 	if not world.passable(spawn):
 		spawn = Vector2i.ZERO
 	player.position = world.center(spawn)
@@ -253,6 +254,31 @@ func populate() -> void:
 		enemy_visual = enemy.get_node("EnemyVisual") as Node3D
 		enemy_nav_cell = world.cell_at(enemy.position)
 		enemy_target_cell = enemy_nav_cell
+
+# Four independent persistent slots, generated after existing resources/buildings.
+# A harvested slot never respawns; no standing-tree IDs or save schema change.
+func populate_fallen(protected: Vector2i) -> void:
+	var anchors: Array[Vector2i] = [Vector2i(-9,-8),Vector2i(9,-8),Vector2i(-9,8),Vector2i(9,8)]
+	for slot: int in range(anchors.size()):
+		var id := "surface:fallen_tree:%d" % slot
+		if state()["removed"].has(id): continue
+		var anchor := anchors[slot]
+		var species: String = ["oak","pine","birch","willow"][slot]
+		var family := VoxelTrees.Hybrid.variant(anchor,species)
+		var placed := false
+		for attempt: int in range(4):
+			var turn := posmod(slot+attempt,4)
+			var columns := VoxelTrees.fallen_projection(family,turn)
+			for dx: int in [0,-1,1,-2,2,-3,3]:
+				for dz: int in [0,-1,1,-2,2,-3,3]:
+					var p := anchor+Vector2i(dx,dz)
+					var layout := world.fallen_layout(p,columns,protected)
+					if layout.is_empty(): continue
+					world.spawn_fallen(id,p,family,turn,layout)
+					placed=true
+					break
+				if placed: break
+			if placed: break
 
 func spawn_resource(p: Vector2i, kind: String, family_override: String = "") -> void:
 	var id := "%s:%s:%d:%d" % [region,kind,p.x,p.y]
@@ -622,7 +648,7 @@ func selected_kind() -> String:
 
 func in_range() -> bool:
 	var node: Node3D = world.objects.get(selected)
-	return is_instance_valid(node) and player.position.distance_to(node.position) <= RANGE
+	return is_instance_valid(node) and player.position.distance_to(world.interaction_position(node,player.position)) <= RANGE
 
 func select_object(id: String) -> void:
 	selected = id
@@ -631,10 +657,10 @@ func select_object(id: String) -> void:
 		return
 	harvest.clear()
 	if not in_range():
-		request_player_path(world.adjacent_targets(node.get_meta("cell")))
+		request_player_path(world.interaction_targets(node))
 	else:
 		cancel_player_path()
-	message("Seçili: "+selected_kind())
+	message("Seçili: "+("Devrilmiş ağaç" if selected_kind()=="fallen_tree" else selected_kind()))
 	refresh()
 
 func interact() -> void:
@@ -643,7 +669,7 @@ func interact() -> void:
 		return
 	var kind := selected_kind()
 	match kind:
-		"tree", "stone", "berry":
+		"tree", "fallen_tree", "stone", "berry":
 			if harvest.is_empty():
 				harvest = {"id":selected,"kind":kind,"elapsed":0.0,"duration":2.0 if kind == "stone" else 1.5}
 				message("Toplanıyor…")
@@ -662,10 +688,10 @@ func interact() -> void:
 
 func finish_harvest(id: String, kind: String) -> bool:
 	var node: Node3D = world.objects.get(id)
-	if not is_instance_valid(node) or state()["removed"].has(id) or String(node.get_meta("kind"))!=kind or player.position.distance_to(node.position)>RANGE:
+	if not is_instance_valid(node) or state()["removed"].has(id) or String(node.get_meta("kind"))!=kind or player.position.distance_to(world.interaction_position(node,player.position))>RANGE:
 		return false
-	var item: StringName = &"core:wood_log" if kind == "tree" else (&"core:stone" if kind == "stone" else &"tamu:berry")
-	var amount := 3 if kind == "tree" else 2
+	var item: StringName = &"core:wood_log" if kind in ["tree","fallen_tree"] else (&"core:stone" if kind == "stone" else &"tamu:berry")
+	var amount := 3 if kind in ["tree","fallen_tree"] else 2
 	if inventory.add_item_to_bag_atomic(item,amount) != amount:
 		message("Çanta dolu.")
 		return false
@@ -970,12 +996,12 @@ func apply_lighting() -> void:
 
 func refresh() -> void:
 	hud.text = "%s | Gün %d %02d:00\nCan %d   Açlık %d   Su %d\nOdun %d  Tahta %d  Taş %d  Meyve %d\nTezgâh %d  | Sv %d XP %d" % ["Mağara" if region=="cave" else "TAMU",clock.day,int(clock.time_of_day*24),hp,needs.hunger,needs.thirst,inventory.count(inventory.bag),inventory.count_item(inventory.bag,&"core:wood_plank"),inventory.count_item(inventory.bag,&"core:stone"),inventory.count_item(inventory.bag,&"tamu:berry"),inventory.count_item(inventory.bag,&"core:workbench"),1+int(xp/25),xp]
-	context.text = "Etkileşim: "+selected_kind() if not selected.is_empty() else "Etkileşim"
+	context.text = "Etkileşim: "+("Devrilmiş ağaç" if selected_kind()=="fallen_tree" else selected_kind()) if not selected.is_empty() else "Etkileşim"
 	context.disabled = not in_range() or death
 	if is_instance_valid(select_marker):
 		var node: Node3D = world.objects.get(selected)
 		select_marker.visible = is_instance_valid(node) and placement.is_empty()
-		if select_marker.visible: select_marker.position = node.position+Vector3(0,0.08,0)
+		if select_marker.visible: select_marker.position = world.interaction_position(node,player.position)+Vector3(0,0.08,0)
 
 func snapshot() -> Dictionary:
 	return {"format":"tamu-voxel-v3" if legacy_generation else "tamu-voxel-v4","seed":SEED,"region":region,"cell":[world.player_cell.x,world.player_cell.y],"return":[surface_return.x,surface_return.y],"regions":regions.duplicate(true),"inventory":inventory.snapshot_all(),"quests":quests.snapshot_all(),"clock":clock.to_save(),"needs":needs.to_save(),"hp":hp,"xp":xp,"points":stat_points,"strength":strength,"serial":serial}

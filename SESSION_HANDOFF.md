@@ -1,5 +1,9 @@
 # Session handoff
 
+## A08 — Devrilmiş ağaçlar (2026-12-10)
+
+- Kullanıcı mevcut ağaçlardan devrilmiş varyasyonların türetilmesini ve oyuna entegrasyonunu istedi. 50 özgün modelin ahşap mesh'i aynı 5 cm hücreler ve kabuk materyali ile 90° döndürülür; doğal ölü ağaçlar yapraksız, yeni model/doku/impostor dosyası yok. 4 bağımsız yüzey slotu (birer tür), kuru ve az eğimli yerlerde; gerçek odun kolonları araziye oturtulur, 80 cm nav/pick ayak izi hesaplanır. Kayıt şeması ve mevcut dik ağaç/hasat davranışı değişmez; devrilmiş ağaçlar mevcut 3 odun toplama sistemiyle tek sefer hasat edilir. Kesilen canlı ağaç için devrilme animasyonu veya ikinci hasat bu kapsamda değil. Fizik simülasyonu yok; az sayıdaki paylaşılan gerçek mesh kullanılır. Godot/CI/APK doğrulaması bekleniyor.
+
 ## Söğüt ve huş — 40 yaş geometrisi (2026-12-10)
 
 - Kullanıcının verdiği TAMU_hus_sogut_yasam.zip ve iki anatomi paftasından fidan/genç/yaşlı geometri yeniden oluşturuldu. Kayıp son sürüm bulunamadı; bu paftaya dayalı yeni rekonstrüksiyondur. On yetişkin JSON byte-for-byte korundu. Her tür 5 varyasyon × 4 evre; söğüt 4/11/18/23, huş 5/13/18/24 semantik odun parçası. 5 cm grid; fidan/genç seçici dal anatomisi, yaşlı gerçek ek uç sürgünler. Python 80 kontrol PASS, iki kaynak-geometri raster paftası incelendi. Godot/CI geçti; fiziksel cihaz kanıtı bekliyor.
