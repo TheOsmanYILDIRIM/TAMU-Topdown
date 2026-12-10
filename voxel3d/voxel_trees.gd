@@ -221,8 +221,11 @@ static func frame_bounds(bounds: AABB, direction: Vector3) -> Dictionary:
 		half = maxf(half, maxf(absf(p.x), absf(p.y)))
 	return {"center": center, "basis": basis, "span": half * 2.24}
 
-static func capture(host: Node, mesh: Mesh, direction: Vector3, light_basis: Basis, is_shadow: bool, resolution: int = SIZE, pose: Transform3D = Transform3D.IDENTITY) -> Dictionary:
+static func capture(host: Node, mesh: Mesh, direction: Vector3, light_basis: Basis, is_shadow: bool, resolution: int = SIZE, pose: Transform3D = Transform3D.IDENTITY, fixed_frame: Dictionary = {}) -> Dictionary:
 	var fit := frame_bounds(pose*mesh.get_aabb(), direction)
+	if not fixed_frame.is_empty():
+		fit["span"]=float(fixed_frame["span"])
+		fit["center"]=fixed_frame["center"]
 	var vp := SubViewport.new()
 	vp.size = Vector2i(resolution, resolution)
 	vp.own_world_3d = true

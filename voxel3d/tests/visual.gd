@@ -107,6 +107,34 @@ func capture() -> void:
 					push_error("CAPTURE_FAILED tree image")
 					quit(1)
 					return
+			# Shared physical camera/scale: no per-sapling zoom or recentering.
+			if OS.get_environment("TAMU_REQUIRE_PACKAGED")!="1":
+				var sheet := Image.create(1280,1024,false,Image.FORMAT_RGBA8)
+				sheet.fill(Color("#d8dcd3"))
+				var species_order: Array[String] = ["oak","pine","willow","birch"]
+				for row: int in range(species_order.size()):
+					for column: int in range(5):
+						var family := "%s_%02d_age0" % [species_order[row],column+1]
+						var mesh: Mesh = Trees.source(family)["full"]
+						var fixed := {"center":Vector3(0,0.65,0),"span":2.0}
+						var view := await Trees.capture(game,mesh,Trees.VIEW_DIR,Basis.from_euler(Trees.BAKE_LIGHT*PI/180.0),false,256,Transform3D.IDENTITY,fixed)
+						if view.is_empty():
+							push_error("CAPTURE_FAILED fixed-scale sapling "+family)
+							quit(1)
+							return
+						var image: Image = view["image"]
+						sheet.blend_rect(image,Rect2i(0,0,256,256),Vector2i(column*256,row*256))
+						if image.save_png("res://voxel-captures/"+family+"-fixed.png")!=OK:
+							push_error("CAPTURE_FAILED fixed-scale image "+family)
+							quit(1)
+							return
+						Trees.sources.erase(family)
+						Trees.Hybrid.cache.erase(family)
+				if sheet.save_png("res://voxel-captures/saplings-fixed-scale.png")!=OK:
+					push_error("CAPTURE_FAILED common sapling sheet")
+					quit(1)
+					return
+				print("TAMU_SAPLINGS_FIXED_SCALE_OK 20 span=2.0")
 			DirAccess.make_dir_recursive_absolute("res://voxel-captures/baked")
 			for family: String in Trees.BAKE_FAMILIES:
 				for kind: String in ["color","shadow"]:

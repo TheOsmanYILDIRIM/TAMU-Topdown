@@ -29,4 +29,5 @@ function verify(d){let all=new Set(d.wood_voxels.map(K)),seen=new Set(),ids=new 
 let out={};for(let [k,d] of Object.entries(inputs)){let sp=k.startsWith("pine")?"pine":"oak",v=Number(k.slice(-2))-(sp==="pine"?1:6),adult=semantic(d,sp);verify(adult);out[k]=adult;for(let st of [0,1,3]){let n=sp+"_"+String(v+1).padStart(2,"0")+"_age"+st,model=st===3?old(adult,sp,v):young(adult,sp,v,st);verify(model);out[n]=model}}return out};
 const keys=["oak_hybrid_06","oak_hybrid_07","oak_hybrid_08","oak_hybrid_09","oak_hybrid_10","pine_hybrid_01","pine_hybrid_02","pine_hybrid_03","pine_hybrid_04","pine_hybrid_05"];
 const input=Object.fromEntries(keys.map(k=>[k,JSON.parse(fs.readFileSync(path.join(__dirname,k+'.json'),'utf8'))]));
-for(const [k,d] of Object.entries(generate(input)))fs.writeFileSync(path.join(__dirname,k+'.json'),JSON.stringify(d));
+// Saplings are authored by sapling_standard_generate.js, not this historical age generator.
+for(const [k,d] of Object.entries(generate(input)))if(!k.endsWith('_age0'))fs.writeFileSync(path.join(__dirname,k+'.json'),JSON.stringify(d));

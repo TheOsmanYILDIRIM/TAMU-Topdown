@@ -1,0 +1,32 @@
+// Deterministic 5cm sapling anatomy; no runtime scale. All 20 satisfy the same physical envelope.
+const fs=require('fs'),path=require('path');
+const generate=function generate(){
+const D=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]],K=c=>c.join(","),C=k=>k.split(",").map(Number),adj=c=>D.map(d=>c.map((v,i)=>v+d[i])),sort=(a,b)=>a[2]-b[2]||a[0]-b[0]||a[1]-b[1],norm=a=>a.map(x=>x/Math.hypot(...a)),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],dist=(a,b)=>a.reduce((s,v,i)=>s+(v-b[i])**2,0);
+function flood(seed,allowed){let q=[seed],seen=new Set([K(seed)]);for(let i=0;i<q.length;i++)for(let n of adj(q[i]))if(allowed.has(K(n))&&!seen.has(K(n))){seen.add(K(n));q.push(n)}return q}
+function bounds(d){let lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];function add(p){for(let j=0;j<3;j++){lo[j]=Math.min(lo[j],p[j]);hi[j]=Math.max(hi[j],p[j])}}for(let c of d.wood_voxels){add(c.map(x=>x*.05));add(c.map(x=>(x+1)*.05))}for(let c of d.leaf_clusters){let ax=norm(c.axis),u=norm(cross(ax,[0,1,0])),v=cross(ax,u);for(let k=0;k<2;k++){let t=c.rotation_rad+k*Math.PI/2,w=u.map((x,j)=>x*Math.cos(t)+v[j]*Math.sin(t));for(let i of [-.5,.5])for(let h of [0,1])add(c.anchor_m.map((x,j)=>x+w[j]*c.width_m*i+ax[j]*c.height_m*h))}}return {lo,hi,size:hi.map((v,i)=>v-lo[i])}}
+function model(sp,v,stemH,spread,cardScale){
+let p=[],leaves=[],owner=new Map(),phase=(v-2)*.25,centers=[],trunk=[];
+function path(a,b){let c=a.slice(),out=[c.slice()],len=Math.max(...b.map((v,i)=>Math.abs(v-a[i])));for(let j=1;j<=len;j++){let t=b.map((v,i)=>Math.round(a[i]+(v-a[i])*j/len));for(let i of [2,0,1])while(c[i]!==t[i]){c[i]+=Math.sign(t[i]-c[i]);out.push(c.slice())}}return out}
+function insert(id,parent,points){let seen=new Set(),cells=[];for(let c of points)if(!owner.has(K(c))&&!seen.has(K(c))){seen.add(K(c));cells.push(c)}let seed=parent===null?cells[0]:cells.find(c=>adj(c).some(n=>owner.get(K(n))===parent));if(!seed)return null;let connected=flood(seed,seen);for(let c of connected)owner.set(K(c),id);let part={id,parent,pivot:seed,cells:connected.sort(sort)};p.push(part);return part}
+function card(id,parent,c,axis,h,w,rot){let leaf={id,parent,anchor_m:c.map(x=>(x+.5)*.05),axis:norm(axis),height_m:h*cardScale,width_m:w*cardScale,planes:2,rotation_rad:rot};if(sp==="willow")leaf.anchor_uv="top_center";leaves.push(leaf)}
+const pine=sp==="pine",willow=sp==="willow",birch=sp==="birch";
+for(let z=0;z<=stemH;z++){let t=z/stemH;let c=[Math.round(Math.sin(phase+1.3*t)*t*(willow?1.25:.7)),Math.round(Math.cos(phase+1.5*t)*t*(willow?1:.5)),z];centers.push(c);let n=z<4&&v%2===0?2:1;for(let x=0;x<n;x++)for(let y=0;y<n;y++)trunk.push([c[0]+x-Math.floor(n/2),c[1]+y-Math.floor(n/2),z]);if(z)trunk.push(...path(centers[z-1],c))}
+insert("trunk",null,trunk);
+let specs=pine?[[.30,0,5,2],[.34,2.12,4,1],[.40,4.24,4,1],[.62,.75,3,1],[.70,2.85,3,1],[.79,4.95,3,1]]:willow?[[.42,0,5,-1],[.48,3.05,4,-1],[.88,2.2,3,1]]:birch?[[.40,0,5,3],[.53,3.05,4,3],[.70,1.8,3,3],[.83,4.4,3,2]]:[[.45,0,5,3],[.60,2.75,4,3],[.77,4.65,3,3]];
+for(let j=0;j<specs.length;j++){let [frac,ang,len,rise]=specs[j];ang+=phase+(j?Math.sin(v+j)*.14:0);len=Math.max(2,Math.round(len*spread));let z=Math.round(stemH*frac),s=centers[z],tip=[s[0]+Math.round(Math.cos(ang)*len),s[1]+Math.round(Math.sin(ang)*len),Math.min(stemH+1,z+rise)],mid=[Math.round((s[0]+tip[0])/2),Math.round((s[1]+tip[1])/2),Math.round((s[2]+tip[2])/2)+(willow?2:0)],id=willow?["right_low","left_low","crown"][j]:birch?["lower_right","lower_left","upper_left","upper_right"][j]:"branch_"+j;let b=insert(id,"trunk",[...path(s,mid),...path(mid,tip)]);if(!b)return null;let end=b.cells.reduce((a,c)=>dist(c,tip)<dist(a,tip)?c:a,b.cells[0]);let axis=willow?[Math.cos(ang)*.2,Math.sin(ang)*.2,-1]:pine?[Math.cos(ang)*.40,Math.sin(ang)*.40,.91]:[Math.cos(ang)*.18,Math.sin(ang)*.18,1];card("leaf_"+id,id,end,axis,willow?.22:pine?.19:.23,pine?.16:.19,pine?0:phase+j*.73);
+if(willow&&j===0)card("leaf_"+id+"_inner",id,b.cells[Math.floor(b.cells.length/2)],[0,.20,-1],.17,.13,phase+1.5)}
+if(willow){card("leaf_crown_trunk","trunk",centers[stemH],[.12,.2,-1],.23,.19,phase)}
+else{card("leaf_crown","trunk",centers[stemH],[.04,-.03,1],.22,pine?.16:.18,phase);if(birch)card("leaf_crown_inner","trunk",centers[stemH-3],[-.2,.18,.9],.15,.15,phase+1)}
+return {name:sp+" "+String(v+1)+" sapling — common physical standard",voxel_size_m:.05,up_axis:"Z",wood_voxels:[...owner.keys()].map(C).sort(sort),wood_parts:p,leaf_clusters:leaves}}
+let out={},stats=[];for(let sp of ["oak","pine","willow","birch"])for(let v=0;v<5;v++){let target=1.13+v*.045,found=null,best=Infinity;for(let h of Array.from({length:9},(_,i)=>(sp==="willow"?20:16)+i)){for(let spread of [1,.90,.80,.70])for(let scale of [1,.9,.8,.7]){let d=model(sp,v,h,spread,scale);if(!d)continue;let box=bounds(d),w=Math.max(box.size[0],box.size[1]);if(box.size[2]<1.10-1e-8||box.size[2]>1.40+1e-8||w<.40-1e-8||w>.70+1e-8)continue;let score=Math.abs(box.size[2]-target)+.10*(1-spread)+.05*(1-scale);if(score<best){best=score;found={d,box}}}}
+if(!found)throw Error("no valid size "+sp+v);let {d,box}=found,all=new Set(d.wood_voxels.map(K)),seen=new Set();if(flood(d.wood_voxels[0],all).length!==all.size)throw Error("disconnected");for(let part of d.wood_parts){let cells=new Set(part.cells.map(K));if(flood(part.pivot,cells).length!==cells.size)throw Error("part disconnected");if(part.parent!==null){let parent=new Set(d.wood_parts.find(p=>p.id===part.parent).cells.map(K));if(!part.cells.some(c=>adj(c).some(n=>parent.has(K(n)))))throw Error("parent contact")}for(let c of cells){if(seen.has(c)||!all.has(c))throw Error("partition");seen.add(c)}}if(seen.size!==all.size)throw Error("missing cells");
+let trunk=d.wood_parts[0].cells,profile=new Map();for(let c of trunk){let q=profile.get(c[2])??[];q.push(c);profile.set(c[2],q)}for(let q of profile.values())for(let i=0;i<2;i++)if(Math.max(...q.map(c=>c[i]))-Math.min(...q.map(c=>c[i]))>1)throw Error("trunk wide "+sp+v);let name=`${sp}_0${v+1}_age0`;out[name]=d;stats.push([name,...box.size.map(x=>+x.toFixed(3)),d.wood_voxels.length,d.wood_parts.length,d.leaf_clusters.length]);}
+return {out,stats}};
+const {out,stats}=generate();
+for(const [k,d] of Object.entries(out)){
+  const file=path.join(__dirname,k+'.json'),content=JSON.stringify(d);
+  if(process.argv.includes('--check')){
+    if(fs.readFileSync(file,'utf8')!==content)throw Error('Sapling source differs from canonical generator: '+k);
+  }else fs.writeFileSync(file,content);
+}
+console.log(JSON.stringify(stats));
