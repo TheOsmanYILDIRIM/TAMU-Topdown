@@ -36,10 +36,10 @@ void fragment() {
     vec3 stem = family < 1.5 ? dry_base : vec3(113,89,51);
     // Preserve full independent grayscale material contrast, not flat tints.
     float detail = mix(0.60, 1.42, d);
-    vec3 c = mix(stem, leaf, data.g / max(0.001, data.g + data.b)) * detail / 255.0;
+    vec3 c = mix(stem, leaf, data.g / max(0.001, data.g + data.b)) * detail * 0.96 / 255.0;
     ALBEDO = OUTPUT_IS_SRGB ? clamp(c, vec3(0.0), vec3(1.0)) : pow(clamp(c, vec3(0.0), vec3(1.0)), vec3(2.2));
     // Broad foliage lighting: soften camera-facing card orientation without losing texture detail.
-    NORMAL = normalize(mix(NORMAL, normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz), 0.62));
+    NORMAL = normalize(mix(NORMAL, normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz), 0.30));
     ROUGHNESS = 1.0;
     ALPHA = data.a;
     ALPHA_SCISSOR_THRESHOLD = 0.45;
