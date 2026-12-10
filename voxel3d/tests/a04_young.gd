@@ -1,11 +1,11 @@
 extends RefCounted
-## User-approved A03 full V02 game palette, immutable authored source.
+## User-approved A04 full V01, immutable authored source.
 const Models = preload("res://voxel3d/models.gd")
-const SOURCE := "res://voxel3d/data/A03_autumn_full.json"
+const SOURCE := "res://voxel3d/tests/A04_young_full.json"
 
 static func read_source() -> Dictionary:
 	var file := FileAccess.open(SOURCE, FileAccess.READ)
-	assert(file != null, "Missing A03 source")
+	assert(file != null, "Missing A04 source")
 	var data: Dictionary = JSON.parse_string(file.get_as_text())
 	assert(is_equal_approx(float(data["unit_m"]), Models.V2_MODEL_UNIT))
 	return data
@@ -33,7 +33,7 @@ static func make_mesh(with_foliage: bool = true, excluded: Array[String] = []) -
 static func make_parts() -> Node3D:
 	var data := read_source()
 	var root := Node3D.new()
-	root.name = "A03_Autumn"
+	root.name = "A04_Young"
 	var palette: Array = data["palette"]
 	var nodes: Dictionary = {}
 	var pivots: Dictionary = {}

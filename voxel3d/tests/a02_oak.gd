@@ -1,7 +1,7 @@
 extends RefCounted
 ## User-approved A02 compact full V01 voxel source adapter. Not wired into existing runtime.
 const Models = preload("res://voxel3d/models.gd")
-const SOURCE := "res://voxel3d/data/A02_oak.json"
+const SOURCE := "res://voxel3d/tests/A02_oak.json"
 
 static func read_source() -> Dictionary:
 	var file := FileAccess.open(SOURCE, FileAccess.READ)

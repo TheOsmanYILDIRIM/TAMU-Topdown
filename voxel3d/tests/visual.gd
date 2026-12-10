@@ -134,5 +134,21 @@ func capture() -> void:
 			quit(1)
 			return
 		print("CAPTURE_OK ",area," ",image.get_size())
+		if area=="surface":
+			# Art-review capture only. The ordinary gameplay screenshot above retains real occlusion.
+			game.set_process(false)
+			for body: Node3D in game.world.objects.values():
+				if body.has_meta("voxel_tree_v2"): Trees.set_occluded(body,false)
+			game.world.sync_tree_batches()
+			for frame: int in range(4):
+				await RenderingServer.frame_post_draw
+			var full_image := root.get_texture().get_image()
+			if full_image==null or full_image.is_empty() or full_image.save_png("res://voxel-captures/surface-all-canopies.png")!=OK:
+				push_error("CAPTURE_FAILED all canopies")
+				quit(1)
+				return
+			game.world.update_tree_visibility(game.camera.position,game.player.position)
+			game.set_process(true)
+			print("CAPTURE_OK all canopies")
 	game.free()
 	quit(0)

@@ -1,8 +1,8 @@
 extends SceneTree
 const Models = preload("res://voxel3d/models.gd")
-const Trees = preload("res://voxel3d/voxel_trees.gd")
-const Old = preload("res://voxel3d/data/a05_old_tree.gd")
-const Young = preload("res://voxel3d/data/a04_young.gd")
+const Trees = preload("res://voxel3d/tests/legacy_tree_sources.gd")
+const Old = preload("res://voxel3d/tests/a05_old_tree.gd")
+const Young = preload("res://voxel3d/tests/a04_young.gd")
 const Rocks = preload("res://voxel3d/rock_models.gd")
 const VoxelRocks = preload("res://voxel3d/voxel_rocks.gd")
 const DIRS := [Vector3i.LEFT,Vector3i.RIGHT,Vector3i.UP,Vector3i.DOWN,Vector3i.FORWARD,Vector3i.BACK]

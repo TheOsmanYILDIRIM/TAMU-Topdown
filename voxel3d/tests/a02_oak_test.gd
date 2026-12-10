@@ -1,6 +1,6 @@
 extends SceneTree
-const Oak = preload("res://voxel3d/data/a02_oak.gd")
-const Trees = preload("res://voxel3d/voxel_trees.gd")
+const Oak = preload("res://voxel3d/tests/a02_oak.gd")
+const Trees = preload("res://voxel3d/tests/legacy_tree_sources.gd")
 var failures := 0
 func check(ok: bool, label: String) -> void:
 	if ok: print("PASS: ",label)

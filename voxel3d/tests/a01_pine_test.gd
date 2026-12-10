@@ -1,5 +1,5 @@
 extends SceneTree
-const Pine = preload("res://voxel3d/data/a01_pine.gd")
+const Pine = preload("res://voxel3d/tests/a01_pine.gd")
 var failures := 0
 
 func check(ok: bool, label: String) -> void:

@@ -2,7 +2,7 @@
 
 importer="texture"
 type="CompressedTexture2D"
-path="res://.godot/imported/hybrid_pine_leaf.png-33a1d30d95ba73d31cb80b5ea0cf0115.ctex"
+path="res://.godot/imported/hybrid_pine_leaf.png-5dab302d2c86353b07923aafbe1dd1f1.ctex"
 metadata={
 "vram_texture": false
 }
@@ -10,7 +10,7 @@ metadata={
 [deps]
 
 source_file="res://voxel3d/data/hybrid_pine_leaf.png"
-dest_files=["res://.godot/imported/hybrid_pine_leaf.png-33a1d30d95ba73d31cb80b5ea0cf0115.ctex"]
+dest_files=["res://.godot/imported/hybrid_pine_leaf.png-5dab302d2c86353b07923aafbe1dd1f1.ctex"]
 
 [params]
 
