@@ -1,5 +1,16 @@
 # Session handoff
 
+## Mevsim sistemi — ertelenmiş geliştirme kararı (2026-12-10)
+
+**Durum: PLANLANDI / BEKLİYOR.** Kullanıcı şimdi kodlanmasını değil, GitHub'a not alınarak ileride yapılmasını istedi. Mevcut 5 meşe + 5 çam modeli, doku, oyun kodu ve APK aynen korunur.
+
+Kullanıcı kararları:
+- Sonbaharda geniş yapraklı ağaçların tamamını tek renge boyama. Aynı ağacın tacında doğal biçimde birlikte bulunan yeşil, sarı, okra/turuncu ve kızıl-kahverengi yapraklar kullan; TAMU'nun mat, yarı gerçekçi renk dengesi korunur. Tek renkli veya rastgele konfeti görünümünden kaçın.
+- Kışın kar yağışı ve kar görünümü ekle; iğne yapraklı olmayan ağaçlar yapraklarını döksün, çam gibi herdem yeşiller iğnelerini korusun.
+- Bunları ayrı sabit ağaç türleri olarak değil, kodla yönetilen mevsim sistemi olarak gerçekleştir.
+
+İleride uygulanacak teknik öneriler (henüz onaylanmış ayrıntılı uygulama değil): İlkbahar/yaz/sonbahar/kış döngüsünü mevcut oyun saati ve kayıt sistemiyle ilişkilendir; süreler ve geçiş eğrileri daha sonra belirlenir. Yaprak kartı/maske düzeyinde tutarlı, seed tabanlı renk karışımı ve kademeli yaprak dökümü; ilkbaharda yeniden yapraklanma. Kış karı için terrain ve ağaç yüzeylerinin üst bölgelerinde kar örtüsü, yağıştan ayrı birikim/erime durumu. Odun ve yaprak malzemeleri ayrı kalır. Mevcut çam RG kanal kaynağını yeniden değerlendir. On ağaç varyasyonu, 5 cm ahşap grid, iki çapraz kart ve kaynak kimlikleri korunur; mevsime göre renk ve gölge impostorlarının eşleşmesi, MultiMesh batching ve mobil bellek/FPS testleri planlanır. Bütün impostora tek renk tint uygulayarak kabuğu da boyama. Görsel doğrulama gerçek Godot oyun kamerasında dört mevsimi kapsar; kayıt/yükleme ve mevcut hasat/nav davranışı regresyonla kontrol edilir.
+
 ## A02 beş yetişkin meşe varyasyonuna geçiş — 2026-12-10
 
 - Kullanıcı önceki beş meşenin yeni standarda uyarlanmasını istedi. 06 (eski 01 kökenli) byte-for-byte korunur; eski 02–05 kaynakları `2320d90596764581a629539f17dfad963fb396fb` commit'inden okunup 07–10 olarak yeniden üretildi. 5 cm integer grid, orijinal komşu hücreler arasına tamsayı Manhattan bağlantıları; eski 2×2 gövde devam ettiği sürece tabanı 4–5 küp genişlet, üst %35'te 3→2 küpe daralt. Eski kart ankrajının en yakın odun hücresine göre metre ofsetini koru. Kart eni/boyu 3 kat, orijinal eksen ve rotasyon, 90° iki plane; en yüksek kart merkezi ile başla, deterministik farthest-point sampling ile 16 küme seç. Gerçek küp boyutu değişmez. Özgün taç asimetrisi ve dal topolojisi korunur. Mevcut ortak kabuk/yaprak PNG ve beş çam değişmedi.
