@@ -30,13 +30,14 @@ func capture() -> void:
 		if area=="cave": game.switch_region(area,Vector2i.ZERO)
 		game.refresh()
 		var ready := false
-		for i: int in range(480):
+		var ready_deadline := Time.get_ticks_msec() + 120000
+		while Time.get_ticks_msec() < ready_deadline:
 			await physics_frame
 			if game.tree_bake_finished and game.world.terrain.is_area_meshed(AABB(Vector3(-50,maxf(0.0,game.player.position.y/0.2-8.0),-50),Vector3(100,16,100))) and viewport_ground_ready(game):
 				ready=true
 				break
 		if not ready:
-			push_error("CAPTURE_TERRAIN_NOT_READY "+area)
+			push_error("CAPTURE_TERRAIN_NOT_READY "+area+" bake_finished="+str(game.tree_bake_finished)+" baked="+str(Trees.baked.size()))
 			quit(1)
 			return
 		if area == "surface":
