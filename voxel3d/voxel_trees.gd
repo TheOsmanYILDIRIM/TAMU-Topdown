@@ -13,7 +13,11 @@ const BAKE_AMBIENT_ENERGY := 0.62
 const SIZE := 512
 const AGE_SIZE := 256
 
-static func bake_size(family: String) -> int:
+# Preserve the new high-resolution willow/birch foliage in visible impostors.
+# Keep shadow maps at the previous budget; other tree species are unchanged.
+static func bake_size(family: String, kind: String = "color") -> int:
+	if kind=="color" and (family.begins_with("willow_") or family.begins_with("birch_")):
+		return 1024 if family.ends_with("_age2") or family.ends_with("_age3") else 512
 	return AGE_SIZE if family in Hybrid.AGE_VARIANTS else SIZE
 static var sources: Dictionary = {}
 static var baked: Dictionary = {}
@@ -290,15 +294,15 @@ static func load_packaged() -> bool:
 	var loaded: Dictionary = {}
 	var light_basis := Basis.from_euler(BAKE_LIGHT * PI / 180.0)
 	for family: String in BAKE_FAMILIES:
-		var resolution := bake_size(family)
 		var bounds: AABB = source(family)["full"].get_aabb() if family in Hybrid.VARIANTS else Hybrid.bounds(family)
 		var pair: Dictionary = {}
 		for kind: String in ["color","shadow"]:
+			var resolution := bake_size(family,kind)
 			var path := "res://voxel3d/baked/"+family+"-"+kind+".res"
 			if not ResourceLoader.exists(path):
 				return false
 			# Load CPU-side baked pixels directly; avoid GPU readback on mobile.
-			var img := load(path) as Image
+			var img := ResourceLoader.load(path,"Image",ResourceLoader.CACHE_MODE_IGNORE) as Image
 			if img == null or img.is_empty() or img.get_width()!=resolution or img.get_height()!=resolution:
 				return false
 			var tex := ImageTexture.create_from_image(img)
@@ -314,7 +318,9 @@ static func load_packaged() -> bool:
 			quad.size = Vector2.ONE*float(fit["span"])
 			quad.material = material
 			fit["mesh"] = quad
-			fit["image"] = img
+			# The Android renderer only needs the uploaded texture, not a second
+			# full CPU pixel copy of all 160 baked images.
+			if not OS.has_feature("android"): fit["image"] = img
 			pair[kind] = fit
 		loaded[family] = pair
 	baked = loaded
@@ -333,12 +339,15 @@ static func prepare(host: Node) -> bool:
 		var resolution := bake_size(family)
 		var mesh: Mesh = source(family)["full"] if sources.has(family) or family in Hybrid.VARIANTS else Hybrid.source(family)["full"]
 		var color := await capture(host, mesh, VIEW_DIR, light_basis, false,resolution)
-		var shadow := await capture(host, mesh, light_basis.z, light_basis, true,resolution)
+		var shadow := await capture(host, mesh, light_basis.z, light_basis, true,bake_size(family,"shadow"))
 		if not sources.has(family): Hybrid.cache.erase(family)
 		if color.is_empty() or shadow.is_empty():
 			baked.clear()
 			push_warning("TAMU_TREE_BAKE_FAILED " + family + "; using actual voxel mesh")
 			return false
+		if OS.has_feature("android"):
+			color.erase("image")
+			shadow.erase("image")
 		baked[family] = {"color": color, "shadow": shadow}
 		print("TAMU_TREE_BAKE_OK ", family)
 	bake_origin = "runtime"

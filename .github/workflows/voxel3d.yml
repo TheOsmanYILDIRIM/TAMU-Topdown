@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           node voxel3d/data/sapling_standard_generate.js --check
-          for script in models_test bark_test texture_budget pine_test tree_volume_test rock_test a01_pine_test a02_oak_test a03_autumn_test a04_young_test new_nature_test hybrid_oak_test age_trees_test oak_pine_ages_test sapling_standard_test fallen_trees_test branches_test; do
+          for script in models_test bark_test texture_budget pine_test tree_volume_test rock_test a01_pine_test a02_oak_test a03_autumn_test a04_young_test new_nature_test hybrid_oak_test age_trees_test oak_pine_ages_test sapling_standard_test tree_texture_quality_test fallen_trees_test branches_test; do
             timeout 150 godot --headless --path . -s "res://voxel3d/tests/${script}.gd" 2>&1 | tee "$RUNNER_TEMP/${script}.log"
             if grep -E 'SCRIPT ERROR|Parse Error|FAIL:|SHADER ERROR' "$RUNNER_TEMP/${script}.log"; then exit 1; fi
           done
@@ -48,7 +48,7 @@ jobs:
       - name: Capture real 3D surface and cave
         run: |
           set -euo pipefail
-          timeout 360 xvfb-run -a -s "-screen 0 540x960x24" godot --path . --resolution 540x960 --windowed --audio-driver Dummy -s res://voxel3d/tests/visual.gd 2>&1 | tee "$RUNNER_TEMP/visual.log"
+          timeout 480 xvfb-run -a -s "-screen 0 540x960x24" godot --path . --resolution 540x960 --windowed --audio-driver Dummy -s res://voxel3d/tests/visual.gd 2>&1 | tee "$RUNNER_TEMP/visual.log"
           grep -F 'CAPTURE_OK surface' "$RUNNER_TEMP/visual.log"
           grep -F 'CAPTURE_OK cave' "$RUNNER_TEMP/visual.log"
           grep -F 'TAMU_APPROVED_WORLD_TREES_OK' "$RUNNER_TEMP/visual.log"
@@ -57,6 +57,7 @@ jobs:
           grep -F 'TAMU_AGE_WORLD_OK' "$RUNNER_TEMP/visual.log"
           grep -F 'TAMU_FALLEN_WORLD_OK' "$RUNNER_TEMP/visual.log"
           grep -F 'TAMU_BRANCH_WORLD_OK' "$RUNNER_TEMP/visual.log"
+          grep -F 'TAMU_TREE_TEXTURE_QUALITY_OK 80 color/shadow pairs' "$RUNNER_TEMP/visual.log"
           grep -F 'TAMU_SAPLINGS_FIXED_SCALE_OK 20 span=2.0' "$RUNNER_TEMP/visual.log"
           test -s voxel-captures/saplings-fixed-scale.png
           for family in oak_hybrid_06 oak_hybrid_07 oak_hybrid_08 oak_hybrid_09 oak_hybrid_10 pine_hybrid_01 pine_hybrid_02 pine_hybrid_03 pine_hybrid_04 pine_hybrid_05 willow_01_age0 willow_01_age1 willow_01_age2 willow_01_age3 willow_02_age0 willow_02_age1 willow_02_age2 willow_02_age3 willow_03_age0 willow_03_age1 willow_03_age2 willow_03_age3 willow_04_age0 willow_04_age1 willow_04_age2 willow_04_age3 willow_05_age0 willow_05_age1 willow_05_age2 willow_05_age3 birch_01_age0 birch_01_age1 birch_01_age2 birch_01_age3 birch_02_age0 birch_02_age1 birch_02_age2 birch_02_age3 birch_03_age0 birch_03_age1 birch_03_age2 birch_03_age3 birch_04_age0 birch_04_age1 birch_04_age2 birch_04_age3 birch_05_age0 birch_05_age1 birch_05_age2 birch_05_age3 oak_01_age0 oak_01_age1 oak_01_age3 oak_02_age0 oak_02_age1 oak_02_age3 oak_03_age0 oak_03_age1 oak_03_age3 oak_04_age0 oak_04_age1 oak_04_age3 oak_05_age0 oak_05_age1 oak_05_age3 pine_01_age0 pine_01_age1 pine_01_age3 pine_02_age0 pine_02_age1 pine_02_age3 pine_03_age0 pine_03_age1 pine_03_age3 pine_04_age0 pine_04_age1 pine_04_age3 pine_05_age0 pine_05_age1 pine_05_age3; do test -s "voxel-captures/$family-approved.png"; done
@@ -75,7 +76,7 @@ jobs:
           set -euo pipefail
           mkdir -p voxel3d/baked
           cp voxel-captures/baked/*.res voxel3d/baked/
-          TAMU_REQUIRE_PACKAGED=1 timeout 360 xvfb-run -a -s "-screen 0 540x960x24" godot --path . --resolution 540x960 --windowed --audio-driver Dummy -s res://voxel3d/tests/visual.gd 2>&1 | tee "$RUNNER_TEMP/packaged-visual.log"
+          TAMU_REQUIRE_PACKAGED=1 timeout 480 xvfb-run -a -s "-screen 0 540x960x24" godot --path . --resolution 540x960 --windowed --audio-driver Dummy -s res://voxel3d/tests/visual.gd 2>&1 | tee "$RUNNER_TEMP/packaged-visual.log"
           grep -F 'TAMU_TREE_PACKAGED_OK' "$RUNNER_TEMP/packaged-visual.log"
           grep -F 'TAMU_APPROVED_WORLD_ROCKS_OK' "$RUNNER_TEMP/packaged-visual.log"
           grep -F 'TAMU_APPROVED_WORLD_TREES_OK' "$RUNNER_TEMP/packaged-visual.log"
@@ -84,6 +85,7 @@ jobs:
           grep -F 'TAMU_AGE_WORLD_OK' "$RUNNER_TEMP/packaged-visual.log"
           grep -F 'TAMU_FALLEN_WORLD_OK' "$RUNNER_TEMP/packaged-visual.log"
           grep -F 'TAMU_BRANCH_WORLD_OK' "$RUNNER_TEMP/packaged-visual.log"
+          grep -F 'TAMU_TREE_TEXTURE_QUALITY_OK 80 color/shadow pairs' "$RUNNER_TEMP/packaged-visual.log"
           grep -F 'CAPTURE_OK cave' "$RUNNER_TEMP/packaged-visual.log"
           if grep -E 'SCRIPT ERROR|Parse Error|SHADER ERROR|CAPTURE_FAILED' "$RUNNER_TEMP/packaged-visual.log"; then exit 1; fi
       - uses: actions/upload-artifact@v4

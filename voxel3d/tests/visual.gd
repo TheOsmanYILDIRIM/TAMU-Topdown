@@ -103,10 +103,18 @@ func capture() -> void:
 				return
 			for family: String in Trees.BAKE_FAMILIES:
 				var baked_image: Image = Trees.baked[family]["color"]["image"]
+				for kind: String in ["color","shadow"]:
+					var pixels: Image = Trees.baked[family][kind]["image"]
+					var expected := Trees.bake_size(family,kind)
+					if pixels.get_size()!=Vector2i(expected,expected) or not pixels.has_mipmaps():
+						push_error("CAPTURE_FAILED impostor size/mips "+family+" "+kind)
+						quit(1)
+						return
 				if baked_image.save_png("res://voxel-captures/"+family+"-approved.png") != OK:
 					push_error("CAPTURE_FAILED tree image")
 					quit(1)
 					return
+			print("TAMU_TREE_TEXTURE_QUALITY_OK 80 color/shadow pairs")
 			# Shared physical camera/scale: no per-sapling zoom or recentering.
 			if OS.get_environment("TAMU_REQUIRE_PACKAGED")!="1":
 				var sheet := Image.create(1280,1024,false,Image.FORMAT_RGBA8)
