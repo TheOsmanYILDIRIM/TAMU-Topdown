@@ -5,7 +5,11 @@ Do not import old TAMU scenes, scripts or art. Reuse game data and rules only af
 Ste’s Project is a reference, not an upstream to merge. Keep integrations narrow; never allow two inventories or two sources of save state.
 Read SESSION_HANDOFF.md before changing the project. Report static checks, headless tests and Android verification separately.
 
-## A02 hybrid foliage exception (2026-12-10, user approved)
+## Tree hybrid foliage direction — 2026-12-10 (user approved)
+
+The user selected comparison 06: two intersecting alpha-cutout planes per cluster, threefold larger sprig cards and a sparser canopy. Comparison 05 (three planes) looked best, but 06 is sufficient at the fixed isometric camera. Adult broadleaf target 4–6 m tall, crown 2.5–4 m wide, trunk 20–30 cm (4–6 cells); keep actual wood cubes 5 cm, terrain 20 cm and navigation 80 cm. Increase authored geometry rather than scaling whole models or shrinking the player. The exact approved 06 comparison source is archived in `voxel3d/data/oak_hybrid_06_scale_preview.json`; its 10 cm trunk is still thin and is not the final thicker-trunk production model. The existing five runtime variants (three cards per cluster) remain until the next real model review. A01 pine is the next hybrid design: shared existing bark texture, two crossed sprig cards, progressively narrower irregular crown tiers, natural muted semi-realistic style. No GPT Image tree renders as proof: generate only textures with it, use real code geometry for PNG/GIF/game comparison. Preserve other species and gameplay IDs. This decision supersedes the earlier A02 three-card production rule for new previews, not the historical implementation.
+
+## A02 hybrid foliage exception (2026-12-10, historical runtime implementation)
 
 For the A02 broadleaf family only, the user explicitly switched from solid voxel leaves to true alpha-cutout foliage cards: 5 cm cubic wood, 2×2 voxel trunk, 1×1 voxel branches and three crossed planes per foliage cluster. The five approved variations share the same bark and leaf textures. Bake impostors from this actual hybrid geometry. Keep other species, legacy worlds and gameplay IDs unchanged. This scoped exception supersedes the contradictory all-voxel foliage rule below for A02 only.
 

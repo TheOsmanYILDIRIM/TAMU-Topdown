@@ -1,5 +1,10 @@
 # Session handoff
 
+## A02 06 ölçek seçimi / A01 hibrit çam hazırlığı — 2026-12-10
+
+- Kullanıcı 05'in daha iyi göründüğünü ancak sabit izometrik açı için 06'nın iki plane ile yeterli olduğunu belirtti. Yetişkin ağacı 4–6 m, taç 2.5–4 m, gövde 20–30 cm; karakter/kamera/arazi ve 5 cm voxel standardı değişmez. Gerçek 06 önizleme kaynağı `voxel3d/data/oak_hybrid_06_scale_preview.json` blob `bf4059e44608f342cd858460d44597a9a9864fb7`, 633 odun/16 küme/32 kart, 4.15 m, mevcut 10 cm ince gövde. 05/06 seçimi gerçek Python render ve ekran kompozisyonuna dayanıyor, Godot değil. Tarifi ve kaynak ölçülerini README'ye kaydettik. Bu commit yalnız kaynak arşivi/üretim kararı; runtime beş küçük A02 varyasyonu ve mevcut çam değiştirilmedi, CI/APK/device ölçümü yapılmadı.
+- Sıradaki A01 çam: aynı hibrit yöntem, iki çapraz kart, mevcut kabuk PNG; kullanıcı iğne dalı PNG üretecek. R gri detay/G iğne-odun maskesi/A alfa; shader ayrı tonlar, mat yarı gerçekçi stil. Doku henüz yok. A01 yeni kaynak/oyun entegrasyonu ve A02 kalın gövde revizyonu açık. Kanonik tamu-topdown-bootstrap rev36 okundu; DirectSync güncel tam vault snapshot olmadan yazılmadı, mükerrer görev yok.
+
 ## V4 arazi dokuları — 2026-12-09
 
 - Kullanıcının gönderdiği yedi doku ve onayladığı toprak V2, TAMU_V4_8_doku.zip içindeki 8 adet 128×128 L8 runtime PNG olarak değişmeden aktarılıyor. Yerel ZIP CRC, piksel formatı, karşılıklı kenar eşitliği ve 128 ortalama (cevher maskesi hariç) doğrulandı. Kaynak orijinaller teslim ZIP'inde korunur.
