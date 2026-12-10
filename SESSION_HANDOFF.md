@@ -2,6 +2,8 @@
 
 ## O01 — V14 ana karakter kaynak entegrasyonu (2026-12-10)
 
+- İlk CI 48646709657: Godot import ve smoke geçti, 9/10 karakter kontrolü geçti; yalnız ağırlık toplamı testi başarısız. Düz zemin stance sapması 0.0000000686 m, reach clamp 0; 20 cm support ve teleport geçti. UNORM16 tamamlayıcı ağırlıklar uygulanarak aynı normalizasyon kontrolü korunur; yeni CI bekleniyor.
+
 - V11/V12/V14 model ve animasyon kaynağı, canlı Godot iskelet, UV ve araziye bağlı adım sistemi için [kaynak sözleşmesi ve yol haritası](voxel3d/README.md#o01--ana-karakter-ve-animasyon-v14). 1271 hücre, 502 üçgen, 15 kemik; GLB/FBX/OBJ, dış mocap ve dış skin dosyası yok. Başlangıç HEAD `73bddfe64a6f4a771257de72856653e58b88cc83`. Kaynak jeneratörü geometri sayımlarını doğruladı; Godot/CI ve fiziksel cihaz henüz doğrulanmadı. Beyin kanonik mevcut görev rev39 okundu; tam snapshot taşınamadığı için DirectSync yazma yapılmadı, yeni görev açılmadı.
 
 ## Söğüt/huş doku kalite revizyonu (2026-12-10)

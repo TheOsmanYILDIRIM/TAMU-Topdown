@@ -21,12 +21,15 @@ func run() -> void:
 	check(actor.rig.get_bone_count()==15,"15 native skeleton joints")
 	check(Character.Data.VOXELS==1271 and is_equal_approx(mesh.get_aabb().size.y,1.55),"1271 cells and 1.55m source height")
 	var weights_ok := true
+	var max_weight_error := 0.0
 	for i: int in range(0,a[Mesh.ARRAY_WEIGHTS].size(),4):
 		var sum := 0.0
 		for j: int in range(4):
 			sum += float(a[Mesh.ARRAY_WEIGHTS][i+j])
 			weights_ok = weights_ok and int(a[Mesh.ARRAY_BONES][i+j])>=0 and int(a[Mesh.ARRAY_BONES][i+j])<15
+		max_weight_error=maxf(max_weight_error,absf(sum-1.0))
 		weights_ok = weights_ok and is_equal_approx(sum,1.0)
+	print("CHARACTER_WEIGHT_MAX_ERROR=",max_weight_error)
 	check(weights_ok,"normalised skin influences")
 	var uv_ok := true
 	for v: Vector2 in a[Mesh.ARRAY_TEX_UV]:

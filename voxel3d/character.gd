@@ -97,7 +97,11 @@ static func source_mesh() -> ArrayMesh:
 			normals.append(n)
 			uv.append(Vector2(float(t[2*i]),float(t[2*i+1]))/256.0)
 			bones.append_array(PackedInt32Array([int(influence.x),int(influence.y),0,0]))
-			weights.append_array(PackedFloat32Array([influence.z,1.0-influence.z,0,0]))
+			# Godot packs weights into UNORM16. Complement integer weights so
+			# the read-back sum is exactly one, including half-weight joints.
+			var w0 := roundi(influence.z*65535.0)
+			var w1 := 65535-w0
+			weights.append_array(PackedFloat32Array([float(w0)/65535.0,float(w1)/65535.0,0,0]))
 		# Godot front faces are clockwise; source quads are counterclockwise.
 		indices.append_array(PackedInt32Array([offset,offset+2,offset+1,offset,offset+3,offset+2]))
 	var arrays := []
