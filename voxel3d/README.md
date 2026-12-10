@@ -2,7 +2,7 @@
 
 ## Planlanan mevsim sistemi (ertelendi)
 
-Kullanıcı kararı ve gelecekteki uygulama notları: [SESSION_HANDOFF.md — Mevsim sistemi](../SESSION_HANDOFF.md#mevsim-sistemi--ertelenmiş-geliştirme-kararı-2026-12-10). Sonbaharda aynı ağaçta karışık doğal yaprak renkleri, kışın kar ve geniş yapraklıların yaprak dökmesi; çam iğnelerini korur. Şimdilik uygulama yok.
+Kullanıcı kararı ve gelecekteki uygulama notları: [SESSION_HANDOFF.md — Mevsim sistemi](../SESSION_HANDOFF.md#mevsim-sistemi--ertelenmiş-geliştirme-kararı-2026-12-10). Sonbaharda aynı ağaçta karışık doğal yaprak renkleri, kışın kar ve geniş yapraklıların yaprak dökmesi; çam iğnelerini korur. Tür başına ortak yaş/sağlık/kuruma sistemi; iklim ve mevsime bağlı akışkan renk/yaprak geçişleri. Ağaç başına her frame simülasyon yok, seyrek veya yüklemede basit hesap ve paylaşılan impostorlar. Şimdilik uygulama yok.
 
 ## Active tree replacement — 2026-12-10 (user approved)
 
