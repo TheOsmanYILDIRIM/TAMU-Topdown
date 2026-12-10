@@ -36,17 +36,21 @@ func run() -> void:
 	for value: Variant in game.world.objects.values():
 		var node := value as StaticBody3D
 		var family := str(node.get_meta("tree_family",""))
-		if not family in Trees.FAMILIES: continue
+		if node.get_meta("kind","")!="tree": continue
+		if family not in Trees.ACTIVE_FAMILIES:
+			valid_trees=false
+			continue
 		families[family] = int(families.get(family,0)) + 1
 		var crown := node.get_node_or_null("VoxelFoliage") as MeshInstance3D
 		var wood := node.get_node_or_null("VoxelWood") as MeshInstance3D
-		if crown == null or wood == null or node.get_meta("voxel_tree_v2","") != family:
+		var visual_id := str(node.get_meta("voxel_tree_v2",""))
+		if crown == null or wood == null or visual_id != Trees.Hybrid.variant(node.get_meta("cell"),family):
 			valid_trees = false
 			continue
-		var data := Trees.source(family)
+		var data := Trees.source(visual_id)
 		if not is_same(crown.mesh,data["foliage"]) or not is_same(wood.mesh,data["wood"]) or crown.scale != Vector3.ONE or wood.scale != Vector3.ONE:
 			valid_trees = false
-	check(families.size()==Trees.FAMILIES.size() and valid_trees,"world uses all five approved cached 5cm voxel trees")
+	check(families.size()==Trees.ACTIVE_FAMILIES.size() and valid_trees,"world uses only both approved cached 5cm hybrid tree families")
 	var rock_families: Dictionary = {}
 	for value: Variant in game.world.objects.values():
 		var body := value as Node3D

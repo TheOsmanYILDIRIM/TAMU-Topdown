@@ -466,22 +466,16 @@ func spawn_object(id: String, kind: String, p: Vector2i, block: bool = true, fam
 	root.add_child(pick)
 	match kind:
 		"tree":
-			# Stable family selection; the first tutorial tree is the broadleaf variant.
-			var family: String = ["oak","pine","autumn","young","old"][posmod(p.x*17+p.y*11,5)]
-			if p==Vector2i(2,0): family="oak"
-			if family_override in VoxelTrees.FAMILIES: family=family_override
-			# New V4 oak appearance only; legacy world and resource IDs remain unchanged.
-			var visual_family := family
-			if family=="oak" and not generator.legacy and not cave:
-				visual_family = VoxelTrees.Hybrid.variant(p)
+			# Preserve resource positions and IDs; both generation modes use only approved A01/A02 visuals.
+			var former: String = ["oak","pine","autumn","young","old"][posmod(p.x*17+p.y*11,5)]
+			if p==Vector2i(2,0): former="oak"
+			if family_override in VoxelTrees.FAMILIES: former=family_override
+			var family := "pine" if former in ["pine","young"] else "oak"
+			var visual_family := VoxelTrees.Hybrid.variant(p,family)
 			tree_canopies[id]=VoxelTrees.spawn(root,visual_family)
-			if family=="pine":
-				shape.size.y=4.0
-				pick.position.y=2.0
-			if family in ["young","old"]:
-				var source_mesh: Mesh = VoxelTrees.source(family)["full"]
-				shape.size.y=source_mesh.get_aabb().size.y
-				pick.position.y=shape.size.y*0.5
+			var source_mesh: Mesh = VoxelTrees.source(visual_family)["full"]
+			shape.size.y=source_mesh.get_aabb().size.y
+			pick.position.y=shape.size.y*0.5
 			root.set_meta("tree_family",family)
 		"stone":
 			var rock_kind: String = "rock_v2_small" if cave else (["rock_v2_small","rock_moss","rock_large","rock_v2_medium"][posmod(p.x*17+p.y*11,4)])

@@ -1,0 +1,21 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+path="res://.godot/imported/hybrid_pine_RG.png-30bca2a04bad296466059653ddf4c8a0.ctex"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://voxel3d/data/hybrid_pine_RG.png"
+dest_files=["res://.godot/imported/hybrid_pine_RG.png-30bca2a04bad296466059653ddf4c8a0.ctex"]
+
+[params]
+
+compress/mode=0
+mipmaps/generate=true
+process/fix_alpha_border=true
+process/premult_alpha=false
+detect_3d/compress_to=0

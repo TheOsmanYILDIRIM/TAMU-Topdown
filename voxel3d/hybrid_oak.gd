@@ -1,6 +1,7 @@
 extends RefCounted
-## A02 visual variants: exact authored 5cm wood and three crossed cards per cluster.
-const VARIANTS := ["oak_hybrid_01", "oak_hybrid_02", "oak_hybrid_03", "oak_hybrid_04", "oak_hybrid_05"]
+## A01/A02 active hybrid trees: authored 5cm wood and two crossed cards per cluster.
+const VARIANTS := ["oak_hybrid_06","pine_hybrid_01","pine_hybrid_02","pine_hybrid_03","pine_hybrid_04","pine_hybrid_05"]
+const PINE_VARIANTS := ["pine_hybrid_01","pine_hybrid_02","pine_hybrid_03","pine_hybrid_04","pine_hybrid_05"]
 const UNIT := 0.05
 const FACE_DIRS := [Vector3i(1,0,0),Vector3i(-1,0,0),Vector3i(0,1,0),Vector3i(0,-1,0),Vector3i(0,0,1),Vector3i(0,0,-1)]
 const FACE_POINTS := [
@@ -14,10 +15,11 @@ const FACE_POINTS := [
 static var cache: Dictionary = {}
 static var bark_material: StandardMaterial3D
 static var leaf_material: StandardMaterial3D
+static var pine_leaf_material: StandardMaterial3D
 
-static func variant(cell: Vector2i) -> String:
-	if cell == Vector2i(2,0): return VARIANTS[0]
-	return VARIANTS[posmod(cell.x*31+cell.y*47, VARIANTS.size())]
+static func variant(cell: Vector2i, family: String = "oak") -> String:
+	if family == "pine": return PINE_VARIANTS[posmod(cell.x*31+cell.y*47, PINE_VARIANTS.size())]
+	return "oak_hybrid_06"
 
 static func read_source(family: String) -> Dictionary:
 	assert(family in VARIANTS)
@@ -47,6 +49,8 @@ static func init_materials() -> void:
 	leaf_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	leaf_material.alpha_scissor_threshold = 0.5
 	leaf_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	pine_leaf_material = leaf_material.duplicate() as StandardMaterial3D
+	pine_leaf_material.albedo_texture = preload("res://voxel3d/data/hybrid_pine_leaf.png")
 
 static func add_quad(tool: SurfaceTool, points: Array[Vector3], normal: Vector3, uv: Array[Vector2]) -> void:
 	# Godot uses clockwise front-face winding (glTF uses counterclockwise).
@@ -81,7 +85,7 @@ static func source(family: String) -> Dictionary:
 	var wood := wood_tool.commit()
 	var leaf_tool := SurfaceTool.new()
 	leaf_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	leaf_tool.set_material(leaf_material)
+	leaf_tool.set_material(pine_leaf_material if family in PINE_VARIANTS else leaf_material)
 	for cluster: Dictionary in data["leaf_clusters"]:
 		var anchor := v3(cluster["anchor_m"])
 		var axis := v3(cluster["axis"]).normalized()
@@ -89,9 +93,9 @@ static func source(family: String) -> Dictionary:
 		var other := axis.cross(basis)
 		var w := float(cluster["width_m"])
 		var h := float(cluster["height_m"])
-		assert(int(cluster["planes"]) == 3)
-		for k: int in range(3):
-			var t := float(cluster["rotation_rad"]) + k*PI/3.0
+		assert(int(cluster["planes"]) == 2)
+		for k: int in range(2):
+			var t := float(cluster["rotation_rad"]) + k*PI/2.0
 			var u := basis*cos(t)+other*sin(t)
 			var points: Array[Vector3] = [anchor-u*w*0.5, anchor+u*w*0.5, anchor+u*w*0.5+axis*h, anchor-u*w*0.5+axis*h]
 			var uv: Array[Vector2] = [Vector2(0,1),Vector2(1,1),Vector2(1,0),Vector2(0,0)]

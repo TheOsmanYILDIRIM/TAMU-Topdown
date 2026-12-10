@@ -210,7 +210,7 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	world.player_cell = spawn
 	world.rebuild_navigation()
 	world.rebuild_decor()
-	if VoxelTrees.baked.size()==VoxelTrees.FAMILIES.size():
+	if VoxelTrees.baked.size()==VoxelTrees.BAKE_FAMILIES.size():
 		world.refresh_tree_impostors()
 	camera_follow()
 	ready_world = true
@@ -228,8 +228,8 @@ func populate() -> void:
 	# Show the newly approved assets close to the starter area, using normal stable resource IDs.
 	if region == "surface":
 		var candidates: Array[Vector2i] = [Vector2i(-2,-2),Vector2i(3,-2),Vector2i(-3,2),Vector2i(2,3),Vector2i(-4,1),Vector2i(4,-1),Vector2i(-4,-2),Vector2i(3,4),Vector2i(4,-3),Vector2i(-4,3)]
-		var starter: Array = [["tree","young"],["tree","old"],["stone","rock_v2_small"]]
-		if not legacy_generation: starter.append_array([["tree","pine"],["tree","autumn"]])
+		var starter: Array = [["tree","pine"],["tree","oak"],["stone","rock_v2_small"]]
+		if not legacy_generation: starter.append_array([["tree","pine"],["tree","oak"]])
 		for entry: Array in starter:
 			for p: Vector2i in candidates:
 				if not world.passable(p) or not world.dry(p) or world.occupied.has(p): continue

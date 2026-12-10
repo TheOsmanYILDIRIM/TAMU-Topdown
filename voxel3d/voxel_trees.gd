@@ -7,9 +7,10 @@ const Autumn = preload("res://voxel3d/data/a03_autumn.gd")
 const Young = preload("res://voxel3d/data/a04_young.gd")
 const Old = preload("res://voxel3d/data/a05_old_tree.gd")
 const Hybrid = preload("res://voxel3d/hybrid_oak.gd")
+# Historical voxel models are retained solely as regression/source fixtures.
 const FAMILIES := ["pine","oak","autumn","young","old"]
-# Stable gameplay species remain unchanged; each visual variant has an independent bake/cache key.
-const BAKE_FAMILIES := ["pine","oak","autumn","young","old", "oak_hybrid_01", "oak_hybrid_02", "oak_hybrid_03", "oak_hybrid_04", "oak_hybrid_05"]
+const ACTIVE_FAMILIES := ["pine","oak"]
+const BAKE_FAMILIES := ["oak_hybrid_06","pine_hybrid_01","pine_hybrid_02","pine_hybrid_03","pine_hybrid_04","pine_hybrid_05"]
 const VIEW_DIR := Vector3(17, 16.9, 17)
 # Match the surface game's full daylight instead of a brighter studio bake.
 const BAKE_LIGHT := Vector3(-66, -40, 0)

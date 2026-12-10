@@ -1,5 +1,9 @@
 # Session handoff
 
+## A01/A02 nihai hibrit ağaç entegrasyonu — 2026-12-10
+
+- Kullanıcı iki aileyi onayladı ve önceki ağaçları kaldırmayı istedi. A01 V3 beş varyasyonu (1794/1776/1162/1802/2385 wood cells; 65/61/65/65/67 iki-kart kümesi); A02 06 kaynak 633 → 923 hücre, 4×4 (20 cm) ana gövde, 16 küme / 32 plane, taç ankrajları değişmedi. Çam 768×1024 onaylı renkli RGBA ve ortak kabuk; RG kanal dokusu ayrı kaynak olarak saklanır. `hybrid_pine_generate.py` ve `hybrid_pine_material.py` kaynak arşivi: orijinal ZIP dizininde generate.py/material.py adları ve bark.png/pine_RG_original.png girişleriyle çalıştırılır. Minified JSON yalnız biçim değişikliği; tüm koordinat, semantik wood_parts ve kartlar korunur. Aktif dünya iki aileye dönüştürüldü; beş eski küçük hibrit meşe JSON'u kaldırıldı, eski tam voxel kaynaklar yalnız regresyon testleri için tutuldu. Konum, resource ID, save ve nav korunur. Altı gerçek mesh'ten impostor bake; pick yüksekliği actual AABB. Godot CI/APK doğrulaması bu commit için henüz tamamlanmadı. Kanonik görev rev36 okundu, DirectSync snapshot engeli açık.
+
 ## A02 06 ölçek seçimi / A01 hibrit çam hazırlığı — 2026-12-10
 
 - Kullanıcı 05'in daha iyi göründüğünü ancak sabit izometrik açı için 06'nın iki plane ile yeterli olduğunu belirtti. Yetişkin ağacı 4–6 m, taç 2.5–4 m, gövde 20–30 cm; karakter/kamera/arazi ve 5 cm voxel standardı değişmez. Gerçek 06 önizleme kaynağı `voxel3d/data/oak_hybrid_06_scale_preview.json` blob `bf4059e44608f342cd858460d44597a9a9864fb7`, 633 odun/16 küme/32 kart, 4.15 m, mevcut 10 cm ince gövde. 05/06 seçimi gerçek Python render ve ekran kompozisyonuna dayanıyor, Godot değil. Tarifi ve kaynak ölçülerini README'ye kaydettik. Bu commit yalnız kaynak arşivi/üretim kararı; runtime beş küçük A02 varyasyonu ve mevcut çam değiştirilmedi, CI/APK/device ölçümü yapılmadı.

@@ -45,6 +45,7 @@ func capture() -> void:
 				return
 			var families: Dictionary = {}
 			var hybrid_count := 0
+			var pine_count := 0
 			var installed := 0
 			var active := 0
 			for value: Variant in game.world.objects.values():
@@ -59,12 +60,12 @@ func capture() -> void:
 				var species := str(body.get_meta("tree_family",""))
 				var visual_id := str(body.get_meta("voxel_tree_v2"))
 				families[species] = true
-				if species=="oak" and not game.legacy_generation:
-					if visual_id not in Trees.Hybrid.VARIANTS or visual_id != Trees.Hybrid.variant(body.get_meta("cell")):
-						push_error("CAPTURE_FAILED incorrect oak visual variant")
-						quit(1)
-						return
-					hybrid_count += 1
+				if species not in Trees.ACTIVE_FAMILIES or visual_id not in Trees.BAKE_FAMILIES or visual_id != Trees.Hybrid.variant(body.get_meta("cell"),species):
+					push_error("CAPTURE_FAILED obsolete or incorrect tree visual variant")
+					quit(1)
+					return
+				if species=="oak": hybrid_count += 1
+				else: pine_count += 1
 				installed += 1
 				if not bool(body.get_meta("voxel_canopy_hidden",false)):
 					active += 1
@@ -81,7 +82,7 @@ func capture() -> void:
 					quit(1)
 					return
 				actual += color_node.multimesh.visible_instance_count
-			if families.size() != Trees.FAMILIES.size() or installed!=game.world.tree_impostor_total or active!=actual or active!=game.world.tree_impostor_count or game.world.tree_batches.size()>=installed:
+			if families.size() != Trees.ACTIVE_FAMILIES.size() or installed!=game.world.tree_impostor_total or active!=actual or active!=game.world.tree_impostor_count or game.world.tree_batches.size()>=installed:
 
 				push_error("CAPTURE_FAILED missing species")
 				quit(1)
@@ -101,11 +102,12 @@ func capture() -> void:
 						quit(1)
 						return
 			print("TAMU_WORLD_IMPOSTORS ",active,"/",installed," batches=",game.world.tree_batches.size()," origin=",Trees.bake_origin)
-			if not game.legacy_generation and hybrid_count==0:
-				push_error("CAPTURE_FAILED no hybrid oak instances")
+			if hybrid_count==0 or pine_count==0:
+				push_error("CAPTURE_FAILED missing hybrid family")
 				quit(1)
 				return
 			print("TAMU_HYBRID_OAK_WORLD_OK ",hybrid_count)
+			print("TAMU_HYBRID_PINE_WORLD_OK ",pine_count)
 			print("TAMU_APPROVED_WORLD_TREES_OK")
 			var rock_families: Dictionary = {}
 			for value: Variant in game.world.objects.values():

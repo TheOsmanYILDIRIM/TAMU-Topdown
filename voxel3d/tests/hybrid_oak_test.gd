@@ -10,14 +10,15 @@ func check(ok: bool, label: String) -> void:
 func _initialize() -> void:
 	call_deferred("run")
 func run() -> void:
-	var counts := [396,368,341,388,411]
-	var clusters := [49,47,46,46,49]
+	var counts := [923,1794,1776,1162,1802,2385]
+	var clusters := [16,65,61,65,65,67]
 	var seen: Dictionary = {}
 	for x: int in range(-20,21):
 		for y: int in range(-20,21):
-			if posmod(x*17+y*11,5)==0:
-				seen[Hybrid.variant(Vector2i(x,y))]=true
-	check(seen.size()==5,"all five A02 visual variants reachable by normal oak distribution")
+			if posmod(x*17+y*11,5) in [1,3]:
+				seen[Hybrid.variant(Vector2i(x,y),"pine")]=true
+	check(seen.size()==5,"all five A01 visual variants reachable by normal pine distribution")
+	check(Hybrid.variant(Vector2i.ZERO,"oak")=="oak_hybrid_06" and Trees.BAKE_FAMILIES.size()==6,"only six approved active impostor models")
 	for i: int in range(Hybrid.VARIANTS.size()):
 		var family: String = Hybrid.VARIANTS[i]
 		var data := Hybrid.read_source(family)
@@ -28,6 +29,24 @@ func run() -> void:
 		var cells: Dictionary = {}
 		for row: Array in data["wood_voxels"]:
 			cells[Vector3i(int(row[0]),int(row[1]),int(row[2]))]=true
+		var connected: Dictionary = {}
+		var first: Vector3i = cells.keys()[0]
+		var queue: Array[Vector3i] = [first]
+		connected[first] = true
+		var cursor := 0
+		while cursor<queue.size():
+			var cell := queue[cursor]
+			cursor+=1
+			for dir: Vector3i in Hybrid.FACE_DIRS:
+				var next := cell+dir
+				if cells.has(next) and not connected.has(next):
+					connected[next]=true
+					queue.append(next)
+		check(connected.size()==cells.size() and cells.size()==data["wood_voxels"].size(),family+" unique face-connected wood")
+		var valid_cards := true
+		for cluster: Dictionary in data["leaf_clusters"]:
+			if int(cluster["planes"])!=2 or absf(Hybrid.v3(cluster["axis"]).length()-1.0)>0.001: valid_cards=false
+		check(valid_cards,family+" exact normalized two-card source")
 		var faces := 0
 		for key: Variant in cells:
 			var p: Vector3i = key
@@ -38,8 +57,10 @@ func run() -> void:
 		var wi: PackedInt32Array = wood_arrays[Mesh.ARRAY_INDEX]
 		var li: PackedInt32Array = leaf_arrays[Mesh.ARRAY_INDEX]
 		check(cells.size()==counts[i] and data["leaf_clusters"].size()==clusters[i],family+" exact authored source")
-		check(wi.size()==faces*6 and li.size()==clusters[i]*3*6,family+" exposed wood faces and exact three-card clusters")
+		check(wi.size()==faces*6 and li.size()==clusters[i]*2*6,family+" exposed wood faces and exact two-card clusters")
 		check(full.get_surface_count()==2 and is_zero_approx(full.get_aabb().position.y) and is_same(Trees.source(family)["full"],full),family+" correct pivot and cached two surfaces")
+		var expected_height: Array[float] = [4.15,5.24,6.14,4.29,5.54,5.94]
+		check(absf(full.get_aabb().size.y-expected_height[i])<0.03,family+" authored height")
 		var material := leaves.surface_get_material(0) as StandardMaterial3D
 		check(material != null and material.transparency==BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR and material.cull_mode==BaseMaterial3D.CULL_DISABLED,family+" double-sided alpha cutout")
 		for mesh: ArrayMesh in [wood,leaves]:
@@ -51,5 +72,5 @@ func run() -> void:
 			for j: int in range(0,idx.size(),3):
 				if (p[idx[j+2]]-p[idx[j]]).cross(p[idx[j+1]]-p[idx[j]]).normalized().dot(n[idx[j]]) < 0.99: valid=false
 			check(valid,family+" clockwise winding and normals")
-	print("TAMU_HYBRID_OAK_FAILURES=",failures)
+	print("TAMU_HYBRID_TREE_FAILURES=",failures)
 	quit(1 if failures else 0)

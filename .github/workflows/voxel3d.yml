@@ -46,12 +46,8 @@ jobs:
           grep -F 'CAPTURE_OK cave' "$RUNNER_TEMP/visual.log"
           grep -F 'TAMU_APPROVED_WORLD_TREES_OK' "$RUNNER_TEMP/visual.log"
           grep -F 'TAMU_HYBRID_OAK_WORLD_OK' "$RUNNER_TEMP/visual.log"
-          for family in oak_hybrid_01 oak_hybrid_02 oak_hybrid_03 oak_hybrid_04 oak_hybrid_05; do test -s "voxel-captures/$family-approved.png"; done
-          test -s voxel-captures/pine-approved.png
-          test -s voxel-captures/oak-approved.png
-          test -s voxel-captures/autumn-approved.png
-          test -s voxel-captures/young-approved.png
-          test -s voxel-captures/old-approved.png
+          grep -F 'TAMU_HYBRID_PINE_WORLD_OK' "$RUNNER_TEMP/visual.log"
+          for family in oak_hybrid_06 pine_hybrid_01 pine_hybrid_02 pine_hybrid_03 pine_hybrid_04 pine_hybrid_05; do test -s "voxel-captures/$family-approved.png"; done
           test -s voxel-captures/rock_v2_small-approved.png
           test -s voxel-captures/rock_v2_medium-approved.png
           grep -F 'TAMU_APPROVED_WORLD_ROCKS_OK' "$RUNNER_TEMP/visual.log"
@@ -68,6 +64,7 @@ jobs:
           grep -F 'TAMU_APPROVED_WORLD_ROCKS_OK' "$RUNNER_TEMP/packaged-visual.log"
           grep -F 'TAMU_APPROVED_WORLD_TREES_OK' "$RUNNER_TEMP/packaged-visual.log"
           grep -F 'TAMU_HYBRID_OAK_WORLD_OK' "$RUNNER_TEMP/packaged-visual.log"
+          grep -F 'TAMU_HYBRID_PINE_WORLD_OK' "$RUNNER_TEMP/packaged-visual.log"
           grep -F 'CAPTURE_OK cave' "$RUNNER_TEMP/packaged-visual.log"
           if grep -E 'SCRIPT ERROR|Parse Error|SHADER ERROR|CAPTURE_FAILED' "$RUNNER_TEMP/packaged-visual.log"; then exit 1; fi
       - uses: actions/upload-artifact@v4
@@ -156,7 +153,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p voxel3d/baked
-          for family in pine oak autumn young old oak_hybrid_01 oak_hybrid_02 oak_hybrid_03 oak_hybrid_04 oak_hybrid_05; do
+          for family in oak_hybrid_06 pine_hybrid_01 pine_hybrid_02 pine_hybrid_03 pine_hybrid_04 pine_hybrid_05; do
             for kind in color shadow; do
               test -s "$RUNNER_TEMP/tamu-visual/baked/$family-$kind.res"
               cp "$RUNNER_TEMP/tamu-visual/baked/$family-$kind.res" voxel3d/baked/
@@ -173,7 +170,7 @@ jobs:
           fi
           test -s "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk"
           unzip -t "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" >/dev/null
-          for family in pine oak autumn young old oak_hybrid_01 oak_hybrid_02 oak_hybrid_03 oak_hybrid_04 oak_hybrid_05; do
+          for family in oak_hybrid_06 pine_hybrid_01 pine_hybrid_02 pine_hybrid_03 pine_hybrid_04 pine_hybrid_05; do
             for kind in color shadow; do
               resource="voxel3d/baked/$family-$kind.res"
               unzip -p "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" "assets/$resource" | cmp - "$resource"
