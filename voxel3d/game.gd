@@ -275,6 +275,10 @@ func populate_fallen(protected: Vector2i) -> void:
 		var anchor := anchors[slot]
 		var species: String = ["oak","pine","birch","willow"][slot]
 		var family := VoxelTrees.Hybrid.variant(anchor,species)
+		# Keep established mature oak/pine deadwood sources stable for saves.
+		var adult_index := posmod(anchor.x*31+anchor.y*47,5)
+		if species=="oak": family=VoxelTrees.Hybrid.OAK_VARIANTS[adult_index]
+		if species=="pine": family=VoxelTrees.Hybrid.PINE_VARIANTS[adult_index]
 		var placed := false
 		for attempt: int in range(4):
 			var turn := posmod(slot+attempt,4)

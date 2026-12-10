@@ -10,7 +10,7 @@ func check(ok: bool, label: String) -> void:
 func _initialize() -> void:
 	call_deferred("run")
 func run() -> void:
-	check(Hybrid.AGE_VARIANTS.size()==40 and Trees.BAKE_FAMILIES.size()==50,"forty new age geometries and fifty bakes")
+	check(Hybrid.AGE_VARIANTS.size()==70 and Trees.BAKE_FAMILIES.size()==80,"seventy age keys and eighty bakes")
 	for species: String in ["willow","birch"]:
 		var seen: Dictionary = {}
 		for x: int in range(-20,21):

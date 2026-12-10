@@ -3,8 +3,8 @@ extends RefCounted
 const VARIANTS := ["oak_hybrid_06","oak_hybrid_07","oak_hybrid_08","oak_hybrid_09","oak_hybrid_10","pine_hybrid_01","pine_hybrid_02","pine_hybrid_03","pine_hybrid_04","pine_hybrid_05"]
 const OAK_VARIANTS := ["oak_hybrid_06","oak_hybrid_07","oak_hybrid_08","oak_hybrid_09","oak_hybrid_10"]
 const PINE_VARIANTS := ["pine_hybrid_01","pine_hybrid_02","pine_hybrid_03","pine_hybrid_04","pine_hybrid_05"]
-const AGE_VARIANTS := ["willow_01_age0","willow_01_age1","willow_01_age2","willow_01_age3","willow_02_age0","willow_02_age1","willow_02_age2","willow_02_age3","willow_03_age0","willow_03_age1","willow_03_age2","willow_03_age3","willow_04_age0","willow_04_age1","willow_04_age2","willow_04_age3","willow_05_age0","willow_05_age1","willow_05_age2","willow_05_age3","birch_01_age0","birch_01_age1","birch_01_age2","birch_01_age3","birch_02_age0","birch_02_age1","birch_02_age2","birch_02_age3","birch_03_age0","birch_03_age1","birch_03_age2","birch_03_age3","birch_04_age0","birch_04_age1","birch_04_age2","birch_04_age3","birch_05_age0","birch_05_age1","birch_05_age2","birch_05_age3"]
-const ALL_VARIANTS := ["oak_hybrid_06","oak_hybrid_07","oak_hybrid_08","oak_hybrid_09","oak_hybrid_10","pine_hybrid_01","pine_hybrid_02","pine_hybrid_03","pine_hybrid_04","pine_hybrid_05","willow_01_age0","willow_01_age1","willow_01_age2","willow_01_age3","willow_02_age0","willow_02_age1","willow_02_age2","willow_02_age3","willow_03_age0","willow_03_age1","willow_03_age2","willow_03_age3","willow_04_age0","willow_04_age1","willow_04_age2","willow_04_age3","willow_05_age0","willow_05_age1","willow_05_age2","willow_05_age3","birch_01_age0","birch_01_age1","birch_01_age2","birch_01_age3","birch_02_age0","birch_02_age1","birch_02_age2","birch_02_age3","birch_03_age0","birch_03_age1","birch_03_age2","birch_03_age3","birch_04_age0","birch_04_age1","birch_04_age2","birch_04_age3","birch_05_age0","birch_05_age1","birch_05_age2","birch_05_age3"]
+const AGE_VARIANTS := ["willow_01_age0","willow_01_age1","willow_01_age2","willow_01_age3","willow_02_age0","willow_02_age1","willow_02_age2","willow_02_age3","willow_03_age0","willow_03_age1","willow_03_age2","willow_03_age3","willow_04_age0","willow_04_age1","willow_04_age2","willow_04_age3","willow_05_age0","willow_05_age1","willow_05_age2","willow_05_age3","birch_01_age0","birch_01_age1","birch_01_age2","birch_01_age3","birch_02_age0","birch_02_age1","birch_02_age2","birch_02_age3","birch_03_age0","birch_03_age1","birch_03_age2","birch_03_age3","birch_04_age0","birch_04_age1","birch_04_age2","birch_04_age3","birch_05_age0","birch_05_age1","birch_05_age2","birch_05_age3","oak_01_age0","oak_01_age1","oak_01_age3","oak_02_age0","oak_02_age1","oak_02_age3","oak_03_age0","oak_03_age1","oak_03_age3","oak_04_age0","oak_04_age1","oak_04_age3","oak_05_age0","oak_05_age1","oak_05_age3","pine_01_age0","pine_01_age1","pine_01_age3","pine_02_age0","pine_02_age1","pine_02_age3","pine_03_age0","pine_03_age1","pine_03_age3","pine_04_age0","pine_04_age1","pine_04_age3","pine_05_age0","pine_05_age1","pine_05_age3"]
+const ALL_VARIANTS := ["oak_hybrid_06","oak_hybrid_07","oak_hybrid_08","oak_hybrid_09","oak_hybrid_10","pine_hybrid_01","pine_hybrid_02","pine_hybrid_03","pine_hybrid_04","pine_hybrid_05","willow_01_age0","willow_01_age1","willow_01_age2","willow_01_age3","willow_02_age0","willow_02_age1","willow_02_age2","willow_02_age3","willow_03_age0","willow_03_age1","willow_03_age2","willow_03_age3","willow_04_age0","willow_04_age1","willow_04_age2","willow_04_age3","willow_05_age0","willow_05_age1","willow_05_age2","willow_05_age3","birch_01_age0","birch_01_age1","birch_01_age2","birch_01_age3","birch_02_age0","birch_02_age1","birch_02_age2","birch_02_age3","birch_03_age0","birch_03_age1","birch_03_age2","birch_03_age3","birch_04_age0","birch_04_age1","birch_04_age2","birch_04_age3","birch_05_age0","birch_05_age1","birch_05_age2","birch_05_age3","oak_01_age0","oak_01_age1","oak_01_age3","oak_02_age0","oak_02_age1","oak_02_age3","oak_03_age0","oak_03_age1","oak_03_age3","oak_04_age0","oak_04_age1","oak_04_age3","oak_05_age0","oak_05_age1","oak_05_age3","pine_01_age0","pine_01_age1","pine_01_age3","pine_02_age0","pine_02_age1","pine_02_age3","pine_03_age0","pine_03_age1","pine_03_age3","pine_04_age0","pine_04_age1","pine_04_age3","pine_05_age0","pine_05_age1","pine_05_age3"]
 const UNIT := 0.05
 const FACE_DIRS := [Vector3i(1,0,0),Vector3i(-1,0,0),Vector3i(0,1,0),Vector3i(0,-1,0),Vector3i(0,0,1),Vector3i(0,0,-1)]
 const FACE_POINTS := [
@@ -22,11 +22,14 @@ static var pine_leaf_material: StandardMaterial3D
 static var species_materials: Dictionary = {}
 
 static func variant(cell: Vector2i, family: String = "oak") -> String:
-	if family in ["willow","birch"]:
+	if family in ["willow","birch","oak","pine"]:
+		if family=="oak" and cell==Vector2i(2,0): return OAK_VARIANTS[0]
 		# Independent deterministic age and variant; age is a visual stage, not a new species.
 		var v := 1 + posmod(cell.x*31+cell.y*47,5)
 		var stage_roll := posmod(cell.x*73+cell.y*19+cell.x*cell.y*37+floori(float(cell.x)/5.0)*17+floori(float(cell.y)/5.0)*29,10)
 		var stage := 0 if stage_roll==0 else (1 if stage_roll<4 else (2 if stage_roll<8 else 3))
+		if stage==2 and family=="oak": return OAK_VARIANTS[v-1]
+		if stage==2 and family=="pine": return PINE_VARIANTS[v-1]
 		return "%s_%02d_age%d" % [family,v,stage]
 	if family == "pine": return PINE_VARIANTS[posmod(cell.x*31+cell.y*47, PINE_VARIANTS.size())]
 	if cell == Vector2i(2,0): return OAK_VARIANTS[0]
@@ -110,7 +113,7 @@ static func source(family: String) -> Dictionary:
 	for row: Array in data["wood_voxels"]:
 		cells[Vector3i(int(row[0]),int(row[1]),int(row[2]))] = true
 	var species := "willow" if family.begins_with("willow_") else ("birch" if family.begins_with("birch_") else "")
-	var leaves: StandardMaterial3D = (pine_leaf_material if family in PINE_VARIANTS else leaf_material) if species.is_empty() else species_materials[species]["leaf"]
+	var leaves: StandardMaterial3D = (pine_leaf_material if family.begins_with("pine_") else leaf_material) if species.is_empty() else species_materials[species]["leaf"]
 	var wood := build_wood(family,cells)
 	var leaf_tool := SurfaceTool.new()
 	leaf_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
