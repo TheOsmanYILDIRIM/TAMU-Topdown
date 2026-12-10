@@ -1,5 +1,9 @@
 # Session handoff
 
+## O01 — V14 ana karakter kaynak entegrasyonu (2026-12-10)
+
+- V11/V12/V14 model ve animasyon kaynağı, canlı Godot iskelet, UV ve araziye bağlı adım sistemi için [kaynak sözleşmesi ve yol haritası](voxel3d/README.md#o01--ana-karakter-ve-animasyon-v14). 1271 hücre, 502 üçgen, 15 kemik; GLB/FBX/OBJ, dış mocap ve dış skin dosyası yok. Başlangıç HEAD `73bddfe64a6f4a771257de72856653e58b88cc83`. Kaynak jeneratörü geometri sayımlarını doğruladı; Godot/CI ve fiziksel cihaz henüz doğrulanmadı. Beyin kanonik mevcut görev rev39 okundu; tam snapshot taşınamadığı için DirectSync yazma yapılmadı, yeni görev açılmadı.
+
 ## Söğüt/huş doku kalite revizyonu (2026-12-10)
 
 - Kullanıcı onaylı yeni kabuklar (1254×1254), orijinal RG yaprak maskeleri (söğüt 1024×1536, huş 1199×1312) ve aynı çözünürlükte doğal renkli yapraklar aktarıldı. Söğüt kabuk özgün PNG, huş kabuk önizlemedeki kayıpsız RGB (tam opak alfa kaldırıldı). RG alfa birebir korunur; renk üretim tarifi `recolor_tree_rg.py`. Maskeler kaynak olarak saklanır, APK'ya girmez; doğal renkli yapraklar ve kabuklar gerçek mesh, devrilmiş ağaç, dal ve impostor bake için kullanılır. 40 söğüt/huş renk impostoru: fidan/genç 512², yetişkin/yaşlı 1024²; gölge 256². Diğer 40 renk/gölge ve tüm geometriler değişmedi. Android'de redundant CPU Image saklanmaz; fiziksel bellek/FPS ölçümü ayrı. CI ve APK doğrulaması bekleniyor.
@@ -185,7 +189,7 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 
 | ID | Model | V2 durum | Mevcut kaynak / not | Sahip |
 |---|---|---|---|---|
-| O01 | Oyuncu Core | queued | game.gd geçici Core sphere | — |
+| O01 | Oyuncu ana karakter (V14; Core legacy) | integration_pending_verification | character.gd, character_data.gd, data/character_generate.js, game.gd | Godot/CI + cihaz görsel/FPS doğrulaması |
 | O02 | Kazma | queued | — | — |
 | O03 | Balta | queued | — | — |
 | O04 | Çekiç | queued | — | — |

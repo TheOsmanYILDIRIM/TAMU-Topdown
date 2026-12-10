@@ -1,6 +1,7 @@
 extends Node3D
 const World = preload("res://voxel3d/world.gd")
 const VoxelTrees = preload("res://voxel3d/voxel_trees.gd")
+const CharacterVisual = preload("res://voxel3d/character.gd")
 const S = preload("res://voxel3d/scale.gd")
 const Rules = preload("res://voxel3d/world_rules.gd")
 const Inventory = preload("res://scripts/inventory_bridge.gd")
@@ -18,6 +19,7 @@ var world: World
 var legacy_generation := false
 var player := Node3D.new()
 var player_visual: Node3D
+var player_character: CharacterVisual
 var motion_previous := Vector3.ZERO
 var visual_height := 0.0
 var camera_focus := Vector3.ZERO
@@ -164,35 +166,40 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 		child.free()
 	player_visual = Node3D.new()
 	player.add_child(player_visual)
-	# Minimal recognisable TAMU core, not final character art.
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.38
-	sphere.height = 0.76
-	sphere.radial_segments = 12
-	sphere.rings = 6
-	var mesh := MeshInstance3D.new()
-	mesh.mesh = sphere
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("#53616a")
-	mat.roughness = 0.65
-	mesh.material_override = mat
-	mesh.position.y = 0.8
-	player_visual.add_child(mesh)
-	var core := MeshInstance3D.new()
-	var inner := SphereMesh.new()
-	inner.radius=0.24
-	inner.height=0.48
-	inner.radial_segments=12
-	inner.rings=6
-	core.mesh=inner
-	var glow := StandardMaterial3D.new()
-	glow.albedo_color=Color("#67d9dd")
-	glow.emission_enabled=true
-	glow.emission=Color("#3ebbc9")
-	glow.emission_energy_multiplier=0.65
-	core.material_override=glow
-	core.position=Vector3(0.23,0.89,0.23)
-	player_visual.add_child(core)
+	player_character = null
+	if legacy_generation:
+		# Minimal recognisable TAMU core, not final character art.
+		var sphere := SphereMesh.new()
+		sphere.radius = 0.38
+		sphere.height = 0.76
+		sphere.radial_segments = 12
+		sphere.rings = 6
+		var mesh := MeshInstance3D.new()
+		mesh.mesh = sphere
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color("#53616a")
+		mat.roughness = 0.65
+		mesh.material_override = mat
+		mesh.position.y = 0.8
+		player_visual.add_child(mesh)
+		var core := MeshInstance3D.new()
+		var inner := SphereMesh.new()
+		inner.radius=0.24
+		inner.height=0.48
+		inner.radial_segments=12
+		inner.rings=6
+		core.mesh=inner
+		var glow := StandardMaterial3D.new()
+		glow.albedo_color=Color("#67d9dd")
+		glow.emission_enabled=true
+		glow.emission=Color("#3ebbc9")
+		glow.emission_energy_multiplier=0.65
+		core.material_override=glow
+		core.position=Vector3(0.23,0.89,0.23)
+		player_visual.add_child(core)
+	else:
+		player_character = CharacterVisual.new()
+		player_visual.add_child(player_character)
 	if next=="cave" and not legacy_generation:
 		var lamp := OmniLight3D.new()
 		lamp.light_color=Color("#d2deea")
@@ -359,6 +366,8 @@ func camera_follow() -> void:
 	motion_previous = player.position
 	visual_height = player.position.y
 	player_visual.position = Vector3.ZERO
+	if is_instance_valid(player_character):
+		player_character.reset_motion(player.position,Callable(world,"surface_y_at"))
 	camera_focus = player.position
 	camera.position = camera_focus + region_camera_offset()
 	camera.look_at(camera_focus + Vector3(0,0.5,0), Vector3.UP)
@@ -392,6 +401,8 @@ func render_motion(delta: float, fraction: float) -> void:
 	visual_height = smooth_ground_height(visual_height,pose,delta)
 	pose.y = visual_height
 	player_visual.position = pose-player.position
+	if is_instance_valid(player_character) and not paused_game and not death:
+		player_character.advance(pose,delta,Callable(world,"surface_y_at"))
 	if is_instance_valid(enemy) and is_instance_valid(enemy_visual):
 		var enemy_pose := enemy_previous.lerp(enemy.position,alpha)
 		enemy_visual_height = smooth_ground_height(enemy_visual_height,enemy_pose,delta)

@@ -35,6 +35,10 @@ jobs:
         run: |
           set -euo pipefail
           node voxel3d/data/sapling_standard_generate.js --check
+          node voxel3d/data/character_generate.js --check
+          timeout 75 godot --headless --path . -s res://voxel3d/tests/character_test.gd 2>&1 | tee "$RUNNER_TEMP/character_test.log"
+          grep -F 'CHARACTER_FAILURES=0' "$RUNNER_TEMP/character_test.log"
+          if grep -E 'SCRIPT ERROR|Parse Error|FAIL:' "$RUNNER_TEMP/character_test.log"; then exit 1; fi
           for script in models_test bark_test texture_budget pine_test tree_volume_test rock_test a01_pine_test a02_oak_test a03_autumn_test a04_young_test new_nature_test hybrid_oak_test age_trees_test oak_pine_ages_test sapling_standard_test tree_texture_quality_test fallen_trees_test branches_test; do
             timeout 150 godot --headless --path . -s "res://voxel3d/tests/${script}.gd" 2>&1 | tee "$RUNNER_TEMP/${script}.log"
             if grep -E 'SCRIPT ERROR|Parse Error|FAIL:|SHADER ERROR' "$RUNNER_TEMP/${script}.log"; then exit 1; fi
