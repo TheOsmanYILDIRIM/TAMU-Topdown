@@ -2,9 +2,11 @@
 
 ## O01 — V14 ana karakter kaynak entegrasyonu (2026-12-10)
 
-- İlk CI 48646709657: Godot import ve smoke geçti, 9/10 karakter kontrolü geçti; yalnız ağırlık toplamı testi başarısız. Düz zemin stance sapması 0.0000000686 m, reach clamp 0; 20 cm support ve teleport geçti. UNORM16 tamamlayıcı ağırlıklar uygulanarak aynı normalizasyon kontrolü korunur; yeni CI bekleniyor.
+- İlk CI 48646709657: Godot import ve smoke geçti, 9/10 karakter kontrolü geçti; yalnız ağırlık toplamı testi başarısız. Düz zemin stance sapması 0.0000000686 m, reach clamp 0; 20 cm support ve teleport geçti. UNORM16 tamamlayıcı ağırlıklar uygulanarak aynı normalizasyon kontrolü korundu; sonraki CI başarılı.
 
-- V11/V12/V14 model ve animasyon kaynağı, canlı Godot iskelet, UV ve araziye bağlı adım sistemi için [kaynak sözleşmesi ve yol haritası](voxel3d/README.md#o01--ana-karakter-ve-animasyon-v14). 1271 hücre, 502 üçgen, 15 kemik; GLB/FBX/OBJ, dış mocap ve dış skin dosyası yok. Başlangıç HEAD `73bddfe64a6f4a771257de72856653e58b88cc83`. Kaynak jeneratörü geometri sayımlarını doğruladı; Godot/CI ve fiziksel cihaz henüz doğrulanmadı. Beyin kanonik mevcut görev rev39 okundu; tam snapshot taşınamadığı için DirectSync yazma yapılmadı, yeni görev açılmadı.
+- V11/V12/V14 model ve animasyon kaynağı, canlı Godot iskelet, UV ve araziye bağlı adım sistemi için [kaynak sözleşmesi ve yol haritası](voxel3d/README.md#o01--ana-karakter-ve-animasyon-v14). 1271 hücre, 502 üçgen, 15 kemik; GLB/FBX/OBJ, dış mocap ve dış skin dosyası yok. Başlangıç HEAD `73bddfe64a6f4a771257de72856653e58b88cc83`. Kaynak jeneratörü geometri sayımlarını doğruladı; V12/V14 kaynak quad/UV kanonik FNV karşılaştırması eşleşti (`e48bf3e4a5cb4305`, UV atlas pikselinde 1e-4 yuvarlama). Beyin kanonik mevcut görev rev39 okundu; tam snapshot taşınamadığı için DirectSync yazma yapılmadı, yeni görev açılmadı.
+
+- CI [48647039706](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48647039706), kod `a8a18a6d03a06069529941a84b189aa27c7fe811`: Godot import, smoke, 10/10 karakter testi (ağırlık hatası 0, düz zemin stance sapması 0.00000006854534 m, reach clamp 0; 20 cm destek ve teleport), doğa/bitki ve paketli impostor kontrolleri, gerçek yüzey/mağara renderları ve imzalı debug Android export başarılı. Görsel artifact 16456788625 ZIP SHA256/CRC doğrulandı; mağarada karakter net, yüzeyde ağaç arkasında kısmen kapanıyor. Android artifact 16457135311 ZIP SHA256/CRC ve APK SHA256 `af315b2897bef611302d0db708def1dda632f86dc49a4a12a50c42febcdf5bdc`, APK CRC ve paket içindeki `character.gdc`/`character_data.gdc` doğrulandı. Fiziksel cihaz kurulumu, görsel hareket/FPS, tam hız ve yön geçişleri henüz test edilmedi.
 
 ## Söğüt/huş doku kalite revizyonu (2026-12-10)
 
@@ -191,7 +193,7 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 
 | ID | Model | V2 durum | Mevcut kaynak / not | Sahip |
 |---|---|---|---|---|
-| O01 | Oyuncu ana karakter (V14; Core legacy) | integration_pending_verification | character.gd, character_data.gd, data/character_generate.js, game.gd | Godot/CI + cihaz görsel/FPS doğrulaması |
+| O01 | Oyuncu ana karakter (V14; Core legacy) | integrated_ci_verified | character.gd, character_data.gd, data/character_generate.js, game.gd | Godot/CI + Android export geçti; fiziksel cihaz hareket/FPS açık |
 | O02 | Kazma | queued | — | — |
 | O03 | Balta | queued | — | — |
 | O04 | Çekiç | queued | — | — |
