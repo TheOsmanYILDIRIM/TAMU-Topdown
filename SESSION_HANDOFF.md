@@ -2,7 +2,8 @@
 
 ## A08 — Devrilmiş ağaçlar (2026-12-10)
 
-- Kullanıcı mevcut ağaçlardan devrilmiş varyasyonların türetilmesini ve oyuna entegrasyonunu istedi. 50 özgün modelin ahşap mesh'i aynı 5 cm hücreler ve kabuk materyali ile 90° döndürülür; doğal ölü ağaçlar yapraksız, yeni model/doku/impostor dosyası yok. 4 bağımsız yüzey slotu (birer tür), kuru ve az eğimli yerlerde; gerçek odun kolonları araziye oturtulur, 80 cm nav/pick ayak izi hesaplanır. Kayıt şeması ve mevcut dik ağaç/hasat davranışı değişmez; devrilmiş ağaçlar mevcut 3 odun toplama sistemiyle tek sefer hasat edilir. Kesilen canlı ağaç için devrilme animasyonu veya ikinci hasat bu kapsamda değil. Fizik simülasyonu yok; az sayıdaki paylaşılan gerçek mesh kullanılır. Godot/CI/APK doğrulaması bekleniyor.
+- Kullanıcı mevcut ağaçlardan devrilmiş varyasyonların türetilmesini ve oyuna entegrasyonunu istedi. 50 özgün modelin ahşap mesh'i aynı 5 cm hücreler ve kabuk materyali ile 90° döndürülür; doğal ölü ağaçlar yapraksız, yeni model/doku/impostor dosyası yok. 4 bağımsız yüzey slotu (birer tür), kuru ve az eğimli yerlerde; gerçek odun kolonları araziye oturtulur, 80 cm nav/pick ayak izi hesaplanır. Kayıt şeması ve mevcut dik ağaç/hasat davranışı değişmez; devrilmiş ağaçlar mevcut 3 odun toplama sistemiyle tek sefer hasat edilir. Kesilen canlı ağaç için devrilme animasyonu veya ikinci hasat bu kapsamda değil. Fizik simülasyonu yok; az sayıdaki paylaşılan gerçek mesh kullanılır. Godot/CI/APK doğrulandı. Fiziksel cihaz FPS ölçümü yapılmadı.
+- Test edilen kod `3acfaf1c26e6d0c5bc85935b69207317b0854068`; [Actions 48597448887](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48597448887) test ve Android işleri başarılı, 704 PASS / 0 FAIL, 50 kaynak dönüşümü, 4 doğal devrilmiş ağaç gerçek yüzeyde, nav/hasat/save restore geçti. Dört gerçek Godot mesh renderı ve oyun görüntüsü görsel incelendi. [Görseller](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48597448887/artifacts/16429429673); [APK](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48597448887/artifacts/16427664677), SHA256 `9aafc5d7ea67d89a9a23fd506bfc90dfe39029ea063a355e058b3e7b662cc098`, 100 paketli impostor kaynağı doğrulandı, v2/v3 imza geçti.
 
 ## Söğüt ve huş — 40 yaş geometrisi (2026-12-10)
 
@@ -122,7 +123,7 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 | A05 | Yaşlı ağaç | integrated | Onaylı Froxel V2, dünya paleti, runtime impostor, Godot CI ve APK doğrulandı | SOHBET-VOX-A05 |
 | A06 | Kurumuş ağaç | queued | — | — |
 | A07 | Ağaç kütüğü | queued | — | — |
-| A08 | Devrilmiş ağaç | queued | — | — |
+| A08 | Devrilmiş ağaç | integrated | 50 mevcut mesh'ten türetilir; 4 doğal yüzey slotu, hasat/nav/save, Godot CI ve APK doğrulandı | SOHBET-VOX-A08 |
 
 #### Kayalar ve madenler
 
