@@ -34,17 +34,19 @@ jobs:
       - name: Validate approved nature models and textures
         run: |
           set -euo pipefail
-          for script in models_test bark_test texture_budget pine_test tree_volume_test rock_test a01_pine_test a02_oak_test a03_autumn_test a04_young_test new_nature_test; do
+          for script in models_test bark_test texture_budget pine_test tree_volume_test rock_test a01_pine_test a02_oak_test a03_autumn_test a04_young_test new_nature_test hybrid_oak_test; do
             timeout 75 godot --headless --path . -s "res://voxel3d/tests/${script}.gd" 2>&1 | tee "$RUNNER_TEMP/${script}.log"
             if grep -E 'SCRIPT ERROR|Parse Error|FAIL:|SHADER ERROR' "$RUNNER_TEMP/${script}.log"; then exit 1; fi
           done
       - name: Capture real 3D surface and cave
         run: |
           set -euo pipefail
-          timeout 60 xvfb-run -a -s "-screen 0 540x960x24" godot --path . --resolution 540x960 --windowed --audio-driver Dummy -s res://voxel3d/tests/visual.gd 2>&1 | tee "$RUNNER_TEMP/visual.log"
+          timeout 120 xvfb-run -a -s "-screen 0 540x960x24" godot --path . --resolution 540x960 --windowed --audio-driver Dummy -s res://voxel3d/tests/visual.gd 2>&1 | tee "$RUNNER_TEMP/visual.log"
           grep -F 'CAPTURE_OK surface' "$RUNNER_TEMP/visual.log"
           grep -F 'CAPTURE_OK cave' "$RUNNER_TEMP/visual.log"
           grep -F 'TAMU_APPROVED_WORLD_TREES_OK' "$RUNNER_TEMP/visual.log"
+          grep -F 'TAMU_HYBRID_OAK_WORLD_OK' "$RUNNER_TEMP/visual.log"
+          for family in oak_hybrid_01 oak_hybrid_02 oak_hybrid_03 oak_hybrid_04 oak_hybrid_05; do test -s "voxel-captures/$family-approved.png"; done
           test -s voxel-captures/pine-approved.png
           test -s voxel-captures/oak-approved.png
           test -s voxel-captures/autumn-approved.png
@@ -61,10 +63,11 @@ jobs:
           set -euo pipefail
           mkdir -p voxel3d/baked
           cp voxel-captures/baked/*.res voxel3d/baked/
-          TAMU_REQUIRE_PACKAGED=1 timeout 60 xvfb-run -a -s "-screen 0 540x960x24" godot --path . --resolution 540x960 --windowed --audio-driver Dummy -s res://voxel3d/tests/visual.gd 2>&1 | tee "$RUNNER_TEMP/packaged-visual.log"
+          TAMU_REQUIRE_PACKAGED=1 timeout 120 xvfb-run -a -s "-screen 0 540x960x24" godot --path . --resolution 540x960 --windowed --audio-driver Dummy -s res://voxel3d/tests/visual.gd 2>&1 | tee "$RUNNER_TEMP/packaged-visual.log"
           grep -F 'TAMU_TREE_PACKAGED_OK' "$RUNNER_TEMP/packaged-visual.log"
           grep -F 'TAMU_APPROVED_WORLD_ROCKS_OK' "$RUNNER_TEMP/packaged-visual.log"
           grep -F 'TAMU_APPROVED_WORLD_TREES_OK' "$RUNNER_TEMP/packaged-visual.log"
+          grep -F 'TAMU_HYBRID_OAK_WORLD_OK' "$RUNNER_TEMP/packaged-visual.log"
           grep -F 'CAPTURE_OK cave' "$RUNNER_TEMP/packaged-visual.log"
           if grep -E 'SCRIPT ERROR|Parse Error|SHADER ERROR|CAPTURE_FAILED' "$RUNNER_TEMP/packaged-visual.log"; then exit 1; fi
       - uses: actions/upload-artifact@v4
@@ -153,7 +156,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p voxel3d/baked
-          for family in pine oak autumn young old; do
+          for family in pine oak autumn young old oak_hybrid_01 oak_hybrid_02 oak_hybrid_03 oak_hybrid_04 oak_hybrid_05; do
             for kind in color shadow; do
               test -s "$RUNNER_TEMP/tamu-visual/baked/$family-$kind.res"
               cp "$RUNNER_TEMP/tamu-visual/baked/$family-$kind.res" voxel3d/baked/
@@ -170,7 +173,7 @@ jobs:
           fi
           test -s "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk"
           unzip -t "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" >/dev/null
-          for family in pine oak autumn young old; do
+          for family in pine oak autumn young old oak_hybrid_01 oak_hybrid_02 oak_hybrid_03 oak_hybrid_04 oak_hybrid_05; do
             for kind in color shadow; do
               resource="voxel3d/baked/$family-$kind.res"
               unzip -p "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" "assets/$resource" | cmp - "$resource"

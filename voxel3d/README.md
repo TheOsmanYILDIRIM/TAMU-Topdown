@@ -22,6 +22,8 @@ Phase 2 visual review: lowered warm diffuse/ambient exposure, toned down grass/p
 
 ## Voxel model üretim sözleşmesi V2
 
+**A02 istisnası (2026-12-10, kullanıcı onayı):** Meşe ailesinde 5 cm kübik odun + her yaprak kümesinde 60° aralıklı üç alfa-cutout kart kullanılır. 2×2 gövde, 1×1 dallar ve beş görsel varyasyon; ortak onaylı yaprak/kabuk PNG. Gerçek hibrit mesh üzerinden renk/gölge impostor üretilir. Bu istisna yalnız A02 için geçerli; diğer türler, legacy ve oyun kimlikleri korunur.
+
 **2026-12-06 — yeni üretim kararı.** Yeni nesne modelleri tamamen kübik voxel kaynak olarak üretilir; sabit duran nesneler için gerçek modelden bake edilen impostor performans katmanıdır. Bu bölüm, aşağıdaki 2026-12-05 tarihli kart tabanlı üretim ve 100 üçgen sınırını yeni modeller için yürürlükten kaldırır. Eski onaylar, testler, deneyler ve mevcut oyun görünümü geriye dönük değiştirilmez. Kaynak dosyası olmayan model yalnız konsept adayıdır.
 
 ### A. Ortak geometri ve sanat yönü

@@ -177,6 +177,10 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 
 ### Model oturum kayıtları
 
+#### A02 — hibrit yapraklı beş varyasyon (2026-12-10)
+
+- Kullanıcı V2 hibrit ağacı onayladı, aynı türden beş varyasyonu istedi ve oyun entegrasyonu talep etti. 5 cm eşit odun hücreleri, 2×2 ana gövde, 1×1 dallar, her kümede 60° aralıklı üç alfa-cutout plane. Kaynaklar `voxel3d/data/oak_hybrid_01.json`–`oak_hybrid_05.json`, ortak yaprak/kabuk PNG; `hybrid_oak.gd` aynı koordinatlardan iki materyalli gerçek mesh üretir. Orijinal GLB ile pozisyon/normal/UV ve odun bağlantısı yerelde doğrulandı. V4 meşe görünümü deterministik seçilir; legacy meşe, diğer türler, resource ID, nav ve save korunur. Mevcut Godot renk/gölge impostor bake, paket ve MultiMesh yolu kullanılır. Bu teslim için Godot CI, gerçek oyun görüntüsü ve Android/FPS henüz doğrulanmadı.
+
 #### A05 — SOHBET-VOX-A05
 
 - Event: `tamu_vox_a05_froxel_v2_approved_20261207`. Kullanıcı son Froxel modelini açıkça onayladı ve GitHub kaydı istedi. Önceki iptal edilen A05 yerine bu onaylı kaynak saklandı; A01–A04 ve runtime değiştirilmedi. Froxel 0.4.0, blend_shapes / surface_stroke ve foliage araçlarıyla hazırlanmış gerçek VOX, 2958 hücre (1322 odun, 1636 yaprak), 41×42×25 hücre (Godot X/Y/Z), SHA256 `3f2c9640ef00192cc10ed1308a45c8036022e72f3e743aab3e06890a513a62fe`, Git blob `316a3c5ea975b4e803bfa027bb689a3d4891ca94`. Onaylı orijinal VOX byte eşitliği, benzersiz hücre, tüm ağacın 6-komşu bağlantısı ve renk paleti kontrol edildi. JSON/adapter 5 cm grid ve tam hücre/albedo eşitliğini korur; semantik parça sahipliği komşulukla sonradan bölündü, iki tekil odun ve bir tekil yaprak hücresi bütün ağaçla bağlı olduğundan silinmedi. Ayrı parça, Godot render/CI, oyun ölçeği ve entegrasyon henüz doğrulanmadı. Sıradaki K01 küçük kaya: önce sade düşük detaylı temel hacim, 5 cm grid hedefi yaklaşık 12×8×10, mat nötr/ılık gri-yeşilimsi taş albedosu (#60655f #70756e #898d85 #7c827a), tamamen unlit; gölge, AO, doku ve yönsel ışık yok. GPT Image yalnız konsept; onaydan sonra Froxel ile gerçek model.

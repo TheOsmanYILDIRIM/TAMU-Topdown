@@ -6,7 +6,10 @@ const Oak = preload("res://voxel3d/data/a02_oak.gd")
 const Autumn = preload("res://voxel3d/data/a03_autumn.gd")
 const Young = preload("res://voxel3d/data/a04_young.gd")
 const Old = preload("res://voxel3d/data/a05_old_tree.gd")
+const Hybrid = preload("res://voxel3d/hybrid_oak.gd")
 const FAMILIES := ["pine","oak","autumn","young","old"]
+# Stable gameplay species remain unchanged; each visual variant has an independent bake/cache key.
+const BAKE_FAMILIES := ["pine","oak","autumn","young","old", "oak_hybrid_01", "oak_hybrid_02", "oak_hybrid_03", "oak_hybrid_04", "oak_hybrid_05"]
 const VIEW_DIR := Vector3(17, 16.9, 17)
 # Match the surface game's full daylight instead of a brighter studio bake.
 const BAKE_LIGHT := Vector3(-66, -40, 0)
@@ -46,6 +49,9 @@ static func world_color(family: String, index: int) -> Color:
 
 static func source(family: String) -> Dictionary:
 	if sources.has(family):
+		return sources[family]
+	if family in Hybrid.VARIANTS:
+		sources[family] = Hybrid.source(family)
 		return sources[family]
 	assert(family in FAMILIES)
 	var data: Dictionary
@@ -166,7 +172,7 @@ static func capture(host: Node, mesh: Mesh, direction: Vector3, light_basis: Bas
 static func load_packaged() -> bool:
 	var loaded: Dictionary = {}
 	var light_basis := Basis.from_euler(BAKE_LIGHT * PI / 180.0)
-	for family: String in FAMILIES:
+	for family: String in BAKE_FAMILIES:
 		var mesh: Mesh = source(family)["full"]
 		var pair: Dictionary = {}
 		for kind: String in ["color","shadow"]:
@@ -199,12 +205,12 @@ static func load_packaged() -> bool:
 
 ## Called once from the persistent game node; headless tests use source meshes.
 static func prepare(host: Node) -> bool:
-	if baked.size() == FAMILIES.size():
+	if baked.size() == BAKE_FAMILIES.size():
 		return true
 	if load_packaged():
 		return true
 	var light_basis := Basis.from_euler(BAKE_LIGHT * PI / 180.0)
-	for family: String in FAMILIES:
+	for family: String in BAKE_FAMILIES:
 		var mesh: Mesh = source(family)["full"]
 		var color := await capture(host, mesh, VIEW_DIR, light_basis, false)
 		var shadow := await capture(host, mesh, light_basis.z, light_basis, true)

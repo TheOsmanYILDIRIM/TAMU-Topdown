@@ -470,8 +470,11 @@ func spawn_object(id: String, kind: String, p: Vector2i, block: bool = true, fam
 			var family: String = ["oak","pine","autumn","young","old"][posmod(p.x*17+p.y*11,5)]
 			if p==Vector2i(2,0): family="oak"
 			if family_override in VoxelTrees.FAMILIES: family=family_override
-			# Authored 5cm voxels; fixed orientation matches the game-camera impostor.
-			tree_canopies[id]=VoxelTrees.spawn(root,family)
+			# New V4 oak appearance only; legacy world and resource IDs remain unchanged.
+			var visual_family := family
+			if family=="oak" and not generator.legacy and not cave:
+				visual_family = VoxelTrees.Hybrid.variant(p)
+			tree_canopies[id]=VoxelTrees.spawn(root,visual_family)
 			if family=="pine":
 				shape.size.y=4.0
 				pick.position.y=2.0

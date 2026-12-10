@@ -39,11 +39,12 @@ func capture() -> void:
 			quit(1)
 			return
 		if area == "surface":
-			if not game.tree_bake_ok or Trees.baked.size() != Trees.FAMILIES.size() or (OS.get_environment("TAMU_REQUIRE_PACKAGED")=="1" and Trees.bake_origin!="packaged"):
+			if not game.tree_bake_ok or Trees.baked.size() != Trees.BAKE_FAMILIES.size() or (OS.get_environment("TAMU_REQUIRE_PACKAGED")=="1" and Trees.bake_origin!="packaged"):
 				push_error("CAPTURE_FAILED approved tree bake")
 				quit(1)
 				return
 			var families: Dictionary = {}
+			var hybrid_count := 0
 			var installed := 0
 			var active := 0
 			for value: Variant in game.world.objects.values():
@@ -55,7 +56,15 @@ func capture() -> void:
 					push_error("CAPTURE_FAILED missing world impostor")
 					quit(1)
 					return
-				families[str(body.get_meta("voxel_tree_v2"))] = true
+				var species := str(body.get_meta("tree_family",""))
+				var visual_id := str(body.get_meta("voxel_tree_v2"))
+				families[species] = true
+				if species=="oak" and not game.legacy_generation:
+					if visual_id not in Trees.Hybrid.VARIANTS or visual_id != Trees.Hybrid.variant(body.get_meta("cell")):
+						push_error("CAPTURE_FAILED incorrect oak visual variant")
+						quit(1)
+						return
+					hybrid_count += 1
 				installed += 1
 				if not bool(body.get_meta("voxel_canopy_hidden",false)):
 					active += 1
@@ -77,14 +86,14 @@ func capture() -> void:
 				push_error("CAPTURE_FAILED missing species")
 				quit(1)
 				return
-			for family: String in Trees.FAMILIES:
+			for family: String in Trees.BAKE_FAMILIES:
 				var baked_image: Image = Trees.baked[family]["color"]["image"]
 				if baked_image.save_png("res://voxel-captures/"+family+"-approved.png") != OK:
 					push_error("CAPTURE_FAILED tree image")
 					quit(1)
 					return
 			DirAccess.make_dir_recursive_absolute("res://voxel-captures/baked")
-			for family: String in Trees.FAMILIES:
+			for family: String in Trees.BAKE_FAMILIES:
 				for kind: String in ["color","shadow"]:
 					var pixels: Image = Trees.baked[family][kind]["image"]
 					if ResourceSaver.save(pixels,"res://voxel-captures/baked/"+family+"-"+kind+".res")!=OK:
@@ -92,6 +101,11 @@ func capture() -> void:
 						quit(1)
 						return
 			print("TAMU_WORLD_IMPOSTORS ",active,"/",installed," batches=",game.world.tree_batches.size()," origin=",Trees.bake_origin)
+			if not game.legacy_generation and hybrid_count==0:
+				push_error("CAPTURE_FAILED no hybrid oak instances")
+				quit(1)
+				return
+			print("TAMU_HYBRID_OAK_WORLD_OK ",hybrid_count)
 			print("TAMU_APPROVED_WORLD_TREES_OK")
 			var rock_families: Dictionary = {}
 			for value: Variant in game.world.objects.values():

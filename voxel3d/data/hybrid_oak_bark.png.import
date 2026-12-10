@@ -1,0 +1,21 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+path="res://.godot/imported/hybrid_oak_bark.png-7e44788fe7a7bb48765118b0cfae1d1a.ctex"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://voxel3d/data/hybrid_oak_bark.png"
+dest_files=["res://.godot/imported/hybrid_oak_bark.png-7e44788fe7a7bb48765118b0cfae1d1a.ctex"]
+
+[params]
+
+compress/mode=0
+mipmaps/generate=true
+process/fix_alpha_border=true
+process/premult_alpha=false
+detect_3d/compress_to=0
