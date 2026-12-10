@@ -109,26 +109,9 @@ static func source(family: String) -> Dictionary:
 	var cells: Dictionary = {}
 	for row: Array in data["wood_voxels"]:
 		cells[Vector3i(int(row[0]),int(row[1]),int(row[2]))] = true
-	var wood_tool := SurfaceTool.new()
-	wood_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var species := "willow" if family.begins_with("willow_") else ("birch" if family.begins_with("birch_") else "")
-	var bark: StandardMaterial3D = bark_material if species.is_empty() else species_materials[species]["bark"]
 	var leaves: StandardMaterial3D = (pine_leaf_material if family in PINE_VARIANTS else leaf_material) if species.is_empty() else species_materials[species]["leaf"]
-	wood_tool.set_material(bark)
-	for key: Variant in cells:
-		var cell: Vector3i = key
-		for i: int in range(FACE_DIRS.size()):
-			var n: Vector3i = FACE_DIRS[i]
-			if cells.has(cell+n): continue
-			var points: Array[Vector3] = []
-			var uv: Array[Vector2] = []
-			for offset: Vector3 in FACE_POINTS[i]:
-				var p := Vector3(cell)+offset
-				points.append(p*UNIT)
-				uv.append(Vector2((p.y if n.x != 0 else p.x)/(10.0 if species=="birch" else 8.0), -(p.z if n.z == 0 else p.y)/(20.0 if species=="birch" else 12.0)))
-			add_quad(wood_tool,points,Vector3(n),uv)
-	wood_tool.index()
-	var wood := wood_tool.commit()
+	var wood := build_wood(family,cells)
 	var leaf_tool := SurfaceTool.new()
 	leaf_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	leaf_tool.set_material(leaves)
@@ -155,3 +138,26 @@ static func source(family: String) -> Dictionary:
 		full.surface_set_material(full.get_surface_count()-1,part.surface_get_material(0))
 	cache[family] = {"wood":wood,"foliage":foliage,"full":full}
 	return cache[family]
+
+# Shared mesher: standing and trimmed fallen cells have identical UVs/materials.
+static func build_wood(family: String, cells: Dictionary) -> ArrayMesh:
+	init_materials()
+	var wood_tool := SurfaceTool.new()
+	wood_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var species := "willow" if family.begins_with("willow_") else ("birch" if family.begins_with("birch_") else "")
+	var bark: StandardMaterial3D = bark_material if species.is_empty() else species_materials[species]["bark"]
+	wood_tool.set_material(bark)
+	for key: Variant in cells:
+		var cell: Vector3i = key
+		for i: int in range(FACE_DIRS.size()):
+			var n: Vector3i = FACE_DIRS[i]
+			if cells.has(cell+n): continue
+			var points: Array[Vector3] = []
+			var uv: Array[Vector2] = []
+			for offset: Vector3 in FACE_POINTS[i]:
+				var p := Vector3(cell)+offset
+				points.append(p*UNIT)
+				uv.append(Vector2((p.y if n.x != 0 else p.x)/(10.0 if species=="birch" else 8.0), -(p.z if n.z == 0 else p.y)/(20.0 if species=="birch" else 12.0)))
+			add_quad(wood_tool,points,Vector3(n),uv)
+	wood_tool.index()
+	return wood_tool.commit()

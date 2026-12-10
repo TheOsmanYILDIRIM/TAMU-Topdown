@@ -6,7 +6,7 @@ Kullanıcı kararı ve gelecekteki uygulama notları: [SESSION_HANDOFF.md — Me
 
 ## Fallen deadwood — A08
 
-Natural surface fallen trees reuse the exact source wood mesh and bark of the existing 50 variants. A rigid quarter-turn and terrain-column support fit determine placement; at most four persistent harvestable slots, with multi-cell navigation and selection. No new source assets, baked textures, live physics, save migration or standing-tree harvesting changes. See SESSION_HANDOFF.md.
+Natural surface fallen trees derive a cached wood mesh from the existing 50 variants, retaining the 5cm source cells and bark while shortening ground-facing branches to irregular short stubs. Detached tips are removed, and the authored trunk is retained. A rigid quarter-turn and terrain-column support fit determine placement; at most four persistent harvestable slots, with multi-cell navigation and selection. No new source assets, baked textures, live physics, save migration or standing-tree harvesting changes. See SESSION_HANDOFF.md.
 
 ## Active tree replacement — 2026-12-10 (user approved)
 

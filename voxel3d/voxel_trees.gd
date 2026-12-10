@@ -39,18 +39,81 @@ static func spawn(root: Node3D, family: String) -> MeshInstance3D:
 	install(root)
 	return crown
 
-# Fallen deadwood is the exact standing wood mesh in a rigid quarter-turn.
-# A projection is computed once per requested family/direction, in terrain-column
-# coordinates relative to the origin. No new JSON, texture or impostor is needed.
+# The quarter-turn sends original +X downward. Keep the authored trunk intact
+# and break only ground-facing protrusions near its underside. Disconnected
+# broken tips are removed. Geometry stays on the original 5cm integer lattice.
+static var fallen_cache: Dictionary = {}
+
 static func fallen_basis(turn: int) -> Basis:
-	return Basis(Vector3.UP, posmod(turn,4)*PI*0.5)*Basis(Vector3.FORWARD,PI*0.5)
+	return Basis(Vector3.UP,posmod(turn,4)*PI*0.5)*Basis(Vector3.FORWARD,PI*0.5)
+
+static func fallen_cells(family: String) -> Dictionary:
+	if fallen_cache.has(family): return fallen_cache[family]["cells"]
+	var data := Hybrid.read_source(family)
+	var cells: Dictionary = {}
+	var trunk: Dictionary = {}
+	var profile: Dictionary = {}
+	var low := 2147483647
+	var seed := Vector3i.ZERO
+	var seed_distance := INF
+	for row: Array in data["wood_voxels"]:
+		var c := Vector3i(int(row[0]),int(row[1]),int(row[2]))
+		cells[c]=true
+		var distance := float(c.x*c.x+c.y*c.y)
+		if c.z<low or (c.z==low and distance<seed_distance):
+			low=c.z
+			seed=c
+			seed_distance=distance
+	for part: Dictionary in data.get("wood_parts",[]):
+		if str(part.get("id",""))!="trunk": continue
+		for row: Array in part["cells"]:
+			var c := Vector3i(int(row[0]),int(row[1]),int(row[2]))
+			if cells.has(c): trunk[c]=true
+	var support := -2147483647
+	if trunk.is_empty():
+		# The five oak legacy hybrid sources have no semantic parts. Their
+		# straight central stem is inferred from the first 60cm of wood.
+		for c: Vector3i in cells:
+			if c.z<low+12: support=maxi(support,c.x)
+		for c: Vector3i in cells:
+			if c.x<=support and c.x>=-maxi(2,support+1) and absi(c.y)<=maxi(2,support+1):
+				trunk[c]=true
+	else:
+		for c: Vector3i in trunk:
+			support=maxi(support,c.x)
+	for c: Vector3i in trunk:
+		profile[c.z]=maxi(int(profile.get(c.z,-2147483647)),c.x)
+	var candidates: Dictionary = {}
+	for c: Vector3i in cells:
+		# One or two cells beyond local trunk underside, irregular along the
+		# branch rather than a single perfectly flat cut plane.
+		var rough := posmod(c.z*13+floori(float(c.y)/2.0)*7,2)
+		var limit := mini(support+2,int(profile.get(c.z,support))+1+rough)
+		if trunk.has(c) or c.x<=limit: candidates[c]=true
+	# Retain only face-connected wood rooted at the original basal stem.
+	var kept: Dictionary = {seed:true}
+	var pending: Array[Vector3i] = [seed]
+	while not pending.is_empty():
+		var c: Vector3i = pending.pop_back()
+		for d: Vector3i in Hybrid.FACE_DIRS:
+			var n := c+d
+			if candidates.has(n) and not kept.has(n):
+				kept[n]=true
+				pending.append(n)
+	fallen_cache[family]={"cells":kept,"mesh":null}
+	return kept
+
+static func fallen_mesh(family: String) -> ArrayMesh:
+	var cells := fallen_cells(family)
+	if fallen_cache[family]["mesh"]==null:
+		fallen_cache[family]["mesh"]=Hybrid.build_wood(family,cells)
+	return fallen_cache[family]["mesh"]
 
 static func fallen_projection(family: String, turn: int) -> Dictionary:
-	var data := Hybrid.read_source(family)
 	var rotation := fallen_basis(turn)
 	var columns: Dictionary = {}
-	for row: Array in data["wood_voxels"]:
-		var point := rotation*Hybrid.godot_axis((Hybrid.v3(row)+Vector3.ONE*0.5)*Hybrid.UNIT)
+	for cell: Vector3i in fallen_cells(family):
+		var point := rotation*Hybrid.godot_axis((Vector3(cell)+Vector3.ONE*0.5)*Hybrid.UNIT)
 		var col := Vector2i(floori(point.x/0.2),floori(point.z/0.2))
 		var span := Vector2(point.y-Hybrid.UNIT*0.5,point.y+Hybrid.UNIT*0.5)
 		if columns.has(col):
@@ -62,7 +125,7 @@ static func fallen_projection(family: String, turn: int) -> Dictionary:
 static func spawn_fallen(root: Node3D, family: String, turn: int, lift: float) -> MeshInstance3D:
 	var visual := MeshInstance3D.new()
 	visual.name="FallenWood"
-	visual.mesh=source(family)["wood"]
+	visual.mesh=fallen_mesh(family)
 	visual.basis=fallen_basis(turn)
 	visual.position.y=lift
 	root.add_child(visual)
