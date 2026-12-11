@@ -256,7 +256,7 @@ func decide(id: String,a: Dictionary,player_at: Vector3) -> void:
 	if a["state"]=="defend" and float(a["time"])<1.4: return
 	if alarm:
 		var escape := choose_neighbor(id,a,danger,"retreat")
-		var guarding := a["age"]=="adult" and juvenile_near(id,body.position)
+		var guarding: bool = a["age"]=="adult" and juvenile_near(id,body.position)
 		var can_defend := float(a["bravery"])>=0.7 and float(a["energy"])>0.25 and float(a["defense_cooldown"])<=0.0
 		if can_defend and danger_distance<=DEFENSE_RANGE and (guarding or escape==p or float(a["provoked"])>0.0):
 			change(a,"defend","threat"); a["defense_cooldown"]=3.0; return
