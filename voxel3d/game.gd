@@ -949,7 +949,13 @@ func set_character_appearance(value: Dictionary) -> void:
 
 func resource_label(kind: String) -> String:
 	if kind=="woodland_deer": return "Orman Geyiği"
-	if kind=="kabuk_sirti": return "Kabuk Sırtı"
+	if kind=="kabuk_sirti":
+		var animal: Node3D=world.objects.get(selected)
+		if is_instance_valid(animal) and animal.has_meta("age_class"):
+			var age: String=animal.get_meta("age_class")
+			var label: String={"juvenile":"Yavru","adult":"Yetişkin","old":"Yaşlı"}.get(age,"")
+			if not label.is_empty(): return "Kabuk Sırtı · "+label
+		return "Kabuk Sırtı"
 	return "Devrilmiş ağaç" if kind=="fallen_tree" else ("Dal" if kind=="branch" else kind)
 
 func selected_kind() -> String:
