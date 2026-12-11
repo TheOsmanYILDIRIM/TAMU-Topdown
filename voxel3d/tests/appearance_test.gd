@@ -30,7 +30,7 @@ func run() -> void:
 		check(mesh==Appearance.source_mesh(id),id+" cached mesh")
 		var arrays := mesh.surface_get_arrays(0)
 		var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
-		var valid_uv := uv.size()==arrays[Mesh.ARRAY_VERTEX].size()
+		var valid_uv: bool = uv.size()==arrays[Mesh.ARRAY_VERTEX].size()
 		for p: Vector2 in uv: valid_uv=valid_uv and p.is_finite()
 		check(valid_uv,id+" finite continuous detail UV")
 	var value := Appearance.defaults()

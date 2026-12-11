@@ -90,6 +90,16 @@ func stance_error(actor: Character, side: int) -> float:
 	var actual := actor.to_global(t.origin)
 	return actual.distance_to(actor.foot[side]+Vector3(0,0.15,0))
 
+# The boot soles are fully weighted to their ankle bones. Measure transformed
+# corners, not only target position or nominal ankle height.
+func sole_min_y(actor: Character, side: int) -> float:
+	var bone := actor.rig.get_bone_global_pose(8 if side==0 else 14)
+	var low := INF
+	for x: float in [-0.10,0.10]:
+		for z: float in [-0.10,0.15]:
+			low=minf(low,actor.to_global(bone*Vector3(x,-0.15,z)).y)
+	return low
+
 func verify_gait(actor: Character, speed: float, fps: int) -> void:
 	var pose := Vector3.ZERO
 	actor.position=pose
@@ -99,6 +109,9 @@ func verify_gait(actor: Character, speed: float, fps: int) -> void:
 	var max_error := 0.0
 	var max_slide := 0.0
 	var flights := 0
+	var real_flights := 0
+	var min_sole := INF
+	var max_planted_sole := 0.0
 	var finite := true
 	var old_feet: Array[Vector3] = actor.foot.duplicate()
 	var old_planted: Array[bool] = [true,true]
@@ -109,6 +122,12 @@ func verify_gait(actor: Character, speed: float, fps: int) -> void:
 		actor.rig.force_update_all_bone_transforms()
 		if frame>=fps:
 			if not actor.is_planted(0) and not actor.is_planted(1): flights+=1
+			var low_l := sole_min_y(actor,0)
+			var low_r := sole_min_y(actor,1)
+			min_sole=minf(min_sole,minf(low_l,low_r))
+			if low_l>0.005 and low_r>0.005: real_flights+=1
+			if actor.is_planted(0): max_planted_sole=maxf(max_planted_sole,absf(low_l))
+			if actor.is_planted(1): max_planted_sole=maxf(max_planted_sole,absf(low_r))
 			for side: int in range(2):
 				var ankle := actor.rig.get_bone_global_pose(8 if side==0 else 14).origin
 				finite=finite and ankle.is_finite()
@@ -125,7 +144,9 @@ func verify_gait(actor: Character, speed: float, fps: int) -> void:
 	var expected := speed/Character.gait_profile(speed).x
 	check(absf(cadence-expected)<0.65,label+" calibrated cadence")
 	if speed<=1.4: check(flights==0,label+" walking retains ground support")
-	if speed>=4.5: check(flights>fps/2,label+" running has flight")
+	print("V15_SOLE ",label," min_y=",min_sole," planted_height_error=",max_planted_sole," actual_flight=",float(real_flights)/float(fps*7)," reach_clamps=",actor.reach_clamps)
+	check(min_sole>-0.015 and max_planted_sole<0.015,label+" actual boot sole clearance")
+	if speed>=4.5: check(flights>fps/2 and real_flights>fps/2,label+" running has actual flight")
 	# Abrupt gameplay stop: complete swing, then settle both feet.
 	for frame: int in range(fps*2):
 		actor.advance(pose,dt,flat)

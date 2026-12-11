@@ -2,6 +2,8 @@
 
 ## O01 — V15 hareket çekirdeği (2026-12-11)
 
+- İlk V15 CI 48734602311: dört hız × 30/60/120 Hz karakter testleri, hız değişimi/dönüş ve önceki smoke/nature/vegetation testleri geçti (4.5 m/s 4.625 adım/sn, 60Hz planlı flight %37.6, tüm düz testlerde stance clamp ve anchor slide 0). Önceki saç/sakal testinde `valid_uv` tür çıkarımı hatası genel CI'ı durdurdu; açık `bool` türüyle düzeltilip tekrar çalıştırılıyor. V15 ayak fazı ilk/erken adımda yeniden eşleniyor; gerçek taban köşesi ve gerçek uçuş ölçümleri, 420 karelik 60 FPS gerçek Godot side/iso/oyun ölçeği videosu eklendi. APK ve yeni video henüz doğrulanmadı.
+
 - AN01–AN06 ilk aşama: bağımsız iki ayak döngüsü, mesafeye bağlı adım, gerçek 0.65/1.4/2.475/4.5 m/s hız profilleri; 4.5 m/s hedef 1 m adım ve 4.5 adım/sn, duty 0.32 ile koşu flight. İlk yarım salınım, yumuşak hız rampalı ayak yolu, dünya uzayında kilit, sınırda yeniden adım, dönüş/stop hedefi güncelleme, pelvis destek ayağına kaydırma. 120 Hz olay alt adımı, iskelet render başına bir kez. Eski V14 yaylar/IK, basamak örnekleme, oyun hızı/nav, 502 üçgen, 15 kemik, saç/sakal ve UV korunur. Full Motion ve Mo' Bends prensipleri kendi kodumuzla; dış mocap/kod aktarılmadı. Gerçek cihaz, 60 FPS görünüm ve CI henüz doğrulanmadı. Testler gerçek ankle transformu ile 30/60/120Hz temas, cadence, uçuş, durma, hız değişimi/dönüş ve önceki V14 kontrollerini kapsar. V16 yönlü blend/yerinde dönüş ve V17 gelişmiş zemin/heel-toe sonraki aşama. Airborne IK clamp ve hızlı basamaklarda gerçek taban açıklığı ayrıca ölçülecek.
 
 ## O01 — saç/sakal ortak detay V2 (2026-12-11)

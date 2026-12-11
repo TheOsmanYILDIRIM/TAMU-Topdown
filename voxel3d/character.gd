@@ -359,6 +359,7 @@ func gait_tick(pose: Vector3, velocity: Vector3, distance: float, dt: float, flo
 				begin_step(pose,side,velocity,profile,true,floor_at)
 				next_side=1-side
 				step_clock=1.0-profile.y
+				gait_phase=fposmod(PI*(float(side)+step_clock),TAU)
 				moving=true
 		else:
 			step_clock += distance/profile.x
@@ -375,6 +376,7 @@ func gait_tick(pose: Vector3, velocity: Vector3, distance: float, dt: float, flo
 				begin_step(pose,side,velocity,profile,false,floor_at)
 				next_side=1-side
 				step_clock=0.0
+				gait_phase=PI*float(side)
 				emergency_steps+=1
 	else:
 		moving=false
