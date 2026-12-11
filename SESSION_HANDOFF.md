@@ -269,7 +269,7 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 | ID | Model | V2 durum | Mevcut kaynak / not | Sahip |
 |---|---|---|---|---|
 | C01 | Fısıltı Tavşanı | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
-| C02 | Kabuk Sırtı | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
+| C02 | Kabuk Sırtı | concept_review | Orijinal onaylı konsept; 5 cm dört ayaklı temel model uyarlaması, yeni voxel görünüm onayı bekliyor | SOHBET-VOX-C02 |
 | C03 | Taşkabuk | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
 | C04 | Yosun Gezginciği | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
 | C05 | İz Avcısı | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
@@ -295,6 +295,12 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 | F09 | Dikilitaş | queued | — | — |
 
 ### Model oturum kayıtları
+
+#### C02 — SOHBET-VOX-C02 (2026-12-11)
+
+- Event: `tamu_vox_c02_concept_20261211`; UTC unknown. Başlangıç HEAD `3d30a4eada3deff6cbf865aad6d6ac61056645dc`. Kullanıcı dört ayaklı temel otobur istedi; ana karakter O01 paralel animasyon kapsamı korunur. Mevcut `tamu-topdown-bootstrap` görevi okundu; yeni görev yok; tam DirectSync snapshot doğrulanmadığı için Beyin yazılmadı.
+- Kaynak: TAMU-K-K `b2668ec6a9fae7280d158997254a4053dffcc5ee`, `docs/lore/README.md` (bağlı büyüsel moleküller/enerji/organ maliyeti), `docs/bestiary/kabuk-sirti.md`, `docs/bestiary/images/Kabuk_Sirti_Konsept.png` (Git blob `1e476d3ccc2cfa4bd125815c3cfdcf05901d58c8`, görsel açılıp incelendi). Eski konsept kullanıcı tarafından yeterli bulunmuş; yeni voxel görünüm henüz onaylı değil. Görsel: geniş alçak gövde, iri omuzlar, kısa geniş baş, geniş çift toynaklı dört ayak, arkaya yatan organik kabuk plakaları ve kısa püsküllü kuyruk. Zırh omuz/kalça eklemlerini kilitlememeli. Normal bitkisel beslenme, bağlı molekül öncülleri, rezerv ve metabolik maliyet ayrı; herhangi bir büyü yeteneği kanon ilan edilmedi.
+- V01 konsept hedefi (taslak): yaklaşık 40–44 hücre uzunluk, 14–17 genişlik, 24–27 yükseklik; 5 cm grid. Alçak sağlam gövde, omuzlarda yükselen 3–4 iri geriye yatan kabuk plağı ve sırtta daha küçük 4–5 kademeli plaka; mat muted kahverengi, kirli bej karın/çene, az zeytuni ton; zırh ağaç kabuğu aksesuarı değil dermal yapı. Dört ayrı üç segmentli bacak, kısa geniş çift toynak, boyun-baş, çene, kulak, kuyruk ayrı pivotlar. Referans hedefleri ölçülmüş gerçek voxel sayıları değildir. İlk konsept görseli için üretim yaklaşımı; yeni voxel görseli ve sonraki temsilî parça/model onayı alınmadan üretim kaynaklarına dokunulmaz. O01 hareket prensipleri (distance-based gait, world-locked stance, terrain IK) bağımsız quadruped çözümüne uygulanacak; yürüyüş dört faz, tırıs çapraz çift, hız/turn/stop ve gerçek mesh çakışma testleri. Runtime biyoloji, rig, model/CI/APK henüz uygulanmadı.
 
 #### A02 — hibrit yapraklı beş varyasyon (2026-12-10)
 
