@@ -26,6 +26,11 @@ var player_visual: Node3D
 var player_character: CharacterVisual
 var build_visual_time := -1.0
 var build_visual_target := Vector3.ZERO
+var hurt_visual_time := -1.0
+var death_visual_time := -1.0
+var death_visual_done := false
+var death_start_q: Array[Quaternion] = []
+var death_start_p := Vector3.ZERO
 var character_appearance := Appearance.defaults()
 var customization_layer: CanvasLayer
 var customization_was_paused := false
@@ -178,6 +183,10 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	player.add_child(player_visual)
 	player_character = null
 	build_visual_time=-1.0
+	hurt_visual_time=-1.0
+	death_visual_time=-1.0
+	death_visual_done=false
+	death_start_q.clear()
 	if legacy_generation:
 		# Minimal recognisable TAMU core, not final character art.
 		var sphere := SphereMesh.new()
@@ -432,6 +441,8 @@ func render_motion(delta: float, fraction: float) -> void:
 			if Vector2(build_aim.x,build_aim.z).length_squared()>0.0025: look_yaw=atan2(build_aim.x,build_aim.z)
 		player_character.advance(pose,delta,Callable(world,"surface_y_at"),look_yaw)
 		update_player_action_visual(pose,delta)
+	elif is_instance_valid(player_character) and death and not paused_game:
+		update_player_death_visual(delta)
 	if is_instance_valid(enemy) and is_instance_valid(enemy_visual):
 		var enemy_pose := enemy_previous.lerp(enemy.position,alpha)
 		enemy_visual_height = smooth_ground_height(enemy_visual_height,enemy_pose,delta)
@@ -452,7 +463,34 @@ func render_motion(delta: float, fraction: float) -> void:
 		visibility_timer = 0.0
 		world.update_tree_visibility(camera.position,pose)
 
+func update_player_death_visual(delta: float) -> void:
+	if death_visual_done: return
+	var length := CharacterVisual.ActionPlayer.duration("death")
+	if length<=0.0: return
+	if death_visual_time<0.0:
+		death_visual_time=0.0
+		death_start_p=player_character.rig.get_bone_pose_position(0)
+		death_start_q.clear()
+		for i: int in range(15): death_start_q.append(player_character.rig.get_bone_pose_rotation(i))
+	death_visual_time=minf(length,death_visual_time+minf(delta,0.1))
+	var state := player_character.action_player.apply_exact("death",death_visual_time,false)
+	if state.is_empty(): return
+	var blend := smoothstep(0.0,0.20,death_visual_time)
+	if death_start_q.size()==15 and blend<1.0:
+		player_character.rig.set_bone_pose_position(0,death_start_p.lerp(state["pelvis"],blend))
+		for i: int in range(15):
+			player_character.rig.set_bone_pose_rotation(i,death_start_q[i].slerp(state["q"][i],blend))
+	player_character.settle_death_on_terrain(Callable(world,"surface_y_at"),death_visual_time>=length)
+	death_visual_done=death_visual_time>=length
+
 func update_player_action_visual(pose: Vector3, delta: float) -> void:
+	if hurt_visual_time>=0.0:
+		hurt_visual_time+=minf(delta,0.1)
+		if hurt_visual_time<CharacterVisual.ActionPlayer.duration("hit"):
+			var stationary := player_character.filtered_velocity.length()<=0.08 and player_character.is_planted(0) and player_character.is_planted(1)
+			player_character.action_player.apply_hit(hurt_visual_time,stationary,float(world.surface_y_at(pose))-pose.y)
+			return
+		hurt_visual_time=-1.0
 	var clip := ""
 	var progress := 0.0
 	if build_visual_time>=0.0:
@@ -921,6 +959,7 @@ func tick_enemy(delta: float) -> void:
 		if enemy_timer <= 0:
 			if distance < 2.2:
 				hp = maxf(0,hp-8)
+				if hp>0: hurt_visual_time=0.0
 			enemy_mode = "recover"
 			enemy_timer = 1.2
 		return
@@ -1276,6 +1315,7 @@ func restore(data: Dictionary) -> Error:
 		message("Üretim: "+String(result.get("status",""))))
 	switch_region(String(data.region),Vector2i(int(data.cell[0]),int(data.cell[1])))
 	death=hp<=0
+	if death: death_visual_time=CharacterVisual.ActionPlayer.duration("death")
 	paused_game=false
 	clear_panel()
 	refresh()

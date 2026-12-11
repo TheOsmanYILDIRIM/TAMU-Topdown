@@ -380,6 +380,22 @@ func verify_v4(scene: PackedScene) -> void:
 	var old_save: Dictionary=saved.duplicate(true)
 	old_save.erase("appearance")
 	check(game.restore(old_save)==OK and game.character_appearance.hair==1 and game.character_appearance.beard==0,"old V4 save gets default appearance")
+	# Test the real damage path and render hook, without changing HP rules.
+	if is_instance_valid(game.enemy):
+		game.enemy.position=game.player.position+Vector3(0,0,1)
+		game.hp=100.0
+		game.enemy_mode="windup"
+		game.enemy_timer=0.0
+		game.tick_enemy(1.0/60.0)
+		check(game.hp==92.0 and game.hurt_visual_time==0.0,"enemy hit triggers visual once and preserves damage")
+		game.update_player_action_visual(game.player.position,0.12)
+		check(game.hurt_visual_time>0.0,"live damage reaction advances")
+		var dead_save: Dictionary=game.snapshot()
+		dead_save["hp"]=0.0
+		check(game.restore(dead_save)==OK and game.death,"dead save restores")
+		game.update_player_death_visual(1.0/60.0)
+		check(game.death_visual_done and absf(game.player_character.rig.get_bone_pose_rotation(0).x)>0.6,"dead save restores settled corpse")
+		check(game.restore(saved)==OK and not game.death and not game.death_visual_done,"living load clears death state")
 	game.free()
 
 func verify_async_navigation(game) -> void:

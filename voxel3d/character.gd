@@ -67,6 +67,7 @@ var wrist_velocity := Vector3.ZERO
 var sway_pose := Vector3.ZERO
 var sway_velocity := Vector3.ZERO
 var reach_clamps := 0
+static var death_samples: Array = []
 
 func _ready() -> void:
 	rig.name = "CharacterSkeleton"
@@ -719,3 +720,34 @@ func apply_pose(pose: Vector3, acceleration: Vector3, amp: float, run: float, dt
 		rig.set_bone_pose_rotation(arm,rotvec(Vector3(swing_angle+2.0*amp+5.0*run,sign_side*arms_pose.y*0.25,-sign_side*(2.0+1.5*run)+arms_pose.z)))
 		rig.set_bone_pose_rotation(arm+1,rotvec(Vector3(-6.0-12.0*amp-36.0*run+0.22*swing_angle,0,0)))
 		rig.set_bone_pose_rotation(arm+2,rotvec(Vector3(sign_side*wrist_pose.x,0,0)))
+
+## Corpse placement against the actual terrain. Use canonical weighted vertices;
+## only the visual pelvis moves, never the gameplay actor or navigation cell.
+func settle_death_on_terrain(floor_at: Callable, settled: bool) -> float:
+	if death_samples.is_empty():
+		var seen: Dictionary={}
+		for quad: Array in Data.QUADS:
+			var part: int=int(quad[0])
+			var raw: Array=quad[3]
+			for i: int in range(4):
+				var voxel := Vector3(float(raw[i*3]),float(raw[i*3+1]),float(raw[i*3+2]))
+				var key := Vector4(part,voxel.x,voxel.y,voxel.z)
+				if seen.has(key): continue
+				seen[key]=true
+				var influence := influences(part,voxel.y)
+				death_samples.append([(voxel-Vector3(0.5,0,0))*0.05,int(influence.x),int(influence.y),float(roundi(influence.z*65535.0))/65535.0])
+	rig.force_update_all_bone_transforms()
+	var transforms: Array[Transform3D]=[]
+	for i: int in range(15):
+		transforms.append(rig.get_bone_global_pose(i)*Transform3D(Basis.IDENTITY,-PIVOTS[i]))
+	var clearance := -INF
+	for s: Array in death_samples:
+		var v: Vector3=s[0]
+		var w: float=s[3]
+		var pos := to_global((transforms[int(s[1])]*v)*w+(transforms[int(s[2])]*v)*(1.0-w))
+		clearance=maxf(clearance,float(floor_at.call(pos))-pos.y)
+	var shift := clearance if settled else maxf(0.0,clearance)
+	if is_finite(shift):
+		rig.set_bone_pose_position(0,rig.get_bone_pose_position(0)+Vector3.UP*shift)
+	model.custom_aabb=AABB(Vector3(-1.25,-0.7,-1.8),Vector3(2.5,3.0,3.6))
+	return shift

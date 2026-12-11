@@ -1,6 +1,7 @@
 extends RefCounted
 ## Generated native pose bank. Does not own actor/root position or game events.
 const BANK_PATH := "res://voxel3d/data/o01_actions.zip"
+const DEFENSE_PATH := "res://voxel3d/data/o01_defense.zip"
 const UPPER_BONES := [1,3,4,5,9,10,11]
 static var bank: Dictionary = {}
 static var bank_attempted := false
@@ -25,6 +26,25 @@ static func load_bank() -> bool:
 	reader.close()
 	if not value is Dictionary or int(value.get("schema",0))!=2: return false
 	bank=value
+	if reader.open(DEFENSE_PATH)!=OK:
+		push_warning("O01 defense bank missing; run tools/bake_defense.py")
+		return true
+	var defense: Variant=JSON.parse_string(reader.read_file("actions.json").get_string_from_utf8())
+	reader.close()
+	if not defense is Dictionary or int(defense.get("schema",0))!=2 or defense.get("joints")!=bank["joints"] or defense.get("fps")!=bank["fps"]:
+		push_error("Invalid O01 defense bank")
+		return false
+	for name: String in defense["clips"]:
+		if bank["clips"].has(name):
+			push_error("Duplicate O01 defense clip "+name)
+			return false
+	var offset: int=bank["meshes"].size()
+	for name: String in defense["clips"]:
+		var clip: Dictionary=defense["clips"][name]
+		for frame: Dictionary in clip["frames"]:
+			for prop: Array in frame["props"]: prop[0]=int(prop[0])+offset
+		bank["clips"][name]=clip
+	bank["meshes"].append_array(defense["meshes"])
 	return true
 
 static func names() -> Array:
@@ -194,3 +214,14 @@ func apply_gait(name: String, phase: float, amount: float, locked_facing: bool) 
 	for bone in UPPER_BONES:
 		if locked_facing and bone==1: continue
 		rig.set_bone_pose_rotation(bone,rig.get_bone_pose_rotation(bone).slerp(s["q"][bone],clampf(amount,0.0,1.0)))
+
+## Non-blocking hit reaction. Walking keeps native leg/contact IK.
+func apply_hit(time: float, stationary: bool, floor_offset: float) -> bool:
+	var s := sample("hit",time)
+	if s.is_empty() or not valid_rig(): return false
+	var weight := smoothstep(0.0,0.06,time)*(1.0-smoothstep(0.78,duration("hit"),time))
+	clear_props()
+	if stationary and apply_stationary("hit",time,weight,floor_offset): return true
+	for bone: int in [1,2,3,4,5,9,10,11]:
+		rig.set_bone_pose_rotation(bone,rig.get_bone_pose_rotation(bone).slerp(s["q"][bone],weight))
+	return true

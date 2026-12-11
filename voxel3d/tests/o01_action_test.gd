@@ -15,7 +15,7 @@ func run() -> void:
 	root.add_child(actor)
 	await process_frame
 	var names := Player.names()
-	for name in ["walk_0p65","walk_1p4","run_2p475","run_4p5","strafe_0p65_l","strafe_4p5_r","jump","fall","crouch","dash","dodge_left","dodge_right","back","step","axe","pick","hammer","pickup","slash","diagonal","stab","craft","build","carry"]:
+	for name in ["walk_0p65","walk_1p4","run_2p475","run_4p5","strafe_0p65_l","strafe_4p5_r","jump","fall","crouch","dash","dodge_left","dodge_right","back","step","axe","pick","hammer","pickup","slash","diagonal","stab","craft","build","carry","block","parry","hit","death"]:
 		check(names.has(name),"required clip "+name)
 	for name: String in names:
 		var duration := Player.duration(name)
@@ -41,6 +41,24 @@ func run() -> void:
 				actor.rig.force_update_all_bone_transforms()
 				check(actor.rig.get_bone_global_pose(8).origin.distance_to(a)<0.001 and actor.rig.get_bone_global_pose(14).origin.distance_to(b)<0.001,"live ankle lock "+name)
 				check(actor.position==Vector3.ZERO,"root preserved")
+	# Live hit must leave planted/moving feet and the authoritative root intact.
+	for fps: int in [30,60,120]:
+		actor.reset_motion(Vector3.ZERO,flat)
+		for frame: int in range(roundi(Player.duration("hit")*fps)+1):
+			actor.advance(Vector3.ZERO,1.0/fps,flat,0.0)
+			actor.rig.force_update_all_bone_transforms()
+			var left := actor.rig.get_bone_global_pose(8).origin
+			var right := actor.rig.get_bone_global_pose(14).origin
+			check(actor.action_player.apply_hit(float(frame)/fps,true,0.0),"live hit pose")
+			actor.rig.force_update_all_bone_transforms()
+			check(actor.rig.get_bone_global_pose(8).origin.distance_to(left)<0.001 and actor.rig.get_bone_global_pose(14).origin.distance_to(right)<0.001,"hit keeps stance")
+		var corpse := actor.action_player.apply_exact("death",Player.duration("death"),false)
+		check(not corpse.is_empty() and absf(actor.rig.get_bone_pose_rotation(0).x)>0.6,"death lies back")
+		actor.settle_death_on_terrain(flat,true)
+		check(actor.position==Vector3.ZERO,"death preserves game root")
+		var settled := actor.rig.get_bone_pose_position(0)
+		actor.settle_death_on_terrain(flat,true)
+		check(actor.rig.get_bone_pose_position(0).distance_to(settled)<0.0001,"corpse floor settle is stable")
 	actor.queue_free()
 	print("O01_ACTION_FAILURES=",failures," clips=",names.size())
 	quit(0 if failures==0 else 1)

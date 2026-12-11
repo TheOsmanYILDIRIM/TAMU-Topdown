@@ -19,6 +19,7 @@ jobs:
           python -m pip install numpy scipy numba Pillow
           python tools/bake_o01.py
           test -s voxel3d/data/o01_actions.zip
+          python tools/bake_defense.py --check
       - name: Install verified Godot and Voxel Tools
         run: |
           archive=Godot_v4.7.2-stable_linux.x86_64.zip
@@ -222,6 +223,7 @@ jobs:
           python -m pip install numpy scipy numba Pillow
           python tools/bake_o01.py
           test -s voxel3d/data/o01_actions.zip
+          python tools/bake_defense.py --check
       - name: Export and verify Android debug APK
         run: |
           set -euo pipefail
@@ -235,6 +237,7 @@ jobs:
           unzip -Z1 "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" > "$RUNNER_TEMP/tamu-apk-files.txt"
           grep -F "assets/voxel3d/vegetation_atlas.png.import" "$RUNNER_TEMP/tamu-apk-files.txt"
           unzip -p "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" assets/voxel3d/data/o01_actions.zip | cmp - voxel3d/data/o01_actions.zip
+          unzip -p "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" assets/voxel3d/data/o01_defense.zip | cmp - voxel3d/data/o01_defense.zip
           if grep -E "assets/voxel3d/data/B0[123]_source.png(\\.import)?$" "$RUNNER_TEMP/tamu-apk-files.txt"; then exit 1; fi
           unzip -t "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" >/dev/null
           if unzip -Z1 "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" | grep -E 'assets/voxel3d/(data|tests)/(A0[1-5]_|a0[1-5]_|oak_hybrid_0[1-5]\.json|oak_hybrid_06_scale_preview\.json)'; then
