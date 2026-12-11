@@ -318,7 +318,7 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 | C02 | Kabuk Sırtı / Orman Geyiği temel rig | source_committed | Kullanıcı onaylı V02 temel geyik, V03 hareket + V01 ölüm, V05 skin; Runtime bağlantısı ve 14/14 native Godot kontrolü + voxel smoke geçti; genel CI O01 yan adım testleri nedeniyle bloklu. Kabuk Sırtı Rotated V02 + UV Referans V02 kaynakları `tools/kabuk_sirti/` altında; skin V01 + animasyon V02 onaylı/kayıtlı, iki ölüm kaydedildi, Kabuk Sırtı runtime ve özel Godot/renderer + genel smoke testleri geçti; tam paket/cihaz açık. | SOHBET-VOX-C02 |
 | C03 | Taşkabuk | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
 | C04 | Yosun Gezginciği | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
-| C05 | İz Avcısı | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
+| C05 | İz Avcısı | source_committed | V04 özgün 5 cm voxel kaynak, 39 rijit parça, 3641 hücre, 1964 üçgen; 512/1024 ayrı UV ve kayıpsız atlas, 3 boyalı referans `tools/iz_avcisi/` altında. Animasyon, native rig, runtime ve cihaz açık. | SOHBET-VOX-C05 |
 | C06 | Diken Omuz | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
 | C07 | Dere Pusucusu | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
 | C08 | Kırıkdiş | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
@@ -341,6 +341,10 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 | F09 | Dikilitaş | queued | — | — |
 
 ### Model oturum kayıtları
+
+#### C05 — İz Avcısı V04 (2026-12-11)
+
+- Event: `tamu_vox_c05_v04_source_20261211`. Kullanıcının sağladığı son V04 modelinin düzenlenebilir JSON geometri/hiyerarşisi, iki eşleşen doku/UV seti, üretim betikleri ve üç orijinal boyalı pafta `tools/iz_avcisi/` altında saklandı. Kaynak ZIP 434400 bayt, SHA256 `bd3232441a4d9203c4c96cb9c080a5bb469b0350e5ff4b5b1377bba3eb673f27`, Git blob `52e0ba92b8c0033ad4b9db0bbdfd05315daade4a`. Geometri 5 cm yerel küp, 3641 hücre, 39 rijit parça, 982 quad/1964 üçgen, ölçüler 0.742 × 1.3308 × 2.2537 m, min Y 0, +Z ileri. Yerel doğrulama: düzgün ortonormal basis, tüm parent temasları, geometri ve hiyerarşi birebirliği, UV sınırları ve her iki WebP/PNG piksel eşitliği, ZIP CRC geçti. Pafta blobları yerel kaynakla birebir. 512 ve 1024 UV ayrı. Omuz/kalça pivotları animasyon için henüz tasarlanmadı; GLB/FBX eklenmedi; native ArrayMesh/rig, animasyon klipleri, canlı avcı bağlantısı, Godot render ve Android testi açık. Bu yalnız kaynak aktarımıdır, runtime/CI değişikliği yok. Kanonik görev okundu; tam DirectSync snapshot doğrulanmadığı için Beyin yazımı yapılmadı, mükerrer görev açılmadı.
 
 #### C02 — SOHBET-VOX-C02 (2026-12-11)
 
