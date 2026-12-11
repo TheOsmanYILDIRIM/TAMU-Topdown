@@ -18,8 +18,6 @@ const MAX_SEGMENT := 3
 const HERD_SIZE := 5
 const AGES := ["adult","juvenile","old","adult","adult"]
 const AGE_HEALTH := {"juvenile":0.60,"adult":1.0,"old":0.75}
-const AGE_BRAVERY := {"juvenile":0.30,"adult":0.75,"old":0.50}
-const ALARM_RANGE := 7.0
 const ALERT_RANGE := 5.5
 const PANIC_RANGE := 3.0
 const MEMORY_SECONDS := 8.0
@@ -27,6 +25,11 @@ const HERD_DISTANCE := 5.0
 const DEFENSE_RANGE := 1.65
 const SENSE_INTERVAL := 0.35
 var sense_timer := 0.0
+# One routine and one alarm for the entire herd, not a needs simulator.
+var routine_time := 0.0
+var alarm_time := 0.0
+var threat_at := Vector3.ZERO
+var herd_home := Vector2i.ZERO
 var world: World
 var removed: Dictionary
 var animals: Dictionary = {}
@@ -53,6 +56,7 @@ func setup(target: World,consumed: Dictionary,protected: Vector2i,seed_value: in
 				if score>best_score: best=p; best_score=score
 		if best!=Vector2i(999,999) and radius>=12: break
 	if best==Vector2i(999,999): return
+	herd_home=best
 	# Choose every slot before applying removed IDs: killing slot 0 must
 	# not renumber or relocate the surviving members on the next load.
 	var slots: Array[Vector2i]=[best]
@@ -125,40 +129,37 @@ func spawn(id: String,p: Vector2i) -> void:
 	body.set_meta("herd_id","surface:kabuk_sirti:herd:0")
 	var plates := PackedFloat32Array(); plates.resize(14); plates.fill(PLATE_HEALTH)
 	world.objects[id]=body
-	animals[id]={"body":body,"visual":visual,"pick":pick,"previous":body.position,"render_position":body.position,"yaw":yaw,"previous_yaw":yaw,"render_yaw":yaw,"velocity":0.0,"route":[],"cell":p,"target":p,"home":p,"health":max_health,"max_health":max_health,"age":age,"bravery":float(AGE_BRAVERY[age]),"memory":0.0,"threat_at":Vector3.ZERO,"defense_cooldown":0.0,"plates":plates,"hunger":rng.randf_range(0.42,0.68),"thirst":rng.randf_range(0.22,0.48),"energy":1.0,"state":"idle","clip":"idle","time":0.0,"decision":0.0,"speed":0.0,"provoked":0.0,"death_alternative":rng.randi_range(1,2),"hit_cooldown":0.0}
+	animals[id]={"body":body,"visual":visual,"pick":pick,"previous":body.position,"render_position":body.position,"yaw":yaw,"previous_yaw":yaw,"render_yaw":yaw,"velocity":0.0,"route":[],"cell":p,"target":p,"health":max_health,"age":age,"plates":plates,"state":"idle","clip":"idle","time":0.0,"decision":0.0,"speed":0.0,"death_alternative":rng.randi_range(1,2),"hit_cooldown":0.0}
 
 func change(a: Dictionary,state: String,clip: String) -> void:
 	if a["state"]!=state: a["time"]=0.0
 	a["state"]=state; a["clip"]=clip
 
-# Perception is staggered from movement. Share only actual close encounters
-# or damage reports, never global player position with distant herds.
+# A close encounter or a hit alerts the small herd as a whole.
+func raise_alarm(at: Vector3) -> void:
+	alarm_time=MEMORY_SECONDS
+	threat_at=at
+	for id: Variant in animals:
+		var a: Dictionary=animals[id]
+		if float(a["health"])<=0.0 or a["state"] in ["retreat","defend"]: continue
+		var route: Array=a["route"]
+		if route.size()>1: route.resize(1)
+
 func perceive(player_at: Vector3) -> void:
-	var reports: Array[Dictionary]=[]
 	for id: Variant in animals:
 		var a: Dictionary=animals[id]
 		if float(a["health"])<=0.0: continue
 		var body: StaticBody3D=a["body"]
 		if body.position.distance_to(player_at)<PANIC_RANGE:
-			a["memory"]=MEMORY_SECONDS; a["threat_at"]=player_at
-			reports.append({"at":body.position,"threat":player_at})
-		elif float(a["provoked"])>0.0 and float(a["memory"])>0.0:
-			reports.append({"at":body.position,"threat":a["threat_at"]})
-	for id: Variant in animals:
-		var a: Dictionary=animals[id]
-		if float(a["health"])<=0.0: continue
-		var body: StaticBody3D=a["body"]
-		var nearest := ALARM_RANGE
-		for report: Dictionary in reports:
-			var distance := body.position.distance_to(report["at"])
-			if distance>=nearest: continue
-			nearest=distance
-			a["memory"]=MEMORY_SECONDS; a["threat_at"]=report["threat"]
-		if float(a["memory"])>0.0 and a["state"] not in ["retreat","defend"]:
-			# Finish the currently committed edge; don't snap or reverse
-			# midway through a planted gait. Drop its later waypoints.
-			var route: Array=a["route"]
-			if route.size()>1: route.resize(1)
+			raise_alarm(player_at)
+			return
+
+# Shared repeating routine replaces individual hunger, thirst and energy.
+func routine() -> String:
+	if routine_time<20.0: return "food"
+	if routine_time<35.0: return "wander"
+	if routine_time<50.0: return "water"
+	return "rest"
 
 func herd_anchor(id: String,a: Dictionary) -> Vector3:
 	var body: StaticBody3D=a["body"]
@@ -187,26 +188,21 @@ func juvenile_near(id: String,at: Vector3) -> bool:
 		if body.position.distance_to(at)<4.0: return true
 	return false
 
-# Future predator can rank *perceived* live prey without owning a second
-# health/age state. Age matters, but an exposed wounded adult can outrank
-# a healthy protected youngster. No predator is spawned by this API.
+# Lower remaining health (including age-specific starting health) means
+# easier prey. One nearby adult protection rule, no weighted trait model.
 func prey_vulnerability(id: String) -> float:
 	if not animals.has(id): return -1.0
 	var a: Dictionary=animals[id]
 	if float(a["health"])<=0.0: return -1.0
 	var body: StaticBody3D=a["body"]
-	var score := 0.45 if a["age"]=="juvenile" else (0.35 if a["age"]=="old" else 0.0)
-	score+=(1.0-float(a["health"])/float(a["max_health"]))*0.65
-	score+=(1.0-float(a["energy"]))*0.35
-	var guards := 0
+	var score := 1.0-float(a["health"])/MAX_HEALTH
 	for other_id: Variant in animals:
 		if other_id==id: continue
 		var other: Dictionary=animals[other_id]
 		if float(other["health"])<=0.0 or other["age"]!="adult": continue
 		var guard: StaticBody3D=other["body"]
-		if guard.position.distance_to(body.position)<4.0: guards+=1
-	score+=0.30 if guards==0 else -minf(0.35,float(guards)*0.15)
-	return score
+		if guard.position.distance_to(body.position)<4.0: return score
+	return score+0.25
 
 func choose_neighbor(id: String,a: Dictionary,player_at: Vector3,mode: String) -> Vector2i:
 	var p: Vector2i=a["cell"]; var best := p; var score := -INF
@@ -226,7 +222,7 @@ func choose_neighbor(id: String,a: Dictionary,player_at: Vector3,mode: String) -
 		elif mode=="herd": value-=absf(pos.distance_to(anchor)-2.6)*2.0
 		elif mode=="food": value+=3.0 if food_at(q) else 0.0
 		elif mode=="water": value+=3.0 if water_near(q) else 0.0
-		elif mode=="home": value-=pos.distance_to(world.center(a["home"]))
+		elif mode=="home": value-=pos.distance_to(world.center(herd_home))
 		if mode not in ["retreat","herd"]:
 			value-=maxf(0.0,pos.distance_to(anchor)-HERD_DISTANCE)*0.65
 		if value>score: score=value; best=q
@@ -250,34 +246,26 @@ func plan_segment(id: String,a: Dictionary,first: Vector2i,player_at: Vector3) -
 func decide(id: String,a: Dictionary,player_at: Vector3) -> void:
 	var body: StaticBody3D=a["body"]; var p: Vector2i=a["cell"]
 	var distance := body.position.distance_to(player_at)
-	var alarm := float(a["memory"])>0.0
-	var danger: Vector3=a["threat_at"] if alarm else player_at
-	var danger_distance := body.position.distance_to(danger)
+	# Danger overrides the normal routine. Adults defend nearby young or
+	# themselves if trapped; all other members try to escape.
 	if a["state"]=="defend" and float(a["time"])<1.4: return
-	if alarm:
-		var escape := choose_neighbor(id,a,danger,"retreat")
-		var guarding: bool = a["age"]=="adult" and juvenile_near(id,body.position)
-		var can_defend := float(a["bravery"])>=0.7 and float(a["energy"])>0.25 and float(a["defense_cooldown"])<=0.0
-		if can_defend and danger_distance<=DEFENSE_RANGE and (guarding or escape==p or float(a["provoked"])>0.0):
-			change(a,"defend","threat"); a["defense_cooldown"]=3.0; return
+	if alarm_time>0.0:
+		var escape := choose_neighbor(id,a,threat_at,"retreat")
+		if a["age"]=="adult" and body.position.distance_to(threat_at)<=DEFENSE_RANGE and float(a["hit_cooldown"])<=0.0 and (escape==p or juvenile_near(id,body.position)):
+			change(a,"defend","threat"); return
 		if escape!=p:
-			change(a,"retreat","charge" if float(a["energy"])>0.25 else "trot")
-			plan_segment(id,a,escape,danger)
+			change(a,"retreat","charge")
+			plan_segment(id,a,escape,threat_at)
 		else: change(a,"alert","threat" if a["age"]=="adult" else "idle")
 		return
 	if distance<ALERT_RANGE:
-		change(a,"alert","threat" if distance<3.8 and a["age"]=="adult" else "idle"); return
-	if a["state"] in ["graze","drink"] and a["time"]<4.1: return
-	if a["state"]=="rest" and a["time"]<2.0: return
-	if a["energy"]<0.25: change(a,"rest","idle"); return
-	var anchor := herd_anchor(id,a)
-	var mode := "wander"
-	if body.position.distance_to(anchor)>HERD_DISTANCE: mode="herd"
-	elif a["thirst"]>0.55 and water_near(p): change(a,"drink","graze"); return
-	elif a["hunger"]>0.45 and food_at(p): change(a,"graze","graze"); return
-	elif body.position.distance_to(world.center(a["home"]))>12.0: mode="home"
-	elif a["thirst"]>0.55: mode="water"
-	elif a["hunger"]>0.45: mode="food"
+		change(a,"alert","threat" if a["age"]=="adult" else "idle"); return
+	var mode := routine()
+	if body.position.distance_to(herd_anchor(id,a))>HERD_DISTANCE: mode="herd"
+	elif body.position.distance_to(world.center(herd_home))>12.0: mode="home"
+	elif mode=="rest": change(a,"rest","idle"); return
+	elif mode=="food" and food_at(p): change(a,"graze","graze"); return
+	elif mode=="water" and water_near(p): change(a,"drink","graze"); return
 	if mode=="wander" and a["state"]=="idle" and a["time"]<2.0: return
 	a["target"]=choose_neighbor(id,a,player_at,mode)
 	if a["target"]==p: change(a,"idle","idle"); a["time"]=0.0
@@ -290,6 +278,8 @@ func decide(id: String,a: Dictionary,player_at: Vector3) -> void:
 # Turning is a genuine separate stepping gait, not a sliding idle rotation.
 func tick(dt: float,player_at: Vector3) -> float:
 	var damage := 0.0
+	routine_time=fposmod(routine_time+dt,60.0)
+	alarm_time=maxf(0.0,alarm_time-dt)
 	sense_timer-=dt
 	if sense_timer<=0.0:
 		sense_timer=SENSE_INTERVAL
@@ -298,12 +288,7 @@ func tick(dt: float,player_at: Vector3) -> float:
 		var a: Dictionary=animals[id]; var body: StaticBody3D=a["body"]
 		a["previous"]=body.position; a["previous_yaw"]=a["yaw"]; a["speed"]=0.0
 		if a["health"]<=0.0: continue
-		a["time"]+=dt; a["decision"]+=dt; a["provoked"]=maxf(0.0,a["provoked"]-dt); a["hit_cooldown"]=maxf(0.0,a["hit_cooldown"]-dt)
-		a["memory"]=maxf(0.0,float(a["memory"])-dt)
-		a["defense_cooldown"]=maxf(0.0,float(a["defense_cooldown"])-dt)
-		a["hunger"]=clampf(a["hunger"]+(.0015-0.09 if a["state"]=="graze" else .0015)*dt,0,1)
-		a["thirst"]=clampf(a["thirst"]+(.0022-0.12 if a["state"]=="drink" else .0022)*dt,0,1)
-		a["energy"]=clampf(a["energy"]+(-0.045 if a["clip"]=="charge" else 0.012)*dt,0,1)
+		a["time"]+=dt; a["decision"]+=dt; a["hit_cooldown"]=maxf(0.0,a["hit_cooldown"]-dt)
 		var route: Array=a["route"]
 		var from: Vector2i=a["cell"]
 		var to: Vector2i=a["target"]
@@ -344,7 +329,7 @@ func tick(dt: float,player_at: Vector3) -> float:
 				# Recovery may already be at the centre.
 				route.pop_front(); a["cell"]=to; a["target"]=route[0] if not route.is_empty() else to; a["decision"]=0.2
 		elif a["state"] in ["threat","alert","defend"]:
-			var focus: Vector3=a["threat_at"] if float(a["memory"])>0.0 else player_at
+			var focus: Vector3=threat_at if alarm_time>0.0 else player_at
 			var direction := focus-body.position; direction.y=0
 			if direction.length_squared()>0.0001:
 				var wanted := atan2(direction.x,direction.z)
@@ -410,8 +395,8 @@ func hurt(id: String,damage: float,attacker: Vector3) -> Dictionary:
 		plates[best]=maxf(0.0,plates[best]-damage); a["plates"]=plates
 		if plates[best]<=0.0: visual.detach_plate(best)
 		damage*=0.55
-	a["health"]=maxf(0.0,a["health"]-damage); a["provoked"]=MEMORY_SECONDS
-	a["memory"]=MEMORY_SECONDS; a["threat_at"]=attacker
+	a["health"]=maxf(0.0,a["health"]-damage)
+	raise_alarm(attacker)
 	if a["health"]<=0.0:
 		change(a,"death","death_collapse"); a["route"].clear(); a["velocity"]=0.0; removed[id]=true; world.objects.erase(id); body.collision_layer=0
 		visual.die(int(a["death_alternative"])); return {"ok":true,"dead":true}

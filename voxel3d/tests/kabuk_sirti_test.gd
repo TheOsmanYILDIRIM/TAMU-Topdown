@@ -48,26 +48,27 @@ func run() -> void:
 		check(calf_body.get_meta("herd_id")==adult_body.get_meta("herd_id"),"same herd metadata")
 		check(population.prey_vulnerability("missing")<0.0,"invalid prey rejected")
 		var before_score := population.prey_vulnerability(first)
-		adult["health"]=float(adult["max_health"])*0.2
+		var adult_health: float=adult["health"]
+		adult["health"]=adult_health*0.2
 		check(population.prey_vulnerability(first)>before_score,"wounds increase prey vulnerability")
-		adult["health"]=adult["max_health"]
+		adult["health"]=adult_health
+		check(population.prey_vulnerability(young)>population.prey_vulnerability(first) or population.prey_vulnerability(old)>population.prey_vulnerability(first),"age influences prey vulnerability")
+		for phase: Vector2 in [Vector2(0,0),Vector2(25,1),Vector2(40,2),Vector2(55,3)]:
+			population.routine_time=phase.x
+			check(population.routine()==["food","wander","water","rest"][int(phase.y)],"shared routine phase "+str(phase.x))
+		population.routine_time=0.0
 		population.perceive(adult_body.position)
-		check(float(adult["memory"])>0.0,"direct alarm")
-		for member_id: Variant in population.animals:
-			var member: Dictionary=population.animals[member_id]
-			var member_body: StaticBody3D=member["body"]
-			if member_body.position.distance_to(adult_body.position)<Population.ALARM_RANGE:
-				check(float(member["memory"])>0.0,"nearby herd member receives alarm: "+str(member_id))
+		check(population.alarm_time>0.0 and population.threat_at==adult_body.position,"one shared herd alarm")
 		population.decide(young,calf,adult_body.position)
 		check(calf["state"] in ["retreat","alert"],"juvenile flees or alerts; never defends")
 		var next_cell: Vector2i=calf["target"]
 		if next_cell!=calf["cell"]:
-			check(world.center(next_cell).distance_to(calf["threat_at"])>calf_body.position.distance_to(calf["threat_at"]),"retreat increases distance from threat")
+			check(world.center(next_cell).distance_to(population.threat_at)>calf_body.position.distance_to(population.threat_at),"retreat increases distance from threat")
 		for member_id: Variant in population.animals:
 			var member: Dictionary=population.animals[member_id]
 			member["route"].clear(); member["target"]=member["cell"]
 		var hit := population.hurt(first,1.0,adult_body.position+Vector3(3,0,0))
-		check(hit.get("ok",false) and float(adult["memory"])>0.0,"damage reports remembered threat")
+		check(hit.get("ok",false) and population.alarm_time>0.0 and population.threat_at==adult_body.position+Vector3(3,0,0),"damage reports remembered threat")
 	if not population.animals.is_empty():
 		var id: String=population.animals.keys()[0]
 		check(id=="surface:kabuk_sirti:0" and world.objects.has(id),"stable ID and pick registration")
