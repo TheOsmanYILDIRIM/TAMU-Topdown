@@ -1,5 +1,11 @@
 # TAMU — 3D voxel prototype
 
+## O01 — onaylı animasyonların gerçek yerel kaynakları (2026-12-11)
+
+Kullanıcı onayları: Mo' Bends tabanlı dar duruşlu ve ayak kilitli yürüyüş/koşu/yan adım; zıplama/düşüş/iniş/çömelme; dash/sağ-sol-geri kaçınma/20 cm engel; yerden toplama; güçlü iki elli yandan balta, iki elli kazma, tek elli çekiç; yatay ve çapraz kılıç savurma ile ileri saplama. Son onaylı yerel kod, bağımlılıklar, gerçek kaynak mesh/rig, MIT bildirimi ve sayısal raporlar `tools/TAMU_O01_onayli_animasyon_kaynak.zip` içinde. SHA-256 `b43f39d038e769577a569690396b243ffc6bb11f269daea79793af7657c2012d`, Git blob `b16db438faece3808580fe247a943799bb49e027`, 92,434 bayt. Mo' Bends kaynak commit `e672a1e82656b8c78f708ae2c829ef5b29079763`, MIT Iwo Plaza; Better Combat yalnız tasarım/zamanlama referansı, kapalı lisanslı hareket verisi alınmadı. Render yolunda yalnız taşınabilir saç doku yolu düzeltmesi var. Arşivdeki eski ara alet sürümleri bağımlılık olarak korunur; geçerli güçlü sürüm `tools_impact.py`, geçerli kılıç `sword_actions.py`, geçerli locomotion `mobends_grounded_preview.py`. Orijinal videolara ait test raporları dahil, ancak bunlar Godot/Android doğrulaması değildir.
+
+Durum: kullanıcı görsel onayı + Python authoring kaynakları kayıtlı; **native Godot çalışma zamanı entegrasyonu açık**. Canlı oyun kodu, save/nav ve mevcut karakter testleri değiştirilmedi. V16.1 eski CI hatası bu commit ile giderilmiş sayılmaz. Engebeli zemin, geçişler, gerçek saldırı/alet isabet olayları, native clip/IK ve Android doğrulanacak. Kullanıcı Actions beklenmeden sıradaki savunma, darbe alma, ölüm animasyonlarının yerel geliştirilmesine geçilmesini istedi. Kanonik Beyin görevi mevcut; tam DirectSync snapshot yok, yeni görev/receipt oluşturulmadı.
+
 ## O01 — animasyon geliştirme: yerel önizleme ve onay kapısı (2026-12-11)
 
 - Kullanıcı kararı: GitHub Actions her animasyon denemesinde beklenmeyecek. Önce burada (yerel çalışma ortamında) gerçek kanonik model, 15 kemik, skin ağırlıkları, materyal, saç/sakal, oyun hızı ve aynı hareket matematiğiyle tekrar kullanılabilir animasyon laboratuvarı kurulacak. Three.js/Python veya erişilebiliyorsa yerel Godot kullanılabilir. Ortak kaynak/otomatik dönüşüm ve deterministik pose karşılaştırması ile Godot eşdeğerliği korunacak; farklı renderer piksel eşitliği ve doğrulanmamış algoritma eşitliği iddia edilmeyecek.
