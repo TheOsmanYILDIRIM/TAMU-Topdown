@@ -13,6 +13,9 @@ var swatches: Dictionary = {}
 var angle := -0.45
 var closeup := false
 var ready_ui := false
+var preview_clip := ""
+var preview_time := 0.0
+var preview_disk: CylinderMesh
 
 func setup(value: Dictionary) -> void:
 	draft=Appearance.canonical(value)
@@ -122,6 +125,7 @@ func _ready() -> void:
 	disk.height=0.09
 	disk.radial_segments=12
 	plinth.mesh=disk
+	preview_disk=disk
 	var ground := StandardMaterial3D.new()
 	ground.albedo_color=Color("#65715a")
 	ground.roughness=1
@@ -140,6 +144,7 @@ func _ready() -> void:
 	action(rotate,"↶",func(): angle-=PI/4; update_camera())
 	action(rotate,"Yakın / Uzak",func(): closeup=not closeup; update_camera())
 	action(rotate,"↷",func(): angle+=PI/4; update_camera())
+	make_animation_preview(preview_box)
 	make_selector(stack,"Saç","hair",Appearance.HAIR)
 	make_palette(stack,"Saç rengi","hair_color")
 	make_selector(stack,"Sakal / Bıyık","beard",Appearance.BEARD)
@@ -154,6 +159,39 @@ func _ready() -> void:
 	ready_ui=true
 	update_camera()
 	refresh_preview()
+
+func make_animation_preview(parent: Control) -> void:
+	var options := OptionButton.new()
+	options.custom_minimum_size=Vector2(0,48)
+	options.add_item("Animasyon önizleme / Duruş")
+	options.set_item_metadata(0,"")
+	var captions := {"jump":"Zıplama","fall":"Düşme ve iniş","crouch":"Çömelme","dash":"İleri atılma","dodge_left":"Sola kaçınma","dodge_right":"Sağa kaçınma","back":"Geri kaçınma","step":"20 cm basamak","axe":"Balta","pick":"Kazma","hammer":"Çekiç","pickup":"Yerden toplama","slash":"Kılıç yatay","diagonal":"Kılıç çapraz","stab":"Kılıç saplama","bow":"Yay","spear":"Mızrak","farm_hoe":"Çapalama","farm_seed":"Ekim","farm_water":"Sulama","farm_harvest":"Hasat","craft":"Üretim","build":"İnşaat","carry":"Yük taşıma"}
+	for name: String in captions:
+		if Character.ActionPlayer.duration(name)>0.0:
+			options.add_item(String(captions[name]))
+			options.set_item_metadata(options.item_count-1,name)
+	options.item_selected.connect(func(index: int):
+		preview_clip=String(options.get_item_metadata(index))
+		preview_time=0.0
+		closeup=false
+		avatar.position=Vector3.ZERO
+		avatar.rig.reset_bone_poses()
+		avatar.action_player.clear_props()
+		preview_disk.top_radius=0.53 if preview_clip.is_empty() else 1.8
+		preview_disk.bottom_radius=0.59 if preview_clip.is_empty() else 1.86
+		update_camera())
+	parent.add_child(options)
+	parent.add_child(text_label("Yalnız önizleme · oyun mekaniği veya kayıt değişmez",12,Color("#b9c4b1")))
+
+func _process(delta: float) -> void:
+	if not ready_ui or preview_clip.is_empty(): return
+	var length := Character.ActionPlayer.duration(preview_clip)
+	if length<=0.0: return
+	preview_time=fposmod(preview_time+minf(delta,0.1),length+0.35)
+	var state := avatar.action_player.apply_exact(preview_clip,minf(preview_time,length))
+	if state.is_empty(): return
+	avatar.position=state["root"]
+	update_camera()
 
 func make_selector(parent: Control, heading: String, key: String, choices: Array) -> void:
 	var card := PanelContainer.new()
@@ -209,7 +247,8 @@ func randomize_draft() -> void:
 
 func update_camera() -> void:
 	var focus := Vector3(0,1.32 if closeup else 0.85,0)
-	camera.size=0.73 if closeup else 2.02
+	if is_instance_valid(avatar): focus+=avatar.position
+	camera.size=0.73 if closeup else (2.65 if not preview_clip.is_empty() else 2.02)
 	camera.position=focus+Vector3(sin(angle)*3.0,0.22 if closeup else 0.62,cos(angle)*3.0)
 	camera.look_at(focus,Vector3.UP)
 

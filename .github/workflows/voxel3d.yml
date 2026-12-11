@@ -17,11 +17,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install numpy scipy numba Pillow
-          if [ -f voxel3d/data/o01_actions.zip ]; then
-            python tools/bake_o01.py
-          else
-            python tools/bake_o01.py --emit-transfer
-          fi
+          python tools/bake_o01.py --emit-transfer
           test -s voxel3d/data/o01_actions.zip
       - name: Install verified Godot and Voxel Tools
         run: |

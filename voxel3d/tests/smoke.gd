@@ -185,6 +185,22 @@ func run() -> void:
 	check(not game.performance_hud.visible,"performance display can be hidden")
 	game.toggle_performance()
 	check(game.performance_hud.visible,"performance display can be restored")
+	# Drive the existing harvest state through the native render hook before
+	# committing the inventory change. No extra reward or gameplay event.
+	if is_instance_valid(game.player_character):
+		game.selected="surface:tree:2:0"
+		game.harvest={"id":game.selected,"kind":"tree","elapsed":0.75,"duration":1.5}
+		var target: Node3D=game.world.objects.get(game.selected)
+		var aim: Vector3=target.global_position-game.player.position
+		game.player_character.heading=atan2(aim.x,aim.z)
+		game.player_character.reset_motion(game.player.position,Callable(game.world,"surface_y_at"))
+		game.update_player_action_visual(game.player.position,1.0/60.0)
+		check(game.player_character.action_player.prop_nodes.size()>0,"live harvest renders authored tool")
+		game.harvest.clear()
+		game.update_player_action_visual(game.player.position,1.0/60.0)
+		var hidden := true
+		for prop in game.player_character.action_player.prop_nodes: hidden=hidden and not prop.visible
+		check(hidden,"live action props removed on cancel")
 	check(game.finish_harvest("surface:tree:2:0","tree"),"harvest")
 	check(game.inventory.count(game.inventory.bag)==3,"wood credit")
 	check(not game.finish_harvest("surface:tree:2:0","tree"),"duplicate harvest rejected")

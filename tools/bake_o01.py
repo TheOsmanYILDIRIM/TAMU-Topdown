@@ -105,6 +105,14 @@ def main():
             print('FARM_RECOVERY_REJECTED',[(r['kind'],r['fps'],r['bad']) for r in reports if r['bad']],flush=True)
         else:
             for name,duration,_ in farming.SHOTS:b.add('farm_'+name,duration,lambda a,t,n=name:farming.pose_farm(a,t,n),farming.A,source='recovered_farm')
+        shutil.copyfile(ROOT/'tools/ranged_recovered.py',lab/'ranged_recovered.py')
+        import ranged_recovered as ranged
+        for name,duration in ranged.SHOTS:
+            reports=ranged.audit(name,duration,(30,60,120,240) if name=='spear' else (30,60,120))
+            if any(row['bad'] or row['error']>0.006 or row['sole']>0.001 or row['slide']>0.001 for row in reports):
+                print('RANGED_RECOVERY_REJECTED',name,flush=True)
+            else:
+                b.add(name,duration,ranged.bow_pose if name=='bow' else ranged.spear_pose,ranged.A,source='recovered_ranged')
         with verify_archive('TAMU_crafting_insaat_tasima_kod.zip') as z:b.work(json.loads(z.read('work_clips.json')))
     bank={'schema':2,'fps':FPS,'joints':JOINTS,'sources':SOURCES,'meshes':b.meshes,'clips':b.clips}
     raw=json.dumps(bank,separators=(',',':'),ensure_ascii=True,allow_nan=False).encode()

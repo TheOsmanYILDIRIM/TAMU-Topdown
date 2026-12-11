@@ -1,5 +1,6 @@
 extends SceneTree
 const Character = preload("res://voxel3d/character.gd")
+const TriangleSAT = preload("res://voxel3d/tests/skinned_triangle_test.gd")
 var failures := 0
 var leg_samples: Array = [[],[]]
 func _initialize() -> void:
@@ -83,6 +84,7 @@ func run() -> void:
 	verify_transition(actor)
 	verify_turns(actor)
 	verify_directions(actor)
+	check(TriangleSAT.fixtures(),"triangle SAT detects crossed and coplanar geometry")
 	verify_lateral_geometry(actor)
 	actor.free()
 	print("CHARACTER_FAILURES=",failures)
@@ -250,19 +252,25 @@ func build_leg_samples() -> void:
 			var weight := float(roundi(influence.z*65535.0))/65535.0
 			leg_samples[part-4].append([pos,int(influence.x),int(influence.y),weight])
 
-func skin_gap(actor: Character) -> float:
+func skin_leg_vertices(actor: Character) -> Array[PackedVector3Array]:
 	var transforms: Array[Transform3D] = []
 	for i: int in range(15):
 		transforms.append(actor.rig.get_bone_global_pose(i)*Transform3D(Basis.IDENTITY,-Character.PIVOTS[i]))
-	var edge_l := -INF
-	var edge_r := INF
-	for side: int in range(2):
+	var out: Array[PackedVector3Array]=[]
+	for side in range(2):
+		var vertices := PackedVector3Array()
 		for sample: Array in leg_samples[side]:
 			var pos: Vector3 = sample[0]
 			var weight := float(sample[3])
-			var vertex := (transforms[int(sample[1])]*pos)*weight+(transforms[int(sample[2])]*pos)*(1.0-weight)
-			if side==0: edge_l=maxf(edge_l,vertex.x)
-			else: edge_r=minf(edge_r,vertex.x)
+			vertices.append((transforms[int(sample[1])]*pos)*weight+(transforms[int(sample[2])]*pos)*(1.0-weight))
+		out.append(vertices)
+	return out
+
+func skin_gap(vertices: Array[PackedVector3Array]) -> float:
+	var edge_l := -INF
+	var edge_r := INF
+	for v in vertices[0]: edge_l=maxf(edge_l,v.x)
+	for v in vertices[1]: edge_r=minf(edge_r,v.x)
 	return edge_r-edge_l
 
 func verify_lateral_geometry(actor: Character) -> void:
@@ -274,6 +282,7 @@ func verify_lateral_geometry(actor: Character) -> void:
 			actor.heading=0.0
 			actor.reset_motion(pose,flat)
 			var min_gap := INF
+			var intersection_frames := 0
 			var min_ankle := INF
 			var min_knee := INF
 			var min_sole := INF
@@ -287,7 +296,10 @@ func verify_lateral_geometry(actor: Character) -> void:
 				actor.advance(pose,1.0/60.0,flat,0.0)
 				actor.rig.force_update_all_bone_transforms()
 				if frame>=60:
-					min_gap=minf(min_gap,skin_gap(actor))
+					var vertices := skin_leg_vertices(actor)
+					var gap := skin_gap(vertices)
+					min_gap=minf(min_gap,gap)
+					if gap<=0.000001 and TriangleSAT.hit(vertices[0],vertices[1]): intersection_frames+=1
 					min_ankle=minf(min_ankle,actor.rig.get_bone_global_pose(14).origin.x-actor.rig.get_bone_global_pose(8).origin.x)
 					min_knee=minf(min_knee,actor.rig.get_bone_global_pose(13).origin.x-actor.rig.get_bone_global_pose(7).origin.x)
 					for side: int in range(2):
@@ -299,7 +311,10 @@ func verify_lateral_geometry(actor: Character) -> void:
 				planted=[actor.is_planted(0),actor.is_planted(1)]
 			var label := "%.3f m/s sign %.0f"%[speed,sign_x]
 			print("V161_LATERAL ",label," mesh_gap=",min_gap," ankle_gap=",min_ankle," knee_gap=",min_knee," sole=",min_sole," contact_error=",max_error," slide=",max_slide)
-			check(actor.lateral_mode and min_gap>=0.0,label+" actual skinned legs separated")
+			print("V161_TRIANGLE_INTERSECTION_FRAMES ",label," ",intersection_frames)
+			# X projection remains a fast sufficient proof. If it overlaps,
+			# exact triangle SAT must still prove no intersecting surfaces.
+			check(actor.lateral_mode and intersection_frames==0,label+" actual skinned legs separated")
 			check(min_sole>-0.015 and max_error<0.015 and max_slide<0.001,label+" lateral ground contact")
 			for frame: int in range(120): actor.advance(pose,1.0/60.0,flat,0.0)
 			check(actor.is_planted(0) and actor.is_planted(1),label+" lateral settles")
