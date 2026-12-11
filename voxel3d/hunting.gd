@@ -26,9 +26,11 @@ func setup(target: World,sources: Array[Node],records: Dictionary) -> void:
 
 # Existing non-biological enemies are not eaters.
 func register(id: String,body: Node3D,pack: String,scavenger: bool,health: float,speed: float,damage: float) -> bool:
-	if id.is_empty() or hunters.has(id) or not is_instance_valid(body) or health<=0.0 or speed<=0.0 or damage<=0.0: return false
+	if id.is_empty() or hunters.has(id) or not is_instance_valid(body) or not is_finite(health) or not is_finite(speed) or not is_finite(damage) or health<=0.0 or speed<=0.0 or damage<=0.0: return false
+	if world.objects.has(id) and world.objects[id]!=body: return false
 	var cell := world.cell_at(body.position)
 	if not world.passable(cell) or not world.dry(cell): return false
+	body.position=world.center(cell)
 	body.set_meta("kind","hunter"); body.set_meta("id",id); body.set_meta("cell",cell)
 	world.objects[id]=body
 	hunters[id]={"body":body,"pack":pack,"scavenger":scavenger,"health":health,"speed":speed,"damage":damage,"sated_until":0.0,"ready_at":0.0,"mode":"idle","target":"","goal":cell,"cell":cell,"route":PackedVector2Array(),"token":-1,"requested":Vector2i(999,999),"nav_revision":-1}
@@ -58,6 +60,7 @@ func prey() -> Dictionary:
 	return result
 
 func corpse_at(id: String) -> Vector3:
+	if hunters.has(id): return hunters[id]["body"].position
 	for population: Node in populations:
 		if population.animals.has(id): return population.animals[id]["body"].position
 	var record: Dictionary=carcasses[id]
@@ -80,7 +83,10 @@ func choose_prey(at: Vector3,live: Dictionary) -> String:
 func nearest_carcass(at: Vector3) -> String:
 	var best := INF
 	var result := ""
-	for id: String in carcasses:
+	var ids: Array=carcasses.keys()
+	for id: String in hunters:
+		if int(hunters[id].get("portions",0))>0: ids.append(id)
+	for id: String in ids:
 		var pos := corpse_at(id)
 		var distance := at.distance_to(pos)
 		if distance>=best or distance>SMELL: continue
@@ -106,8 +112,36 @@ func goal_near(at: Vector3) -> Vector2i:
 				if world.passable(q) and world.dry(q): return q
 	return p
 
+func actor_cell_taken(p: Vector2i,body: Node3D) -> bool:
+	if p==world.player_cell: return true
+	for population: Node in populations:
+		for id: String in population.animals:
+			var animal: Dictionary=population.animals[id]
+			if float(animal["health"])>0.0 and animal["cell"]==p: return true
+	for id: String in hunters:
+		var other: Dictionary=hunters[id]
+		if float(other["health"])>0.0 and other["body"]!=body and other["cell"]==p: return true
+	return false
+
+func approach_cell(at: Vector3,body: Node3D) -> Vector2i:
+	var p := world.cell_at(at)
+	var result := world.cell_at(body.position)
+	var best := INF
+	for z: int in range(-2,3):
+		for x: int in range(-2,3):
+			var q := p+Vector2i(x,z)
+			if not world.passable(q) or not world.dry(q) or actor_cell_taken(q,body): continue
+			var pos := world.center(q)
+			var gap := pos.distance_to(at)
+			if gap<1.0 or gap>REACH: continue
+			var score := pos.distance_to(body.position)
+			if score<best: best=score; result=q
+	return result
+
 func order(a: Dictionary,mode: String,target: String,at: Vector3) -> void:
-	a["mode"]=mode; a["target"]=target; a["goal"]=goal_near(at)
+	a["mode"]=mode; a["target"]=target
+	var body: Node3D=a["body"]
+	a["goal"]=approach_cell(at,body) if mode in ["chase","contest","scavenge"] else goal_near(at)
 
 func stop(a: Dictionary,mode: String,target: String="") -> void:
 	a["mode"]=mode; a["target"]=target; a["goal"]=a["cell"]
@@ -189,12 +223,23 @@ func hurt(id: String,damage: float,attacker: Vector3) -> bool:
 		if body is CollisionObject3D: body.collision_layer=0
 		a["mode"]="death"
 		body.set_meta("hunting_dead",true)
+		a["portions"]=2
 	return true
 
 func eat(id: String,corpse: String) -> bool:
-	if not carcasses.has(corpse) or not hunters.has(id): return false
+	if not hunters.has(id): return false
+	if not carcasses.has(corpse) and (not hunters.has(corpse) or int(hunters[corpse].get("portions",0))<=0): return false
 	var a: Dictionary=hunters[id]
 	if float(a["health"])<=0.0 or float(a["sated_until"])>elapsed or a["body"].position.distance_to(corpse_at(corpse))>REACH: return false
+	if hunters.has(corpse):
+		var remains: Dictionary=hunters[corpse]
+		remains["portions"]=int(remains["portions"])-1
+		if int(remains["portions"])==0:
+			var body: Node3D=remains["body"]
+			body.queue_free()
+		a["sated_until"]=elapsed+MEAL
+		stop(a,"sated")
+		return true
 	for population: Node in populations:
 		if population.consume_carcass(corpse):
 			a["sated_until"]=elapsed+MEAL
@@ -229,6 +274,18 @@ func move_agent(id: String,a: Dictionary,dt: float) -> void:
 		if route.is_empty(): a["route"]=route; return
 	if route.is_empty(): return
 	var next := Vector2i(route[0])
+	if centered and actor_cell_taken(next,body):
+		var alternate := cell
+		var best := INF
+		for direction: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]:
+			var q := cell+direction
+			if not world.can_travel(cell,q) or not world.dry(q) or actor_cell_taken(q,body): continue
+			var distance: float=float(q.distance_squared_to(goal))
+			if distance<best: best=distance; alternate=q
+		a["requested"]=Vector2i(999,999)
+		route.clear()
+		if alternate==cell: a["route"]=route; return
+		route.append(Vector2(alternate)); next=alternate
 	if not world.can_travel(cell,next) or not world.dry(next):
 		body.position=world.center(cell); a["route"]=PackedVector2Array(); a["requested"]=Vector2i(999,999); return
 	var point := world.center(next)

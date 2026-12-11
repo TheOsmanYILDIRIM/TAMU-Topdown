@@ -100,14 +100,39 @@ func run() -> void:
 		hunt.plan("strong",{}, {},Vector3(1000,0,1000),100.0)
 		hunt.plan("weak",{}, {},Vector3(1000,0,1000),100.0)
 		check(hunt.hunters["strong"]["mode"]=="contest" and hunt.hunters["weak"]["mode"]=="watch","strong contests; weaker waits")
-		check(hunt.eat("strong",id) and int(hunt.carcasses[id]["portions"])==2,"feeding consumes one portion")
+		hunt.tick(0.36,Vector3(1000,0,1000),100.0)
+		check(float(hunt.hunters["weak"]["health"])<20.0,"actual contest damages rival")
+		# Fixture positions: weak has yielded; only the stronger can eat now.
+		weak.position=strong.position+Vector3(0,0,5)
+		hunt.elapsed+=1.1
+		hunt.tick(0.36,Vector3(1000,0,1000),100.0)
+		check(int(hunt.carcasses[id]["portions"])==2,"feeding consumes one portion through actual tick")
 		check(not hunt.eat("strong",id),"sated hunter cannot consume twice")
+		weak.position=corpse
 		check(hunt.eat("weak",id) and int(hunt.carcasses[id]["portions"])==1,"scavenger can feed after rival is sated")
 		hunt.elapsed+=Hunting.MEAL+1.0
 		check(hunt.eat("strong",id) and not hunt.carcasses.has(id) and not population.animals.has(id) and removed.has(id),"last portion removes corpse, never respawns prey")
 		hunt.noise(strong.position)
 		check(hunt.nearest_noise(strong.position+Vector3(14,0,0))==strong.position,"sound attracts outside smell radius")
 		check(hunt.nearest_noise(strong.position+Vector3(30,0,0))==strong.position+Vector3(30,0,0),"distant sound ignored")
+		var live := hunt.prey()
+		if not live.is_empty():
+			var target: String=live.keys()[0]
+			var prey_at: Vector3=live[target]["body"].position
+			# Two test actors use the real shared plan on the same living prey.
+			strong.position=prey_at+Vector3(2.5,0,0)
+			weak.position=prey_at+Vector3(4.0,0,0)
+			hunt.elapsed+=Hunting.MEAL+1.0
+			hunt.hunters["weak"]["scavenger"]=false
+			hunt.hunters["weak"]["pack"]="pack_a"
+			var shared: Dictionary={}
+			var one: Dictionary={target:live[target]}
+			hunt.plan("strong",one,shared,Vector3(1000,0,1000),100.0)
+			hunt.plan("weak",one,shared,Vector3(1000,0,1000),100.0)
+			check(hunt.hunters["strong"]["target"]==target and hunt.hunters["weak"]["target"]==target,"pack shares a live prey target")
+			check(hunt.hunters["strong"]["mode"]=="chase" and hunt.hunters["weak"]["mode"]=="intercept","nearest pack member drives, second intercepts")
+		hunt.hurt("weak",1000.0,strong.position)
+		check(int(hunt.hunters["weak"].get("portions",0))==2 and hunt.nearest_carcass(weak.position)=="weak","defeated predator becomes edible remains")
 	world.queue_free(); a.queue_free(); await process_frame
 	print("KABUK_SIRTI_FAILURES=",failures)
 	quit(0 if failures==0 else 1)
