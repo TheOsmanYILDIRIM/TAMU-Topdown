@@ -1,0 +1,24 @@
+from pathlib import Path
+import json
+P=Path(__file__).parent
+from build import A,B
+models=[]
+for q,n,c,g,names,m in (A,B):
+    model={}
+    for group in ('body','armor'):
+        mask=g==group
+        pos=q[mask][:,[[0,1,2],[0,2,3]],:].reshape(-1,3).round(6)
+        import numpy as np
+        normal=np.repeat(n[mask],6,axis=0).round(6)
+        color=np.repeat(c[mask]/255,6,axis=0).round(5)
+        model[group]=np.concatenate([pos,normal,color],axis=1).ravel().tolist()
+    models.append(model)
+html='''<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kabuk Sırtı — Rotated Voxel</title><style>body{background:#242529;color:#e9e6dd;font:15px system-ui;text-align:center;margin:0}h1{font-size:20px;margin:14px}canvas{display:block;width:min(100%,960px);height:auto;aspect-ratio:16/10;margin:auto;touch-action:none;background:#313236}button{background:#404146;color:inherit;border:1px solid #777;border-radius:7px;padding:12px 16px;margin:3px}button.active{background:#75654e}p{color:#bbb;font-size:13px}</style><h1>Kabuk Sırtı · gerçek 3D karşılaştırma</h1><canvas id="c" width="960" height="600" aria-label="3D voxel model"></canvas><div><button id="a">V01 normal</button><button id="b" class="active">V02 rotated</button></div><div><button id="all" class="active">Tam model</button><button id="body">Gövde</button><button id="armor">Zırh</button><button id="spin" class="active">Dönüşü durdur</button></div><p id="status">Sürükleyerek döndür · 5 cm küp · 14 ayrı zırh plakası</p><script>
+const models=__MODELS__, canvas=document.getElementById('c'),gl=canvas.getContext('webgl',{antialias:true});
+if(!gl){document.getElementById('status').textContent='WebGL desteklenmiyor. Paketteki comparison.png ve orbit.gif dosyalarını kullanın.';}else{
+function shader(type,src){let s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
+let prog=gl.createProgram();gl.attachShader(prog,shader(gl.VERTEX_SHADER,`attribute vec3 p;attribute vec3 n;attribute vec3 col;uniform vec3 r,u,v;uniform vec2 scale;varying vec3 color;void main(){vec3 t=p-vec3(0.,9.6,0.);gl_Position=vec4(dot(t,r)*scale.x,dot(t,u)*scale.y,-dot(t,v)/65.,1.);color=col*(.65+.45*max(0.,dot(n,normalize(vec3(-.5,.85,.65)))));}`));gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,`precision mediump float;varying vec3 color;void main(){gl_FragColor=vec4(color,1.);}`));gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));gl.useProgram(prog);const a=['p','n','col'].map(x=>gl.getAttribLocation(prog,x)), uni={};for(const k of ['r','u','v','scale'])uni[k]=gl.getUniformLocation(prog,k);gl.enable(gl.DEPTH_TEST);gl.clearColor(49/255,50/255,54/255,1);const buffers=models.map(m=>Object.fromEntries(Object.entries(m).map(([k,d])=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(d),gl.STATIC_DRAW);return[k,[b,d.length/9]]})));
+let version=1,mode='all',az=-.93,el=.36,spin=true,drag=null;function draw(){gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);const c=Math.cos(az),s=Math.sin(az),e=Math.cos(el),h=Math.sin(el);gl.uniform3fv(uni.r,[c,0,-s]);gl.uniform3fv(uni.u,[-s*h,e,-c*h]);gl.uniform3fv(uni.v,[s*e,h,c*e]);gl.uniform2fv(uni.scale,[.042,.042*canvas.width/canvas.height]);for(const key of mode==='all'?['body','armor']:[mode]){const [b,count]=buffers[version][key];gl.bindBuffer(gl.ARRAY_BUFFER,b);a.forEach((loc,i)=>{gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,3,gl.FLOAT,false,36,i*12)});gl.drawArrays(gl.TRIANGLES,0,count)}}
+const btn=id=>document.getElementById(id);for(const [id,i] of [['a',0],['b',1]])btn(id).onclick=()=>{version=i;btn('a').classList.toggle('active',i===0);btn('b').classList.toggle('active',i===1);draw()};for(const id of ['all','body','armor'])btn(id).onclick=()=>{mode=id;for(const k of ['all','body','armor'])btn(k).classList.toggle('active',k===id);draw()};function setSpin(x){spin=x;btn('spin').classList.toggle('active',x);btn('spin').textContent=x?'Dönüşü durdur':'Döndür'}btn('spin').onclick=()=>setSpin(!spin);canvas.onpointerdown=e=>{drag=[e.clientX,e.clientY];setSpin(false);canvas.setPointerCapture(e.pointerId)};canvas.onpointermove=e=>{if(!drag)return;az+=(e.clientX-drag[0])*.01;el=Math.max(-.35,Math.min(1.45,el+(e.clientY-drag[1])*.01));drag=[e.clientX,e.clientY];draw()};canvas.onpointerup=canvas.onpointercancel=()=>drag=null;let last=0;function frame(t){if(spin&&t-last>25){az+=.014;draw();last=t}requestAnimationFrame(frame)}draw();requestAnimationFrame(frame);
+}</script>'''.replace('__MODELS__',json.dumps(models,separators=(',',':')))
+(P/'viewer.html').write_text(html)

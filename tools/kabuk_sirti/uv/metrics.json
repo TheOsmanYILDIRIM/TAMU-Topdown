@@ -1,0 +1,15 @@
+{
+  "author_islands": 4,
+  "author_size": 1024,
+  "runtime_size": 256,
+  "author_coverage": 0.291748046875,
+  "original_triangles": 1836,
+  "uv_triangles": 1844,
+  "fallback_quads": 20,
+  "split_added_quads": 4,
+  "sensitive_face_checks": 389,
+  "guide_sensitive_class_mismatches_after_routing": 0,
+  "source_geometry_unchanged": true,
+  "armor_parts": 14,
+  "godot_verified": false
+}

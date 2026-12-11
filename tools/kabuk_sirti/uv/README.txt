@@ -1,0 +1,5 @@
+Kabuk Sırtı — UV reference V02 (AI guidance, not production skin)
+Body: 1024 square, 3 connected nets. Armor: 512 square, 1 connected net shared by 14 plates.
+Both are label-free RGBA. Body front is right on the long rotated torso net; pale belly, dark back, rear darker, front neck folds. Head and leg preserve original anatomical mark positions. Armor exterior has olive root and pale free edge, interior dark brown, narrow border faces. Olive here indicates orientation, not a required final moss texture: the runtime tint also supplies moss.
+Original source geometry and UV layout are byte identical. The separate armor crop is reversible; prepare_split.py returns both to the original atlas and adds existing fallback patches. Shared textures cannot distinguish all individual plates/legs. These are guides, not approved runtime material. Native Godot not tested.
+Regenerate: python paint_reference.py (numpy, Pillow, numba). Combine painted images: python prepare_split.py body.png armor.png runtime.png.

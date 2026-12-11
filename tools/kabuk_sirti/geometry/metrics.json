@@ -1,0 +1,18 @@
+{
+  "unit_m": 0.05,
+  "body_cells_unchanged": true,
+  "body_voxels": 4114,
+  "armor_voxels": 1180,
+  "armor_parts": 14,
+  "triangles_v01": 2180,
+  "triangles_v02": 1836,
+  "dimensions_m": [
+    1.0601,
+    1.0138,
+    2.0
+  ],
+  "rigid_transforms_verified": true,
+  "local_cells_connected": true,
+  "intentional_shingle_overlap": true,
+  "runtime_verified": false
+}
