@@ -1,5 +1,5 @@
 extends Node3D
-# TAMU V15 original model and distance-driven walk/run, +Z forward, metres.
+# TAMU V16 directional locomotion, +Z forward, metres.
 # The gameplay actor owns position; this node is presentation only.
 const Data = preload("res://voxel3d/character_data.gd")
 const JOINTS := ["pelvis","torso","head","arm_l","elbow_l","wrist_l","leg_l","knee_l","ankle_l","arm_r","elbow_r","wrist_r","leg_r","knee_r","ankle_r"]
@@ -16,6 +16,12 @@ var model := MeshInstance3D.new()
 var initialized := false
 var last_pose := Vector3.ZERO
 var heading := 0.0
+var facing_target := 0.0
+var turn_rate := 0.0
+var direction_blend := Vector3.ZERO
+var direction_velocity := Vector3.ZERO
+var turn_steps := 0
+var facing_locked := false
 var filtered_velocity := Vector3.ZERO
 var clock := 0.0
 var foot: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
@@ -238,10 +244,56 @@ static func swing_curve(u: float) -> float:
 func is_planted(side: int) -> bool:
 	return not swinging[side]
 
+# Local direction weights are continuous, not eight snapped animations.
+# Forward/backward and sideways components blend smoothly through diagonals.
+static func local_motion(velocity: Vector3, yaw: float) -> Vector3:
+	var v := velocity
+	v.y=0.0
+	return Basis(Vector3.UP,-yaw)*v.normalized() if v.length_squared()>0.0016 else Vector3.ZERO
+
+func directional_profile(velocity: Vector3) -> Vector2:
+	var profile := gait_profile(velocity.length())
+	if not facing_locked: return profile
+	var direction := local_motion(velocity,heading)
+	# Shorter lateral/backward steps, retaining the real gameplay speed.
+	# Do not change the established forward gait.
+	var side := absf(direction.x)
+	var back := maxf(0.0,-direction.z)
+	profile.x *= 1.0-0.17*side-0.10*back
+	profile.y = lerpf(profile.y,minf(profile.y,0.44),smoothstep(1.5,3.5,velocity.length())*side)
+	return profile
+
+func desired_foot_yaw(velocity: Vector3) -> float:
+	if not facing_locked or velocity.length_squared()<0.0016: return heading
+	var direction := local_motion(velocity,heading)
+	return heading+deg_to_rad(22.0)*direction.x*(0.5+0.5*maxf(0.0,direction.z))
+
+func update_heading(target: float, speed: float, dt: float) -> void:
+	var old := heading
+	var error := wrapf(target-heading,-PI,PI)
+	var limit := deg_to_rad(420.0 if speed>0.04 else 155.0)*dt
+	var step := clampf(error*(1.0-exp(-18.0*dt)), -limit,limit)
+	# Stationary turns are paced by planted foot orientation. Lift and
+	# reposition a foot before exceeding the allowed twist.
+	if speed<=0.04:
+		for side: int in range(2):
+			if not is_planted(side): continue
+			var twist := wrapf(heading-foot_yaw[side],-PI,PI)
+			var budget := deg_to_rad(48.0)
+			step=clampf(step,minf(0.0,-budget-twist),maxf(0.0,budget-twist))
+	heading=wrapf(heading+step,-PI,PI)
+	turn_rate=lerpf(turn_rate,wrapf(heading-old,-PI,PI)/maxf(dt,0.001),1.0-exp(-14.0*dt))
+
 func reset_motion(pose: Vector3, floor_at: Callable) -> void:
 	initialized = true
 	last_pose = pose
 	filtered_velocity = Vector3.ZERO
+	facing_target=heading
+	turn_rate=0.0
+	direction_blend=Vector3.ZERO
+	direction_velocity=Vector3.ZERO
+	turn_steps=0
+	facing_locked=false
 	clock = 0.0
 	swing = -1
 	next_side = 0
@@ -302,8 +354,9 @@ func begin_step(pose: Vector3, side: int, velocity: Vector3, profile: Vector2, f
 	var target := rest_foot(pose,side)
 	if speed > 0.04:
 		target += velocity.normalized()*(swing_span[side]+profile.x*profile.y)
-	update_landing(side,target,heading,floor_at)
+	update_landing(side,target,desired_foot_yaw(velocity),floor_at)
 	launch_count += 1
+	if speed<=0.04 and absf(wrapf(heading-foot_yaw[side],-PI,PI))>0.15: turn_steps+=1
 
 func advance_step(pose: Vector3, side: int, velocity: Vector3, profile: Vector2, distance: float, dt: float, floor_at: Callable) -> void:
 	if not swinging[side]: return
@@ -317,10 +370,11 @@ func advance_step(pose: Vector3, side: int, velocity: Vector3, profile: Vector2,
 		target += velocity.normalized()*(swing_span[side]*(1.0-u)+profile.x*profile.y)
 	var old_end := ends[side]
 	var difference := Vector2(target.x-old_end.x,target.z-old_end.z).length()
-	var turn := absf(wrapf(heading-end_yaws[side],-PI,PI))
+	var target_yaw := desired_foot_yaw(velocity)
+	var turn := absf(wrapf(target_yaw-end_yaws[side],-PI,PI))
 	if difference > 0.045 or turn > 0.16:
 		var updated := old_end.lerp(target,1.0-exp(-24.0*dt))
-		update_landing(side,updated,lerp_angle(end_yaws[side],heading,1.0-exp(-24.0*dt)),floor_at)
+		update_landing(side,updated,lerp_angle(end_yaws[side],target_yaw,1.0-exp(-24.0*dt)),floor_at)
 	var a := starts[side]
 	var b := ends[side]
 	var rise := absf(a.y-b.y)>0.001 or peaks[side]>maxf(a.y,b.y)+0.001
@@ -347,7 +401,7 @@ func advance_step(pose: Vector3, side: int, velocity: Vector3, profile: Vector2,
 
 func gait_tick(pose: Vector3, velocity: Vector3, distance: float, dt: float, floor_at: Callable) -> void:
 	var speed := velocity.length()
-	var profile := gait_profile(speed)
+	var profile := directional_profile(velocity)
 	for side: int in range(2):
 		advance_step(pose,side,velocity,profile,distance,dt,floor_at)
 	if speed > 0.04:
@@ -383,17 +437,17 @@ func gait_tick(pose: Vector3, velocity: Vector3, distance: float, dt: float, flo
 		step_clock=0.0
 		if not swinging[0] and not swinging[1]:
 			var side := -1
-			var error := 0.035
+			var error := 0.020
 			for i: int in range(2):
 				var diff := rest_foot(pose,i)-foot[i]
 				diff.y=0.0
-				var amount := diff.length()+0.06*absf(wrapf(heading-foot_yaw[i],-PI,PI))
+				var amount := diff.length()+0.10*absf(wrapf(heading-foot_yaw[i],-PI,PI))
 				if amount>error:
 					error=amount
 					side=i
 			if side>=0: begin_step(pose,side,Vector3.ZERO,profile,false,floor_at)
 
-func advance(pose: Vector3, delta: float, floor_at: Callable) -> void:
+func advance(pose: Vector3, delta: float, floor_at: Callable, look_yaw: float=NAN) -> void:
 	if delta <= 0.0: return
 	var displacement := pose-last_pose
 	displacement.y=0.0
@@ -409,12 +463,15 @@ func advance(pose: Vector3, delta: float, floor_at: Callable) -> void:
 	clock+=dt
 	var old_velocity := filtered_velocity
 	filtered_velocity=filtered_velocity.lerp(velocity,1.0-exp(-13.0*dt))
+	facing_locked=is_finite(look_yaw)
+	if facing_locked: facing_target=look_yaw
+	elif speed>0.04: facing_target=atan2(velocity.x,velocity.z)
+	else: facing_target=heading
 	# Preserve event ordering at 30/60/120 Hz; pose the rig once per frame.
 	var substeps := clampi(ceili(dt*120.0-0.00001),1,12)
 	for i: int in range(substeps):
 		var sub_dt := dt/float(substeps)
-		if speed>0.04:
-			heading=lerp_angle(heading,atan2(velocity.x,velocity.z),1.0-exp(-18.0*sub_dt))
+		update_heading(facing_target,speed,sub_dt)
 		gait_tick(previous_pose.lerp(pose,float(i+1)/float(substeps)),velocity,distance/float(substeps),sub_dt,floor_at)
 	rotation.y=heading
 	swing=-1
@@ -447,16 +504,24 @@ func apply_pose(pose: Vector3, acceleration: Vector3, amp: float, run: float, dt
 	var wave2 := cos(phase)
 	var inverse := Basis(Vector3.UP,-heading)
 	var acc := inverse*acceleration
-	var target := Vector3(amp*(2.0+7.0*run)+clampf(acc.z*2.2,-7,8),amp*wave*5.0,amp*wave2*2.3+clampf(-acc.x*1.2,-5,5))
+	var blend_target := local_motion(filtered_velocity,heading)
+	var d := spring(direction_blend,direction_velocity,blend_target,19.0,dt)
+	direction_blend=d[0]
+	direction_velocity=d[1]
+	var forward_weight := clampf(direction_blend.z,-1.0,1.0)
+	var side_weight := clampf(direction_blend.x,-1.0,1.0)
+	var turning := clampf(turn_rate/4.0,-1.0,1.0)
+	var target := Vector3(amp*(2.0+7.0*run)*forward_weight+clampf(acc.z*2.2,-7,8),amp*wave*5.0+turning*9.0,amp*wave2*2.3+clampf(-acc.x*1.2,-5,5)-side_weight*amp*(3.0+4.0*run)-turning*3.0)
 	target.x += 0.35*sin(TAU*0.28*clock)*(1.0-amp)
 	target.z += 0.5*sin(TAU*0.19*clock)*(1.0-amp)
 	var r := spring(upper_pose,upper_velocity,target,14.0,dt)
 	upper_pose=r[0]
 	upper_velocity=r[1]
-	r=spring(head_pose,head_velocity,-upper_pose*0.82,20.0,dt)
+	var look_offset := clampf(rad_to_deg(wrapf(facing_target-heading,-PI,PI)),-35.0,35.0)
+	r=spring(head_pose,head_velocity,-upper_pose*0.82+Vector3(0,look_offset*0.65,0),20.0,dt)
 	head_pose=r[0]
 	head_velocity=r[1]
-	r=spring(arms_pose,arms_velocity,Vector3(amp*(23.0+18.0*run)*wave,amp*(2.0+5.0*run)*wave,0),17.0,dt)
+	r=spring(arms_pose,arms_velocity,Vector3(amp*(23.0+18.0*run)*wave*forward_weight,amp*(2.0+5.0*run)*wave,amp*side_weight*wave*7.0),17.0,dt)
 	arms_pose=r[0]
 	arms_velocity=r[1]
 	r=spring(wrist_pose,wrist_velocity,arms_pose*0.15,10.0,dt)
@@ -530,7 +595,7 @@ func apply_pose(pose: Vector3, acceleration: Vector3, amp: float, run: float, dt
 			reach_clamps+=1
 			if is_planted(i): stance_clamps+=1
 		var direction := v.normalized() if length>0.00001 else Vector3.DOWN
-		var forward := Vector3(0,0,1)
+		var forward := Basis(Vector3.UP,wrapf(foot_yaw[i]-heading,-PI,PI))*Vector3(0,0,1)
 		var bend := forward-direction*direction.dot(forward)
 		if bend.length_squared()<0.00001: bend=Vector3.RIGHT-direction*direction.x
 		bend=bend.normalized()
@@ -542,6 +607,6 @@ func apply_pose(pose: Vector3, acceleration: Vector3, amp: float, run: float, dt
 		rig.set_bone_pose_rotation(leg+1,thigh.inverse()*shin)
 		rig.set_bone_pose_rotation(leg+2,shin.inverse()*desired[i])
 		var swing_angle := sign_side*arms_pose.x
-		rig.set_bone_pose_rotation(arm,rotvec(Vector3(swing_angle+2.0*amp+5.0*run,sign_side*arms_pose.y*0.25,-sign_side*(2.0+1.5*run))))
+		rig.set_bone_pose_rotation(arm,rotvec(Vector3(swing_angle+2.0*amp+5.0*run,sign_side*arms_pose.y*0.25,-sign_side*(2.0+1.5*run)+arms_pose.z)))
 		rig.set_bone_pose_rotation(arm+1,rotvec(Vector3(-6.0-12.0*amp-36.0*run+0.22*swing_angle,0,0)))
 		rig.set_bone_pose_rotation(arm+2,rotvec(Vector3(sign_side*wrist_pose.x,0,0)))

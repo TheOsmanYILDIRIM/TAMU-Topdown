@@ -1,5 +1,12 @@
 # Session handoff
 
+## O01 — V16 yönlü hareket ve dönüş (2026-12-11)
+
+- V15 ikinci CI 48735028979: gerçek boot sole, 4 hız × 30/60/120 Hz, hız/dönüş/stop, appearance/nature/vegetation geçti; 420 gerçek Godot kare üretildi. Sadece runner FFmpeg eksikliği paketleme adımını durdurdu. 4.5 m/s gerçek flight 60 Hz %37.6, düz zeminde stance hatası <0.00014 mm; airborne IK reach clamp devam ediyor. V16 CI FFmpeg kurulumunu ve video kare sayısı kontrolünü ekler.
+- V16: hareket yönünden bağımsız isteğe bağlı bakış yaw, normal seyahatte mevcut auto-facing; menzil içindeki seçili hedefe dururken bakış, düşmana yakınken hareketli hedef kilidi. 8 yön için sürekli local velocity blend, kısa yan/geri adım profili, yönlü ayak yaw ve diz düzlemi, kafa/gövde/kol sönümlü yayları, hız sınırlı dönüş ve yerinde 48° stance twist sınırı; pivot sırasında tek tek adım, world anchor sabit. Gameplay kökü/hız/nav/save/saldırı zamanlaması değişmez. 502 tri/15 kemik ve saç/sakal korunur. Immersive & Directional Movement ve Mo' Bends ilkeleri özgün kodla; harici animasyon yok. Tam inertialization ve hazır mocap henüz yok. V15 testleri korunup 30/60/120Hz 45/90/180° yerinde dönüş ve 8 yön × 3 hız gerçek taban/anchor testleri, 900 kare 60FPS yan/iso/oyun ölçeği video eklendi. CI ve fiziksel cihaz doğrulaması henüz açık. Yan adımlarda uzuvlar arası çakışma, airborne IK clamp ve hızlı basamaklar V17'de ayrıca değerlendirilecek.
+
+- O01 mevcut görev; kanonik Beyin okundu, DirectSync snapshot/write-back doğrulanmadı; yeni görev yok.
+
 ## O01 — V15 hareket çekirdeği (2026-12-11)
 
 - İlk V15 CI 48734602311: dört hız × 30/60/120 Hz karakter testleri, hız değişimi/dönüş ve önceki smoke/nature/vegetation testleri geçti (4.5 m/s 4.625 adım/sn, 60Hz planlı flight %37.6, tüm düz testlerde stance clamp ve anchor slide 0). Önceki saç/sakal testinde `valid_uv` tür çıkarımı hatası genel CI'ı durdurdu; açık `bool` türüyle düzeltilip tekrar çalıştırılıyor. V15 ayak fazı ilk/erken adımda yeniden eşleniyor; gerçek taban köşesi ve gerçek uçuş ölçümleri, 420 karelik 60 FPS gerçek Godot side/iso/oyun ölçeği videosu eklendi. APK ve yeni video henüz doğrulanmadı.

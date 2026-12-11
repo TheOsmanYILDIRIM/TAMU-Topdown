@@ -57,14 +57,17 @@ jobs:
           grep -F "APPEARANCE_FAILURES=0" "$RUNNER_TEMP/appearance.log"
           if grep -E "SCRIPT ERROR|Parse Error|SHADER ERROR|FAIL:" "$RUNNER_TEMP/appearance.log"; then exit 1; fi
           test -s voxel-captures/character-customization.png
-      - name: Capture V15 native locomotion at 60 FPS
+      - name: Capture V16 native locomotion at 60 FPS
         run: |
           set -euo pipefail
-          timeout 180 xvfb-run -a -s "-screen 0 960x540x24" godot --path . --resolution 960x540 --windowed --audio-driver Dummy -s res://voxel3d/tests/locomotion_preview.gd 2>&1 | tee "$RUNNER_TEMP/v15-preview.log"
-          grep -F "V15_PREVIEW_FRAMES=420" "$RUNNER_TEMP/v15-preview.log"
-          if grep -E "SCRIPT ERROR|Parse Error|SHADER ERROR|FAIL:" "$RUNNER_TEMP/v15-preview.log"; then exit 1; fi
-          ffmpeg -hide_banner -loglevel error -framerate 60 -i "$RUNNER_TEMP/v15-frames/%04d.png" -c:v libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart voxel-captures/V15-locomotion.mp4
-          test -s voxel-captures/V15-locomotion.mp4
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg; fi
+          mkdir -p voxel-captures
+          timeout 300 xvfb-run -a -s "-screen 0 960x540x24" godot --path . --resolution 960x540 --windowed --audio-driver Dummy -s res://voxel3d/tests/locomotion_preview.gd 2>&1 | tee "$RUNNER_TEMP/v16-preview.log"
+          grep -F "V16_PREVIEW_FRAMES=900" "$RUNNER_TEMP/v16-preview.log"
+          if grep -E "SCRIPT ERROR|Parse Error|SHADER ERROR|FAIL:" "$RUNNER_TEMP/v16-preview.log"; then exit 1; fi
+          ffmpeg -hide_banner -loglevel error -framerate 60 -i "$RUNNER_TEMP/v16-frames/%04d.png" -c:v libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart voxel-captures/V16-locomotion.mp4
+          test -s voxel-captures/V16-locomotion.mp4
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=nb_frames -of default=noprint_wrappers=1:nokey=1 voxel-captures/V16-locomotion.mp4)" = 900
       - name: Capture real 3D surface and cave
         run: |
           set -euo pipefail

@@ -80,6 +80,8 @@ func run() -> void:
 		for fps: int in [30,60,120]:
 			verify_gait(actor,speed,fps)
 	verify_transition(actor)
+	verify_turns(actor)
+	verify_directions(actor)
 	actor.free()
 	print("CHARACTER_FAILURES=",failures)
 	quit(1 if failures else 0)
@@ -170,3 +172,63 @@ func verify_transition(actor: Character) -> void:
 			if actor.is_planted(side): max_error=maxf(max_error,stance_error(actor,side))
 	print("V15_TRANSITION stance_error=",max_error," emergency=",actor.emergency_steps)
 	check(finite and max_error<0.05 and actor.is_planted(0) and actor.is_planted(1),"speed change / right angle / stop")
+
+func verify_turns(actor: Character) -> void:
+	for fps: int in [30,60,120]:
+		var pose := Vector3.ZERO
+		actor.position=pose
+		actor.heading=0.0
+		actor.reset_motion(pose,flat)
+		var max_error := 0.0
+		var max_slide := 0.0
+		var max_twist := 0.0
+		var flight := 0
+		var previous: Array[Vector3] = actor.foot.duplicate()
+		var planted: Array[bool] = [true,true]
+		for target: float in [PI/4,PI/2,PI,-PI/2,0.0]:
+			for frame: int in range(fps*3):
+				actor.advance(pose,1.0/float(fps),flat,target)
+				actor.rig.force_update_all_bone_transforms()
+				if not actor.is_planted(0) and not actor.is_planted(1): flight+=1
+				for side: int in range(2):
+					if actor.is_planted(side):
+						max_error=maxf(max_error,stance_error(actor,side))
+						max_twist=maxf(max_twist,absf(wrapf(actor.heading-actor.foot_yaw[side],-PI,PI)))
+						if planted[side]: max_slide=maxf(max_slide,previous[side].distance_to(actor.foot[side]))
+				previous=actor.foot.duplicate()
+				planted=[actor.is_planted(0),actor.is_planted(1)]
+			check(absf(wrapf(actor.heading-target,-PI,PI))<0.025 and actor.is_planted(0) and actor.is_planted(1),"V16 turn settles "+str(rad_to_deg(target))+" @"+str(fps))
+		print("V16_TURN fps=",fps," steps=",actor.turn_steps," contact_error=",max_error," slide=",max_slide," twist_deg=",rad_to_deg(max_twist))
+		check(actor.turn_steps>4 and flight==0 and actor.position==pose and max_error<0.015 and max_slide<0.001 and max_twist<=deg_to_rad(49.0),"V16 stationary turning contacts @"+str(fps))
+
+func verify_directions(actor: Character) -> void:
+	for speed: float in [1.4,2.475,4.5]:
+		for octant: int in range(8):
+			var direction := Vector3(sin(float(octant)*PI/4),0,cos(float(octant)*PI/4))
+			var pose := Vector3.ZERO
+			actor.position=pose
+			actor.heading=0.0
+			actor.reset_motion(pose,flat)
+			var max_error := 0.0
+			var max_slide := 0.0
+			var min_sole := INF
+			var previous: Array[Vector3] = actor.foot.duplicate()
+			var planted: Array[bool] = [true,true]
+			for frame: int in range(240):
+				pose+=direction*speed/60.0
+				actor.position=pose
+				actor.advance(pose,1.0/60.0,flat,0.0)
+				actor.rig.force_update_all_bone_transforms()
+				if frame>=60:
+					for side: int in range(2):
+						min_sole=minf(min_sole,sole_min_y(actor,side))
+						if actor.is_planted(side):
+							max_error=maxf(max_error,stance_error(actor,side))
+							if planted[side]: max_slide=maxf(max_slide,previous[side].distance_to(actor.foot[side]))
+				previous=actor.foot.duplicate()
+				planted=[actor.is_planted(0),actor.is_planted(1)]
+			var label := "%.3f m/s octant %d"%[speed,octant]
+			print("V16_DIRECTION ",label," blend=",actor.direction_blend," stance_error=",max_error," slide=",max_slide," sole=",min_sole)
+			check(absf(actor.heading)<0.01 and actor.direction_blend.distance_to(direction)<0.025 and max_error<0.015 and max_slide<0.001 and min_sole>-0.015,label+" facing independent from travel")
+			for frame: int in range(120): actor.advance(pose,1.0/60.0,flat,0.0)
+			check(actor.is_planted(0) and actor.is_planted(1),label+" stops")

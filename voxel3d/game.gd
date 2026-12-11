@@ -408,7 +408,15 @@ func render_motion(delta: float, fraction: float) -> void:
 	pose.y = visual_height
 	player_visual.position = pose-player.position
 	if is_instance_valid(player_character) and not paused_game and not death:
-		player_character.advance(pose,delta,Callable(world,"surface_y_at"))
+		var look_yaw := NAN
+		var focus: Node3D = world.objects.get(selected)
+		if is_instance_valid(focus):
+			var aim := focus.global_position-pose
+			aim.y=0.0
+			var stationary := Vector2(pose.x-player_character.last_pose.x,pose.z-player_character.last_pose.z).length()<0.04*maxf(delta,0.001)
+			if aim.length_squared()>0.0025 and in_range() and (stationary or selected_kind()=="enemy"):
+				look_yaw=atan2(aim.x,aim.z)
+		player_character.advance(pose,delta,Callable(world,"surface_y_at"),look_yaw)
 	if is_instance_valid(enemy) and is_instance_valid(enemy_visual):
 		var enemy_pose := enemy_previous.lerp(enemy.position,alpha)
 		enemy_visual_height = smooth_ground_height(enemy_visual_height,enemy_pose,delta)
