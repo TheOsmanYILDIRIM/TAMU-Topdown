@@ -1,5 +1,11 @@
 # Session handoff
 
+## O01 — V16.1 yan adım çakışması düzeltmesi (2026-12-11)
+
+- Kullanıcı V16 yakın çekim videosunda bacakların iç içe geçtiğini gördü; 10.5–11.6 s kareleri kontrol edildi. V16 CI 48735874938 1346 PASS/0 FAIL, 900 kare 60 FPS ve imzalı APK başarılıydı fakat yalnız ayak temasını ölçmek bacak çakışmasını yakalamadı. V16.1: yana/çapraza özel lead-close çift adımı, 40 cm yan duruş, kısaltılmış faz aralığı, minimum 26.5 cm ayak merkez ayrımı ve dışa yönlü diz IK; yalnız havadaki/yeni basan ayağa ayrım düzeltmesi, önceki stance anchor değişmez. Düz ileri/geri V16 gait korunur. Gerçek kaynak mesh skin vertex aralığıyla iki bacak için ayrışma testi, 4 hız/iki yan yön, gerçek taban/anchor/stop testleri eklendi; test sonucu bekleniyor. Yakın video ön görünüş ve yavaş/ters yan adım eklenerek 1080 kareye çıkarıldı. Geometri, oyun hızı, save, görünüm değişmez. Tam cihaz ve görsel onay açık. V17 arazi geliştirmesi henüz başlamadı.
+
+- O01 mevcut görev; kanonik Beyin görevi okundu, tam snapshot olmadan DirectSync yazılmadı.
+
 ## O01 — V16 yönlü hareket ve dönüş (2026-12-11)
 
 - V15 ikinci CI 48735028979: gerçek boot sole, 4 hız × 30/60/120 Hz, hız/dönüş/stop, appearance/nature/vegetation geçti; 420 gerçek Godot kare üretildi. Sadece runner FFmpeg eksikliği paketleme adımını durdurdu. 4.5 m/s gerçek flight 60 Hz %37.6, düz zeminde stance hatası <0.00014 mm; airborne IK reach clamp devam ediyor. V16 CI FFmpeg kurulumunu ve video kare sayısı kontrolünü ekler.

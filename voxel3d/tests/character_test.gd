@@ -1,6 +1,7 @@
 extends SceneTree
 const Character = preload("res://voxel3d/character.gd")
 var failures := 0
+var leg_samples: Array = [[],[]]
 func _initialize() -> void:
 	call_deferred("run")
 func check(ok: bool, label: String) -> void:
@@ -82,6 +83,7 @@ func run() -> void:
 	verify_transition(actor)
 	verify_turns(actor)
 	verify_directions(actor)
+	verify_lateral_geometry(actor)
 	actor.free()
 	print("CHARACTER_FAILURES=",failures)
 	quit(1 if failures else 0)
@@ -232,3 +234,72 @@ func verify_directions(actor: Character) -> void:
 			check(absf(actor.heading)<0.01 and actor.direction_blend.distance_to(direction)<0.025 and max_error<0.015 and max_slide<0.001 and min_sole>-0.015,label+" facing independent from travel")
 			for frame: int in range(120): actor.advance(pose,1.0/60.0,flat,0.0)
 			check(actor.is_planted(0) and actor.is_planted(1),label+" stops")
+
+# Exact authored mesh vertices with the same skin influences as source_mesh.
+# A positive X separation between transformed left/right vertex sets proves
+# that their triangles cannot intersect (not just that ankle centres differ).
+func build_leg_samples() -> void:
+	for q: Array in Character.Data.QUADS:
+		var part := int(q[0])
+		if part<4: continue
+		var p: Array = q[3]
+		for i: int in range(4):
+			var v := Vector3(float(p[3*i]),float(p[3*i+1]),float(p[3*i+2]))
+			var influence := Character.influences(part,v.y)
+			var pos := (v-Vector3(0.5,0,0))*0.05
+			var weight := float(roundi(influence.z*65535.0))/65535.0
+			leg_samples[part-4].append([pos,int(influence.x),int(influence.y),weight])
+
+func skin_gap(actor: Character) -> float:
+	var transforms: Array[Transform3D] = []
+	for i: int in range(15):
+		transforms.append(actor.rig.get_bone_global_pose(i)*Transform3D(Basis.IDENTITY,-Character.PIVOTS[i]))
+	var edge_l := -INF
+	var edge_r := INF
+	for side: int in range(2):
+		for sample: Array in leg_samples[side]:
+			var pos: Vector3 = sample[0]
+			var weight := float(sample[3])
+			var vertex := (transforms[int(sample[1])]*pos)*weight+(transforms[int(sample[2])]*pos)*(1.0-weight)
+			if side==0: edge_l=maxf(edge_l,vertex.x)
+			else: edge_r=minf(edge_r,vertex.x)
+	return edge_r-edge_l
+
+func verify_lateral_geometry(actor: Character) -> void:
+	build_leg_samples()
+	for speed: float in [0.65,1.4,2.475,4.5]:
+		for sign_x: float in [-1.0,1.0]:
+			var pose := Vector3.ZERO
+			actor.position=pose
+			actor.heading=0.0
+			actor.reset_motion(pose,flat)
+			var min_gap := INF
+			var min_ankle := INF
+			var min_knee := INF
+			var min_sole := INF
+			var max_error := 0.0
+			var max_slide := 0.0
+			var previous: Array[Vector3] = actor.foot.duplicate()
+			var planted: Array[bool] = [true,true]
+			for frame: int in range(300):
+				pose.x+=sign_x*speed/60.0
+				actor.position=pose
+				actor.advance(pose,1.0/60.0,flat,0.0)
+				actor.rig.force_update_all_bone_transforms()
+				if frame>=60:
+					min_gap=minf(min_gap,skin_gap(actor))
+					min_ankle=minf(min_ankle,actor.rig.get_bone_global_pose(14).origin.x-actor.rig.get_bone_global_pose(8).origin.x)
+					min_knee=minf(min_knee,actor.rig.get_bone_global_pose(13).origin.x-actor.rig.get_bone_global_pose(7).origin.x)
+					for side: int in range(2):
+						min_sole=minf(min_sole,sole_min_y(actor,side))
+						if actor.is_planted(side):
+							max_error=maxf(max_error,stance_error(actor,side))
+							if planted[side]: max_slide=maxf(max_slide,previous[side].distance_to(actor.foot[side]))
+				previous=actor.foot.duplicate()
+				planted=[actor.is_planted(0),actor.is_planted(1)]
+			var label := "%.3f m/s sign %.0f"%[speed,sign_x]
+			print("V161_LATERAL ",label," mesh_gap=",min_gap," ankle_gap=",min_ankle," knee_gap=",min_knee," sole=",min_sole," contact_error=",max_error," slide=",max_slide)
+			check(actor.lateral_mode and min_gap>=0.0,label+" actual skinned legs separated")
+			check(min_sole>-0.015 and max_error<0.015 and max_slide<0.001,label+" lateral ground contact")
+			for frame: int in range(120): actor.advance(pose,1.0/60.0,flat,0.0)
+			check(actor.is_planted(0) and actor.is_planted(1),label+" lateral settles")

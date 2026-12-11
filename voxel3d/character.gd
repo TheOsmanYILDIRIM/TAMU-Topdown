@@ -1,5 +1,5 @@
 extends Node3D
-# TAMU V16 directional locomotion, +Z forward, metres.
+# TAMU V16.1 non-crossing lateral locomotion, +Z forward, metres.
 # The gameplay actor owns position; this node is presentation only.
 const Data = preload("res://voxel3d/character_data.gd")
 const JOINTS := ["pelvis","torso","head","arm_l","elbow_l","wrist_l","leg_l","knee_l","ankle_l","arm_r","elbow_r","wrist_r","leg_r","knee_r","ankle_r"]
@@ -22,6 +22,12 @@ var direction_blend := Vector3.ZERO
 var direction_velocity := Vector3.ZERO
 var turn_steps := 0
 var facing_locked := false
+var lateral_mode := false
+var lateral_lead := 1
+var lateral_next := 1
+var lateral_phase := 0.0
+const LATERAL_HALF_STANCE := 0.20
+const LATERAL_MIN_GAP := 0.265
 var filtered_velocity := Vector3.ZERO
 var clock := 0.0
 var foot: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
@@ -205,7 +211,8 @@ static func support(p: Vector3, yaw: float, floor_at: Callable) -> float:
 	return top
 
 func rest_foot(pose: Vector3, side: int) -> Vector3:
-	return pose+Basis(Vector3.UP,heading)*Vector3(-0.125 if side == 0 else 0.125,0,0)
+	var width := LATERAL_HALF_STANCE if lateral_mode else 0.125
+	return pose+Basis(Vector3.UP,heading)*Vector3(-width if side == 0 else width,0,0)
 
 # x: distance between consecutive footfalls (m); y: stance duty per leg.
 # Cadence calibrated for actual game speed (4.5 m/s), not offline V14 demo.
@@ -251,7 +258,24 @@ static func local_motion(velocity: Vector3, yaw: float) -> Vector3:
 	v.y=0.0
 	return Basis(Vector3.UP,-yaw)*v.normalized() if v.length_squared()>0.0016 else Vector3.ZERO
 
+# A lateral pair is a lead step then a close step. Unlike a forward gait,
+# the two feet are not half a cycle apart (which would cross the legs).
+# x is half of the pair's travelled distance; y is each foot's stance duty.
+static func lateral_profile(speed: float) -> Vector2:
+	var cycle := clampf(0.32+0.25*speed,0.40,1.45)
+	var duty: float
+	if speed<=0.65:
+		duty=0.76
+	elif speed<=1.4:
+		duty=lerpf(0.76,0.64,(speed-0.65)/0.75)
+	elif speed<=2.475:
+		duty=lerpf(0.64,0.44,(speed-1.4)/1.075)
+	else:
+		duty=lerpf(0.44,0.30,clampf((speed-2.475)/2.025,0.0,1.0))
+	return Vector2(cycle*0.5,duty)
+
 func directional_profile(velocity: Vector3) -> Vector2:
+	if lateral_mode: return lateral_profile(velocity.length())
 	var profile := gait_profile(velocity.length())
 	if not facing_locked: return profile
 	var direction := local_motion(velocity,heading)
@@ -266,6 +290,7 @@ func directional_profile(velocity: Vector3) -> Vector2:
 func desired_foot_yaw(velocity: Vector3) -> float:
 	if not facing_locked or velocity.length_squared()<0.0016: return heading
 	var direction := local_motion(velocity,heading)
+	if lateral_mode: return heading+deg_to_rad(7.0)*direction.x*absf(direction.z)
 	return heading+deg_to_rad(22.0)*direction.x*(0.5+0.5*maxf(0.0,direction.z))
 
 func update_heading(target: float, speed: float, dt: float) -> void:
@@ -294,6 +319,10 @@ func reset_motion(pose: Vector3, floor_at: Callable) -> void:
 	direction_velocity=Vector3.ZERO
 	turn_steps=0
 	facing_locked=false
+	lateral_mode=false
+	lateral_lead=1
+	lateral_next=1
+	lateral_phase=0.0
 	clock = 0.0
 	swing = -1
 	next_side = 0
@@ -347,7 +376,7 @@ func begin_step(pose: Vector3, side: int, velocity: Vector3, profile: Vector2, f
 	var speed := velocity.length()
 	swinging[side] = true
 	swing_u[side] = 0.0
-	swing_span[side] = maxf(0.10,profile.x*(1.0-profile.y)*(1.0 if first else 2.0))
+	swing_span[side] = maxf(0.10,profile.x*(1.0-profile.y)*(1.0 if first and not lateral_mode else 2.0))
 	starts[side] = foot[side]
 	start_yaws[side] = foot_yaw[side]
 	peaks[side] = foot[side].y
@@ -399,11 +428,76 @@ func advance_step(pose: Vector3, side: int, velocity: Vector3, profile: Vector2,
 		swinging[side] = false
 		step_index += 1
 
+# Resolve only airborne feet (including their just-landed frame). Never
+# slide a previously planted world-space anchor to fake separation.
+func separate_lateral_feet(old_left: bool, old_right: bool, floor_at: Callable) -> void:
+	var axis := Basis(Vector3.UP,heading)*Vector3.RIGHT
+	var gap := (foot[1]-foot[0]).dot(axis)
+	if gap>=LATERAL_MIN_GAP: return
+	var can_l := old_left or swinging[0]
+	var can_r := old_right or swinging[1]
+	if not can_l and not can_r: return
+	var correction := LATERAL_MIN_GAP-gap
+	for i: int in range(2):
+		if (i==0 and not can_l) or (i==1 and not can_r): continue
+		foot[i] += axis*correction*(-1.0 if i==0 else 1.0)*(0.5 if can_l and can_r else 1.0)
+		var floor_y := support(foot[i],foot_yaw[i],floor_at)
+		if swinging[i]:
+			foot[i].y=maxf(foot[i].y,floor_y)
+		else:
+			foot[i].y=floor_y
+			ends[i]=foot[i]
+
+func lateral_tick(pose: Vector3, velocity: Vector3, profile: Vector2, distance: float, floor_at: Callable) -> void:
+	var cycle := profile.x*2.0
+	var local := local_motion(velocity,heading)
+	var lead := 1 if local.x>0.0 else 0
+	# Stagger the trailing step by <=11.5 cm of lateral travel. Shorter
+	# at running speeds, yielding a side gallop rather than crossover.
+	var lag := minf(1.0-profile.y,0.115/(cycle*maxf(absf(local.x),0.65)))
+	if not moving or lead!=lateral_lead:
+		lateral_lead=lead
+		lateral_next=lead
+		lateral_phase=1.0
+		moving=true
+	else:
+		lateral_phase+=distance/cycle
+	if lateral_next==lateral_lead:
+		if lateral_phase>=1.0 and not swinging[lateral_lead]:
+			begin_step(pose,lateral_lead,velocity,profile,false,floor_at)
+			lateral_phase=0.0
+			lateral_next=1-lateral_lead
+	elif lateral_phase>=lag and not swinging[lateral_next]:
+		begin_step(pose,lateral_next,velocity,profile,false,floor_at)
+		lateral_next=lateral_lead
+	gait_phase=fposmod(lateral_phase*TAU,TAU)
+	# A sharp speed change can exhaust support; release rather than slide.
+	for side: int in range(2):
+		if swinging[side]: continue
+		var diff := foot[side]-rest_foot(pose,side)
+		diff.y=0.0
+		if diff.length()>0.39:
+			begin_step(pose,side,velocity,profile,false,floor_at)
+			emergency_steps+=1
+
 func gait_tick(pose: Vector3, velocity: Vector3, distance: float, dt: float, floor_at: Callable) -> void:
 	var speed := velocity.length()
+	var local := local_motion(velocity,heading)
+	var was_lateral := lateral_mode
+	lateral_mode=facing_locked and speed>0.04 and absf(local.x)>(0.42 if lateral_mode else 0.55)
+	if lateral_mode!=was_lateral:
+		moving=false
+		step_clock=0.0
 	var profile := directional_profile(velocity)
+	var old_left := swinging[0]
+	var old_right := swinging[1]
 	for side: int in range(2):
 		advance_step(pose,side,velocity,profile,distance,dt,floor_at)
+	if lateral_mode:
+		lateral_tick(pose,velocity,profile,distance,floor_at)
+		separate_lateral_feet(old_left,old_right,floor_at)
+		return
+	if was_lateral: separate_lateral_feet(old_left,old_right,floor_at)
 	if speed > 0.04:
 		gait_phase = fposmod(gait_phase+PI*distance/profile.x,TAU)
 		if not moving:
@@ -596,6 +690,7 @@ func apply_pose(pose: Vector3, acceleration: Vector3, amp: float, run: float, dt
 			if is_planted(i): stance_clamps+=1
 		var direction := v.normalized() if length>0.00001 else Vector3.DOWN
 		var forward := Basis(Vector3.UP,wrapf(foot_yaw[i]-heading,-PI,PI))*Vector3(0,0,1)
+		if lateral_mode: forward=(forward+Vector3(-sign_side*0.65,0,0)).normalized()
 		var bend := forward-direction*direction.dot(forward)
 		if bend.length_squared()<0.00001: bend=Vector3.RIGHT-direction*direction.x
 		bend=bend.normalized()
@@ -607,6 +702,7 @@ func apply_pose(pose: Vector3, acceleration: Vector3, amp: float, run: float, dt
 		rig.set_bone_pose_rotation(leg+1,thigh.inverse()*shin)
 		rig.set_bone_pose_rotation(leg+2,shin.inverse()*desired[i])
 		var swing_angle := sign_side*arms_pose.x
+		if lateral_mode: swing_angle+=sign_side*amp*4.0*wave
 		rig.set_bone_pose_rotation(arm,rotvec(Vector3(swing_angle+2.0*amp+5.0*run,sign_side*arms_pose.y*0.25,-sign_side*(2.0+1.5*run)+arms_pose.z)))
 		rig.set_bone_pose_rotation(arm+1,rotvec(Vector3(-6.0-12.0*amp-36.0*run+0.22*swing_angle,0,0)))
 		rig.set_bone_pose_rotation(arm+2,rotvec(Vector3(sign_side*wrist_pose.x,0,0)))

@@ -1,5 +1,5 @@
 extends SceneTree
-# Render the real native V16 rig at fixed 60 Hz, no external animation assets.
+# Render the real native V16.1 rig at fixed 60 Hz, no external animation assets.
 const Character = preload("res://voxel3d/character.gd")
 const Appearance = preload("res://voxel3d/appearance.gd")
 var actors: Array[Character] = []
@@ -92,9 +92,9 @@ func make_view(parent: Control, title: String, camera_size: float, direction: Ve
 	cameras.append(cam)
 
 func run() -> void:
-	frame_dir=OS.get_environment("RUNNER_TEMP").path_join("v16-frames")
+	frame_dir=OS.get_environment("RUNNER_TEMP").path_join("v161-frames")
 	if DirAccess.make_dir_recursive_absolute(frame_dir)!=OK:
-		push_error("V16 preview frame directory could not be created")
+		push_error("V16.1 preview frame directory could not be created")
 		quit(1)
 		return
 	var panel := PanelContainer.new()
@@ -114,14 +114,14 @@ func run() -> void:
 	row.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	row.add_theme_constant_override("separation",4)
 	main.add_child(row)
-	make_view(row,"SIDE / CONTACT",2.3,Vector3(1,0.14,0.10))
+	make_view(row,"FRONT / LEG CLEARANCE",2.3,Vector3(0,0.12,-1))
 	make_view(row,"ISOMETRIC / CLOSE",2.5,Vector3(1,0.85,1))
 	make_view(row,"GAME CAMERA SCALE",9.5,Vector3(1,1.02,1))
 	await process_frame
 	await RenderingServer.frame_post_draw
 	const FPS := 60
 	const DT := 1.0/60.0
-	for frame: int in range(900):
+	for frame: int in range(1080):
 		var sec := float(frame)/FPS
 		var velocity := Vector3.ZERO
 		var name := "IDLE"
@@ -162,7 +162,18 @@ func run() -> void:
 			look_yaw=PI
 			velocity.x=-4.5
 			name="FAST STRAFE"
-		elif sec>=13.7:
+		elif sec>=13.7 and sec<14.6:
+			look_yaw=PI
+			name="SETTLE"
+		elif sec>=14.6 and sec<16.0:
+			look_yaw=PI
+			velocity.x=0.65
+			name="SLOW SIDE STEP"
+		elif sec>=16.0 and sec<17.3:
+			look_yaw=PI
+			velocity.x=-1.4
+			name="SIDE STEP REVERSE"
+		elif sec>=17.3:
 			look_yaw=PI
 			name="SETTLE"
 		for i: int in range(actors.size()):
@@ -173,13 +184,13 @@ func run() -> void:
 			actor.advance(poses[i],DT,floor_at,look_yaw)
 			cameras[i].position=actor.position+offset
 		var a := actors[0]
-		caption.text="TAMU V16   %s   %.3f m/s   %s%s"%[name,velocity.length(),"L" if a.is_planted(0) else "–","R" if a.is_planted(1) else "–"]
+		caption.text="TAMU V16.1   %s   %.3f m/s   %s%s"%[name,velocity.length(),"L" if a.is_planted(0) else "–","R" if a.is_planted(1) else "–"]
 		await process_frame
 		await RenderingServer.frame_post_draw
 		var file := frame_dir.path_join("%04d.png"%frame)
 		if root.get_texture().get_image().save_png(file)!=OK:
-			push_error("V16 preview frame write failed")
+			push_error("V16.1 preview frame write failed")
 			quit(1)
 			return
-	print("V16_PREVIEW_FRAMES=900")
+	print("V16.1_PREVIEW_FRAMES=1080")
 	quit(0)
