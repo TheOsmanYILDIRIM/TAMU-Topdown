@@ -122,6 +122,22 @@ var water_quads: int = 0
 func fluid_level(p: Vector2i) -> int:
 	return generator.fluid_at(p,voxel_height(p))
 
+# Actual rendered water plane; lava/dry columns never qualify.
+# Conservative whole-body footprint for the approved swimming poses.
+func swim_profile(pos: Vector3) -> Vector2:
+	var center_level := fluid_level(S.voxel_at(pos))
+	if center_level==Rules.NO_FLUID or center_level<0: return Vector2(-INF,0.0)
+	var surface := float(center_level)*S.VOXEL_M+0.025
+	var depth := surface-surface_y_at(pos)
+	if depth<0.63: return Vector2(surface,0.0)
+	for dx: float in [-1.0,-0.5,0.0,0.5,1.0]:
+		for dz: float in [-1.0,-0.5,0.0,0.5,1.0]:
+			if dx*dx+dz*dz>1.01 or (dx==0.0 and dz==0.0): continue
+			var sample := pos+Vector3(dx,0,dz)
+			if fluid_level(S.voxel_at(sample))!=center_level: return Vector2(surface,0.0)
+			depth=minf(depth,surface-surface_y_at(sample))
+	return Vector2(surface,maxf(0.0,depth))
+
 func wet_voxel(p: Vector2i) -> bool:
 	return fluid_level(p)!=Rules.NO_FLUID
 

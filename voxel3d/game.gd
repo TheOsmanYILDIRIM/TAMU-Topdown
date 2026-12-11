@@ -2,6 +2,10 @@ extends Node3D
 const World = preload("res://voxel3d/world.gd")
 const VoxelTrees = preload("res://voxel3d/voxel_trees.gd")
 const CharacterVisual = preload("res://voxel3d/character.gd")
+const AmbientDirector = preload("res://voxel3d/o01_ambient_director.gd")
+const SWIM_SPEED := 0.48
+const SWIM_DEPTH := 0.63
+const TREAD_DEPTH := 1.45
 const WoodlandDeerPopulation = preload("res://voxel3d/woodland_deer_population.gd")
 const KabukSirtiPopulation = preload("res://voxel3d/kabuk_sirti_population.gd")
 const Appearance = preload("res://voxel3d/appearance.gd")
@@ -26,6 +30,15 @@ var legacy_generation := false
 var player := Node3D.new()
 var player_visual: Node3D
 var player_character: CharacterVisual
+var ambient := AmbientDirector.new()
+var ambient_threat := false
+var ambient_threat_yaw := NAN
+var ambient_heard := 0.0
+var ambient_step_distance := 0.0
+var ambient_water_weight := 0.0
+var ambient_water_surface := 0.0
+var ambient_water_clip := "swim"
+var ambient_water_time := 0.0
 var build_visual_time := -1.0
 var build_visual_target := Vector3.ZERO
 var hurt_visual_time := -1.0
@@ -185,6 +198,13 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	player_visual = Node3D.new()
 	player.add_child(player_visual)
 	player_character = null
+	ambient=AmbientDirector.new()
+	ambient_threat=false
+	ambient_threat_yaw=NAN
+	ambient_heard=0.0
+	ambient_step_distance=0.0
+	ambient_water_weight=0.0
+	ambient_water_time=0.0
 	build_visual_time=-1.0
 	hurt_visual_time=-1.0
 	death_visual_time=-1.0
@@ -446,8 +466,17 @@ func render_motion(delta: float, fraction: float) -> void:
 		if build_visual_time>=0.0 and not is_instance_valid(focus):
 			var build_aim := build_visual_target-pose
 			if Vector2(build_aim.x,build_aim.z).length_squared()>0.0025: look_yaw=atan2(build_aim.x,build_aim.z)
+		var motion := Vector2(pose.x-player_character.last_pose.x,pose.z-player_character.last_pose.z).length()/maxf(delta,0.001)
+		var water := world.swim_profile(pose)
+		var moving := motion>0.08 or not route.is_empty()
+		var busy := hurt_visual_time>=0.0 or not harvest.is_empty() or (crafting.is_active() and selected_kind()=="bench" and in_range()) or build_visual_time>=0.0
+		var afloat := water.y>=(SWIM_DEPTH if moving else TREAD_DEPTH)
+		ambient.update(delta,busy or (moving and not afloat),afloat,moving,ambient_threat,ambient_threat_yaw,player_character.heading)
+		if not busy and not moving and not is_finite(look_yaw) and is_finite(ambient.body_yaw):
+			look_yaw=ambient.body_yaw
 		player_character.advance(pose,delta,Callable(world,"surface_y_at"),look_yaw)
 		update_player_action_visual(pose,delta)
+		update_ambient_visual(pose,delta,busy,afloat,moving,water)
 	elif is_instance_valid(player_character) and death and not paused_game:
 		update_player_death_visual(delta)
 	if is_instance_valid(enemy) and is_instance_valid(enemy_visual):
@@ -474,6 +503,56 @@ func render_motion(delta: float, fraction: float) -> void:
 	if visibility_timer >= 0.1:
 		visibility_timer = 0.0
 		world.update_tree_visibility(camera.position,pose)
+
+## Directional, range-limited events from actual hostile movement/windup.
+## Terrain occlusion is sampled in physics time, not per render frame.
+func perceive_enemy(delta: float,old_position: Vector3,old_mode: String) -> void:
+	ambient_heard=maxf(0.0,ambient_heard-delta)
+	ambient_threat=false
+	ambient_threat_yaw=NAN
+	if not is_instance_valid(player_character) or not is_instance_valid(enemy): return
+	var offset := enemy.position-player.position
+	var distance := Vector2(offset.x,offset.z).length()
+	if distance>6.0 or distance<0.001: return
+	var yaw := atan2(offset.x,offset.z)
+	ambient_step_distance+=Vector2(enemy.position.x-old_position.x,enemy.position.z-old_position.z).length()
+	var sound := ambient_step_distance>=0.65 or (enemy_mode=="windup" and old_mode!="windup")
+	if sound:
+		ambient_step_distance=0.0
+		ambient.hear(yaw)
+		ambient_heard=1.8
+	var seen := distance<=4.0 and absf(wrapf(yaw-player_character.heading,-PI,PI))<=deg_to_rad(70.0)
+	# Prevent visual alert through solid terrain or a solid object. The enemy
+	# itself may be hit by the ray, which is a successful line of sight.
+	if seen or (ambient_heard>0.0 and distance<=2.8):
+		var eye := player.position+Vector3.UP*1.4
+		var target := enemy.position+Vector3.UP*0.6
+		var query := PhysicsRayQueryParameters3D.create(eye,target)
+		var hit: Dictionary=get_world_3d().direct_space_state.intersect_ray(query)
+		if hit.is_empty() or hit.get("collider")==enemy:
+			ambient_threat=enemy_mode in ["chase","windup","recover"]
+			if ambient_threat: ambient_threat_yaw=yaw
+
+func update_ambient_visual(pose: Vector3,delta: float,busy: bool,afloat: bool,moving: bool,water: Vector2) -> void:
+	var dt := clampf(delta,0.0,0.1)
+	if busy:
+		ambient_water_weight=0.0
+		return
+	if afloat:
+		ambient_water_clip="swim" if moving else "tread"
+		ambient_water_surface=water.x
+		ambient_water_time+=dt
+	ambient_water_weight=move_toward(ambient_water_weight,1.0 if afloat else 0.0,dt*4.0)
+	if ambient_water_weight>0.0:
+		player_character.action_player.apply_water(ambient_water_clip,ambient_water_time,smoothstep(0.0,1.0,ambient_water_weight),ambient_water_surface-pose.y)
+		# A transition may reach a bank or a shallow bottom; lift only the
+		# presentation mesh enough to avoid penetrating the actual terrain.
+		if ambient_water_weight<1.0: player_character.settle_death_on_terrain(Callable(world,"surface_y_at"),false)
+		return
+	if moving or player_character.filtered_velocity.length()>0.08 or not player_character.is_planted(0) or not player_character.is_planted(1): return
+	if ambient.clip in ["swim","tread"]: return
+	var weight := smoothstep(0.0,0.18,ambient.time)
+	player_character.action_player.apply_stationary(ambient.clip,ambient.sample_time(),weight,world.surface_y_at(pose)-pose.y)
 
 func update_player_death_visual(delta: float) -> void:
 	if death_visual_done: return
@@ -1182,7 +1261,10 @@ func _physics_process(delta: float) -> void:
 				finish_harvest(harvest["id"],harvest["kind"])
 				harvest.clear()
 	attack_cooldown = maxf(0,attack_cooldown-delta)
+	var enemy_before := enemy.position if is_instance_valid(enemy) else Vector3.ZERO
+	var mode_before := enemy_mode
 	tick_enemy(delta)
+	perceive_enemy(delta,enemy_before,mode_before)
 	if is_instance_valid(wildlife): wildlife.tick(delta,player.position)
 	if is_instance_valid(armored_wildlife): hp=maxf(0.0,hp-armored_wildlife.tick(delta,player.position))
 	clock.tick(delta)
@@ -1223,6 +1305,7 @@ func advance_player(delta: float, input: Vector2i) -> void:
 		var target: Vector3 = world.center(next)
 		var distance := Vector2(player.position.x,player.position.z).distance_to(Vector2(target.x,target.z))
 		var speed := 4.5 if world.dry(next) else 2.475
+		if not legacy_generation and world.swim_profile(player.position).y>=SWIM_DEPTH: speed=SWIM_SPEED
 		var travel := minf(distance,remaining*speed)
 		player.position = world.move_on_surface(player.position,target,travel)
 		remaining = maxf(0.0,remaining-travel/speed)

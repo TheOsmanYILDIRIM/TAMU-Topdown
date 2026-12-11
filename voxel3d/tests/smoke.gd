@@ -380,6 +380,14 @@ func verify_v4(scene: PackedScene) -> void:
 	var old_save: Dictionary=saved.duplicate(true)
 	old_save.erase("appearance")
 	check(game.restore(old_save)==OK and game.character_appearance.hair==1 and game.character_appearance.beard==0,"old V4 save gets default appearance")
+	# Directional events, idle render and water classification in actual world.
+	game.player_character.reset_motion(game.player.position,Callable(game.world,"surface_y_at"))
+	game.ambient.hear(game.player_character.heading-0.8)
+	game.ambient.update(1.0/60.0,false,false,false,false,NAN,game.player_character.heading)
+	check(game.ambient.clip=="listen_left","live left noise selector")
+	game.update_ambient_visual(game.player.position,0.1,false,false,false,Vector2(-INF,0.0))
+	check(game.player_character.position==Vector3.ZERO,"ambient preserves visual host root")
+	check(game.world.swim_profile(game.player.position).y<game.SWIM_DEPTH,"dry starter is not swimming")
 	# Test the real damage path and render hook, without changing HP rules.
 	if is_instance_valid(game.enemy):
 		game.enemy.position=game.player.position+Vector3(0,0,1)

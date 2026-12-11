@@ -1,6 +1,7 @@
 extends SceneTree
 const Character = preload("res://voxel3d/character.gd")
 const Player = preload("res://voxel3d/o01_action_player.gd")
+const Director = preload("res://voxel3d/o01_ambient_director.gd")
 var failures := 0
 func check(ok: bool, label: String) -> void:
 	if not ok:
@@ -15,7 +16,7 @@ func run() -> void:
 	root.add_child(actor)
 	await process_frame
 	var names := Player.names()
-	for name in ["walk_0p65","walk_1p4","run_2p475","run_4p5","strafe_0p65_l","strafe_4p5_r","jump","fall","crouch","dash","dodge_left","dodge_right","back","step","axe","pick","hammer","pickup","slash","diagonal","stab","craft","build","carry","block","parry","hit","death"]:
+	for name in ["walk_0p65","walk_1p4","run_2p475","run_4p5","strafe_0p65_l","strafe_4p5_r","jump","fall","crouch","dash","dodge_left","dodge_right","back","step","axe","pick","hammer","pickup","slash","diagonal","stab","craft","build","carry","block","parry","hit","death","idle","listen_left","listen_right","search","startle","guard","relax","swim","tread"]:
 		check(names.has(name),"required clip "+name)
 	for name: String in names:
 		var duration := Player.duration(name)
@@ -28,7 +29,7 @@ func run() -> void:
 			for i in range(15):
 				check(actor.rig.get_bone_global_pose(i).origin.is_finite(),"finite transform "+name)
 	actor.action_player.clear_props()
-	for name in ["axe","pick","hammer","pickup","craft","build"]:
+	for name in ["axe","pick","hammer","pickup","craft","build","idle","listen_left","listen_right","search","startle","guard","relax"]:
 		for fps: int in [30,60,120]:
 			actor.reset_motion(Vector3.ZERO,flat)
 			for frame in range(roundi(Player.duration(name)*fps)+1):
@@ -59,6 +60,33 @@ func run() -> void:
 		var settled := actor.rig.get_bone_pose_position(0)
 		actor.settle_death_on_terrain(flat,true)
 		check(actor.rig.get_bone_pose_position(0).distance_to(settled)<0.0001,"corpse floor settle is stable")
+	for fps: int in [30,60,120]:
+		for name: String in ["swim","tread"]:
+			actor.reset_motion(Vector3.ZERO,flat)
+			for frame: int in range(roundi(Player.duration(name)*fps)+1):
+				actor.advance(Vector3.ZERO,1.0/fps,flat,0.0)
+				check(actor.action_player.apply_water(name,float(frame)/fps,1.0,1.5),"water sample")
+				check(actor.position==Vector3.ZERO,"water never changes game root")
+				var exact := Player.sample(name,float(frame)/fps)
+				check(actor.rig.get_bone_pose_position(0).distance_to(exact["pelvis"]+Vector3.UP*1.5)<0.0001,"surface-relative pelvis")
+		for degrees: int in range(-180,180,45):
+			var director := Director.new()
+			director.hear(deg_to_rad(float(degrees)))
+			director.update(1.0/fps,false,false,false,false,NAN,0.0)
+			check(director.clip==("listen_left" if degrees<0 else "listen_right"),"directional noise")
+			for i: int in range(ceili(2.6*fps)): director.update(1.0/fps,false,false,false,false,NAN,0.0)
+			check(director.clip=="search","listen becomes search")
+		var director := Director.new()
+		for i: int in range(ceili(1.4*fps)): director.update(1.0/fps,false,false,false,true,0.7,0.0)
+		check(director.clip=="guard","startle becomes guard")
+		for i: int in range(ceili(2.5*fps)): director.update(1.0/fps,false,false,false,false,NAN,0.0)
+		check(director.clip=="idle","relax returns to idle")
+		director.update(1.0/fps,false,true,false,false,NAN,0.0)
+		check(director.clip=="tread","water idle")
+		director.update(1.0/fps,false,true,true,false,NAN,0.0)
+		check(director.clip=="swim","water motion")
+		director.update(1.0/fps,true,true,true,true,0.0,0.0)
+		check(director.clip=="idle","busy action priority")
 	actor.queue_free()
 	print("O01_ACTION_FAILURES=",failures," clips=",names.size())
 	quit(0 if failures==0 else 1)

@@ -2,6 +2,7 @@ extends RefCounted
 ## Generated native pose bank. Does not own actor/root position or game events.
 const BANK_PATH := "res://voxel3d/data/o01_actions.zip"
 const DEFENSE_PATH := "res://voxel3d/data/o01_defense.zip"
+const AMBIENT_PATH := "res://voxel3d/data/o01_ambient.zip"
 const UPPER_BONES := [1,3,4,5,9,10,11]
 static var bank: Dictionary = {}
 static var bank_attempted := false
@@ -26,25 +27,33 @@ static func load_bank() -> bool:
 	reader.close()
 	if not value is Dictionary or int(value.get("schema",0))!=2: return false
 	bank=value
-	if reader.open(DEFENSE_PATH)!=OK:
-		push_warning("O01 defense bank missing; run tools/bake_defense.py")
-		return true
-	var defense: Variant=JSON.parse_string(reader.read_file("actions.json").get_string_from_utf8())
-	reader.close()
-	if not defense is Dictionary or int(defense.get("schema",0))!=2 or defense.get("joints")!=bank["joints"] or defense.get("fps")!=bank["fps"]:
-		push_error("Invalid O01 defense bank")
+	for path: String in [DEFENSE_PATH,AMBIENT_PATH]:
+		if not merge_bank(path):
+			bank.clear()
+			return false
+	return true
+
+static func merge_bank(path: String) -> bool:
+	var reader := ZIPReader.new()
+	if reader.open(path)!=OK:
+		push_error("Missing O01 bank "+path)
 		return false
-	for name: String in defense["clips"]:
+	var extra: Variant=JSON.parse_string(reader.read_file("actions.json").get_string_from_utf8())
+	reader.close()
+	if not extra is Dictionary or int(extra.get("schema",0))!=2 or extra.get("joints")!=bank["joints"] or extra.get("fps")!=bank["fps"]:
+		push_error("Invalid O01 bank "+path)
+		return false
+	for name: String in extra["clips"]:
 		if bank["clips"].has(name):
-			push_error("Duplicate O01 defense clip "+name)
+			push_error("Duplicate O01 clip "+name)
 			return false
 	var offset: int=bank["meshes"].size()
-	for name: String in defense["clips"]:
-		var clip: Dictionary=defense["clips"][name]
+	for name: String in extra["clips"]:
+		var clip: Dictionary=extra["clips"][name]
 		for frame: Dictionary in clip["frames"]:
 			for prop: Array in frame["props"]: prop[0]=int(prop[0])+offset
 		bank["clips"][name]=clip
-	bank["meshes"].append_array(defense["meshes"])
+	bank["meshes"].append_array(extra["meshes"])
 	return true
 
 static func names() -> Array:
@@ -224,4 +233,18 @@ func apply_hit(time: float, stationary: bool, floor_offset: float) -> bool:
 	if stationary and apply_stationary("hit",time,weight,floor_offset): return true
 	for bone: int in [1,2,3,4,5,9,10,11]:
 		rig.set_bone_pose_rotation(bone,rig.get_bone_pose_rotation(bone).slerp(s["q"][bone],weight))
+	return true
+
+## Water clips are authored relative to the surface, not the seabed.
+## Blend visual bones only; navigation and gameplay root remain authoritative.
+func apply_water(name: String,time: float,weight: float,surface_offset: float) -> bool:
+	if not valid_rig(): return false
+	var s := sample(name,time)
+	if s.is_empty() or name not in ["swim","tread"]: return false
+	var w := clampf(weight,0.0,1.0)
+	var target: Vector3=s["pelvis"]+Vector3.UP*surface_offset
+	rig.set_bone_pose_position(0,rig.get_bone_pose_position(0).lerp(target,w))
+	for i: int in range(15):
+		rig.set_bone_pose_rotation(i,rig.get_bone_pose_rotation(i).slerp(s["q"][i],w))
+	clear_props()
 	return true

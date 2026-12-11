@@ -165,7 +165,7 @@ func make_animation_preview(parent: Control) -> void:
 	options.custom_minimum_size=Vector2(0,48)
 	options.add_item("Animasyon önizleme / Duruş")
 	options.set_item_metadata(0,"")
-	var captions := {"jump":"Zıplama","fall":"Düşme ve iniş","crouch":"Çömelme","dash":"İleri atılma","dodge_left":"Sola kaçınma","dodge_right":"Sağa kaçınma","back":"Geri kaçınma","step":"20 cm basamak","axe":"Balta","pick":"Kazma","hammer":"Çekiç","pickup":"Yerden toplama","slash":"Kılıç yatay","diagonal":"Kılıç çapraz","stab":"Kılıç saplama","bow":"Yay","spear":"Mızrak","farm_hoe":"Çapalama","farm_seed":"Ekim","farm_water":"Sulama","farm_harvest":"Hasat","craft":"Üretim","build":"İnşaat","carry":"Yük taşıma","block":"Kalkanla blok","parry":"Savuşturma","hit":"Darbe alma","death":"Ölüm"}
+	var captions := {"jump":"Zıplama","fall":"Düşme ve iniş","crouch":"Çömelme","dash":"İleri atılma","dodge_left":"Sola kaçınma","dodge_right":"Sağa kaçınma","back":"Geri kaçınma","step":"20 cm basamak","axe":"Balta","pick":"Kazma","hammer":"Çekiç","pickup":"Yerden toplama","slash":"Kılıç yatay","diagonal":"Kılıç çapraz","stab":"Kılıç saplama","bow":"Yay","spear":"Mızrak","farm_hoe":"Çapalama","farm_seed":"Ekim","farm_water":"Sulama","farm_harvest":"Hasat","craft":"Üretim","build":"İnşaat","carry":"Yük taşıma","block":"Kalkanla blok","parry":"Savuşturma","hit":"Darbe alma","death":"Ölüm","idle":"Doğal bekleme","listen_left":"Solda ses","listen_right":"Sağda ses","search":"Çevreyi tara","startle":"İrkilme","guard":"Tetikte bekle","relax":"Rahatlama","swim":"Yüzme","tread":"Suda bekleme"}
 	for name: String in captions:
 		if Character.ActionPlayer.duration(name)>0.0:
 			options.add_item(String(captions[name]))
