@@ -33,3 +33,7 @@ python build_approved_skin.py
 ```
 
 The local check passed for the approved mask, exact runtime RGBA and neutral mesh. These are authoring assets only; no live game integration or native Godot/Android validation is claimed.
+
+## Approved animation V02 — 2026-12-11
+
+`animation_v02.zip` contains the exact approved Python authoring code, self-contained geometry/UV/skin inputs, verification and 360p review renderer. Extract into a temporary directory, then run `OPENBLAS_NUM_THREADS=1 python verify.py` and `python render_review.py`. Six clips passed the local flat-ground checks again; native Godot, full mesh intersection, terrain, transitions and device validation remain open. The death animation is not included in this approved archive. SHA256: `3fa566d5d239a2d389eeeb5a75f9df3a93bc9e1ac986f135fccd3ad597667084`.
