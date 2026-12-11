@@ -1,0 +1,186 @@
+extends Node3D
+## Surface-only wildlife. Owns stable instance IDs, perception and movement;
+## rendering is separate. No second player/enemy authority or save schema.
+const World = preload("res://voxel3d/world.gd")
+const Visual = preload("res://voxel3d/woodland_deer.gd")
+const Definition = preload("res://voxel3d/woodland_deer_definition.gd")
+const S = preload("res://voxel3d/scale.gd")
+const DIRECTIONS := [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]
+var definition := Definition.new()
+var world: World
+var removed: Dictionary
+var animals: Dictionary = {}
+var rng := RandomNumberGenerator.new()
+
+func setup(target: World, consumed: Dictionary, protected: Vector2i, seed_value: int) -> void:
+	world=target; removed=consumed; rng.seed=seed_value
+	var candidates: Array[Vector2i] = []
+	for radius: int in range(2,13):
+		for z: int in range(-radius,radius+1):
+			for x: int in range(-radius,radius+1):
+				if maxi(absi(x),absi(z))!=radius: continue
+				var p := protected+Vector2i(x,z)
+				if site_ok(p) and world.flat_patch(p) and food_at(p): candidates.append(p)
+		if candidates.size()>=definition.spawn_count*3: break
+	for i: int in range(mini(definition.spawn_count,candidates.size())):
+		var id := "surface:woodland_deer:%d"%i
+		if removed.has(id): continue
+		var p := candidates[i*2] if i*2<candidates.size() else candidates[i]
+		spawn(id,p)
+
+func site_ok(p: Vector2i, except: String = "") -> bool:
+	if not world.passable(p) or not world.dry(p) or world.reserved.has(p) or p==world.player_cell: return false
+	for id: Variant in animals:
+		if id==except: continue
+		var a: Dictionary = animals[id]
+		if a["health"]>0.0 and (a["cell"]==p or a["target"]==p): return false
+	for id: Variant in world.objects:
+		if id==except: continue
+		var o: Node3D = world.objects[id]
+		if is_instance_valid(o) and o.get_meta("cell",Vector2i(999,999))==p: return false
+	return true
+
+func food_at(p: Vector2i) -> bool:
+	return world.generator.surface_type(S.nav_sample(p),world.base_height_at(p)) in [1,6,8,22,24]
+
+func water_at(p: Vector2i) -> bool:
+	for d: Vector2i in DIRECTIONS:
+		if world.inside(p+d) and not world.dry(p+d): return true
+	return false
+
+func spawn(id: String,p: Vector2i) -> void:
+	var body := StaticBody3D.new()
+	body.name="WoodlandDeer_%s"%id.get_slice(":",2)
+	body.collision_layer=2; body.collision_mask=0
+	body.set_meta("id",id); body.set_meta("kind","woodland_deer"); body.set_meta("cell",p)
+	body.set_meta("species_id",definition.id)
+	world.objects_root.add_child(body); body.position=world.center(p)
+	var pick := CollisionShape3D.new()
+	var shape := BoxShape3D.new(); shape.size=Vector3(0.45,1.20,1.25)
+	pick.shape=shape; pick.position=Vector3(0,0.60,0.12); body.add_child(pick)
+	var visual := Visual.new(); body.add_child(visual)
+	visual.heading=float(posmod(p.x*17+p.y*3,4))*PI*0.5; visual.rotation.y=visual.heading
+	visual.reset_motion(body.position,Callable(world,"surface_y_at"))
+	world.objects[id]=body
+	animals[id]={"body":body,"visual":visual,"pick":pick,"previous":body.position,"cell":p,"target":p,"home":p,"health":definition.max_health,"hunger":rng.randf_range(0.28,0.65),"thirst":rng.randf_range(0.15,0.48),"energy":1.0,"state":"idle","clip":"idle","time":0.0,"threat_memory":0.0,"decision":0.0,"threat_at":Vector3.ZERO,"speed":0.0}
+
+func change(a: Dictionary,state: String,clip: String) -> void:
+	if a["state"]!=state: a["time"]=0.0
+	a["state"]=state; a["clip"]=clip
+
+func choose_neighbor(id: String,a: Dictionary,mode: String,player_at: Vector3) -> Vector2i:
+	var p: Vector2i = a["cell"]
+	var best := p; var score := -INF
+	for d: Vector2i in DIRECTIONS:
+		var q := p+d
+		if not site_ok(q,id) or not world.can_travel(p,q): continue
+		# The initial rig's confirmed locomotion is flat ground. Use only flat
+		# cells of equal height rather than claiming unverified stepped-terrain IK.
+		if not world.flat_patch(q) or world.height_at(p)!=world.height_at(q): continue
+		var target := world.center(q)
+		var value := rng.randf()*0.2
+		match mode:
+			"flee": value+=target.distance_to(player_at)*2.0
+			"food": value+=3.0 if food_at(q) else 0.0
+			"water": value+=4.0 if water_at(q) else 0.0
+			"home": value-=target.distance_to(world.center(a["home"]))
+			"herd":
+				for other: Variant in animals:
+					if other==id or animals[other]["health"]<=0.0: continue
+					value-=target.distance_to(animals[other]["body"].position)
+			_:
+				value+=rng.randf()
+		if value>score: score=value; best=q
+	return best
+
+# Port the original data/behavior split: real-second hunger, thirst, energy,
+# timid threat memory, graze/drink, home and herd. Local bounded movement only.
+func decide(id: String,a: Dictionary,player_at: Vector3) -> void:
+	var body: StaticBody3D = a["body"]
+	var p: Vector2i = a["cell"]
+	var distance := body.position.distance_to(player_at)
+	if distance<definition.panic_range:
+		a["threat_memory"]=definition.memory_seconds; a["threat_at"]=player_at
+	if a["threat_memory"]>0.0 and (distance<definition.panic_range or a["state"]=="flee" or a["state"]=="hit"):
+		change(a,"flee","run" if a["energy"]>0.08 else "trot")
+		a["target"]=choose_neighbor(id,a,"flee",a["threat_at"])
+		if a["target"]==p: change(a,"alert","idle")
+		return
+	if distance<definition.alert_range:
+		change(a,"alert","idle"); return
+	if a["state"] in ["graze","drink"] and a["time"]<5.0 and ((a["state"]=="graze" and a["hunger"]>0.18 and food_at(p)) or (a["state"]=="drink" and a["thirst"]>0.12 and water_at(p))): return
+	if a["thirst"]>0.55 and water_at(p): change(a,"drink","drink"); return
+	if a["hunger"]>0.45 and food_at(p): change(a,"graze","graze"); return
+	if a["energy"]<0.25: change(a,"rest","idle"); return
+	var mode := "wander"
+	if body.position.distance_to(world.center(a["home"]))>definition.home_radius: mode="home"
+	elif a["thirst"]>0.55: mode="water"
+	elif a["hunger"]>0.45: mode="food"
+	else:
+		for other: Variant in animals:
+			if other!=id and animals[other]["health"]>0.0 and body.position.distance_to(animals[other]["body"].position)>definition.herd_distance: mode="herd"
+	if mode=="wander" and a["state"]=="idle" and a["time"]<2.5: return
+	if mode=="wander" and rng.randf()<0.3: change(a,"idle","idle"); a["time"]=0.0; return
+	a["target"]=choose_neighbor(id,a,mode,player_at)
+	if a["target"]==p: change(a,"idle","idle")
+	else: change(a,mode,"trot" if mode=="herd" else "walk")
+
+func tick(dt: float,player_at: Vector3) -> void:
+	for id: Variant in animals:
+		var a: Dictionary = animals[id]
+		var body: StaticBody3D = a["body"]
+		a["previous"]=body.position
+		if a["health"]<=0.0: continue
+		a["time"]+=dt; a["decision"]+=dt
+		a["hunger"]=clampf(a["hunger"]+definition.hunger_rate*dt,0,1)
+		a["thirst"]=clampf(a["thirst"]+definition.thirst_rate*dt,0,1)
+		a["threat_memory"]=maxf(0,a["threat_memory"]-dt)
+		if a["state"]=="graze": a["hunger"]=maxf(0,a["hunger"]-0.10*dt)
+		if a["state"]=="drink": a["thirst"]=maxf(0,a["thirst"]-0.14*dt)
+		a["energy"]=clampf(a["energy"]+(-0.018 if a["state"]=="flee" else 0.008)*dt,0,1)
+		if a["target"]!=a["cell"]:
+			var from: Vector2i = a["cell"]; var to: Vector2i = a["target"]
+			if not world.can_travel(from,to) or not site_ok(to,id):
+				# Return smoothly to the last reached valid center.
+				to=from
+			var target := world.center(to)
+			var speed := definition.run_speed if a["clip"]=="run" else (definition.trot_speed if a["clip"]=="trot" else definition.walk_speed)
+			a["speed"]=move_toward(float(a["speed"]),speed,dt*1.6)
+			body.position=world.move_on_surface(body.position,target,float(a["speed"])*dt)
+			if body.position.distance_to(target)<0.001:
+				body.position=target; a["cell"]=to; a["target"]=to; body.set_meta("cell",to)
+				a["decision"]=0.2
+		if a["cell"]==a["target"]:
+			a["speed"]=move_toward(float(a["speed"]),0.0,dt*2.0)
+		if a["cell"]==a["target"] and a["decision"]>=0.2:
+			a["decision"]=0.0; decide(id,a,player_at)
+
+func render(dt: float,alpha: float,paused: bool) -> void:
+	if paused: return
+	for id: Variant in animals:
+		var a: Dictionary = animals[id]
+		var body: StaticBody3D = a["body"]; var visual: Visual = a["visual"]
+		if a["health"]<=0.0 and visual.death_time>=1.8: continue
+		var previous: Vector3 = a["previous"]
+		var pose := previous.lerp(body.position,alpha)
+		visual.position=pose-body.position
+		visual.advance(pose,dt,a["clip"],Callable(world,"surface_y_at"))
+		# Rotate only the pick shape with the visual, not the actor/nav root.
+		var pick: CollisionShape3D = a["pick"]
+		pick.rotation.y=visual.heading
+		pick.position=Basis(Vector3.UP,visual.heading)*Vector3(0,0.60,0.12)
+
+func hurt(id: String,damage: float,attacker: Vector3) -> Dictionary:
+	if not animals.has(id) or damage<=0.0 or not is_finite(damage): return {"ok":false}
+	var a: Dictionary = animals[id]
+	if a["health"]<=0.0: return {"ok":false}
+	a["health"]=maxf(0.0,a["health"]-damage)
+	a["threat_memory"]=definition.memory_seconds; a["threat_at"]=attacker
+	if a["health"]<=0.0:
+		change(a,"death","death")
+		removed[id]=true; world.objects.erase(id)
+		var body: StaticBody3D = a["body"]; body.collision_layer=0
+		var visual: Visual = a["visual"]; visual.die()
+		return {"ok":true,"dead":true}
+	change(a,"hit","idle")
+	return {"ok":true,"dead":false}

@@ -1,0 +1,10 @@
+__pycache__/
+/skin_runtime_256.png
+/skin_compiled_input_1024.png
+/skinned_mesh.json
+/skin_preview.png
+/uv_metrics.json
+/skin_input_1024.png
+/*.mp4
+/tamu_*_frame_*.png
+/tamu_*_metrics.json

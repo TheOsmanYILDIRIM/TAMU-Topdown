@@ -1,0 +1,496 @@
+{
+  "version": 5,
+  "atlas_size": [
+    256,
+    256
+  ],
+  "authoring_scale": 4,
+  "texels_per_grid_cell": {
+    "body": 4,
+    "head": 6,
+    "fore": 5,
+    "hind": 5,
+    "ear": 5
+  },
+  "padding_px": 2,
+  "coordinate_system": "+Y up, +Z forward; pixel origin top-left",
+  "group_order": [
+    "body",
+    "head",
+    "fore",
+    "hind",
+    "ear"
+  ],
+  "groups": {
+    "body": {
+      "top": {
+        "rect_px": [
+          36,
+          8,
+          84,
+          28
+        ],
+        "projection_min": [
+          -10,
+          -3
+        ],
+        "axis": 1,
+        "sign": 1
+      },
+      "right": {
+        "rect_px": [
+          36,
+          36,
+          84,
+          32
+        ],
+        "projection_min": [
+          -10,
+          -18
+        ],
+        "axis": 0,
+        "sign": 1
+      },
+      "bottom": {
+        "rect_px": [
+          36,
+          68,
+          84,
+          28
+        ],
+        "projection_min": [
+          -10,
+          -4
+        ],
+        "axis": 1,
+        "sign": -1
+      },
+      "left": {
+        "rect_px": [
+          36,
+          96,
+          84,
+          32
+        ],
+        "projection_min": [
+          -10,
+          10
+        ],
+        "axis": 0,
+        "sign": -1
+      },
+      "back": {
+        "rect_px": [
+          8,
+          36,
+          28,
+          32
+        ],
+        "projection_min": [
+          -3,
+          -18
+        ],
+        "axis": 2,
+        "sign": -1
+      },
+      "front": {
+        "rect_px": [
+          120,
+          36,
+          28,
+          32
+        ],
+        "projection_min": [
+          -4,
+          -18
+        ],
+        "axis": 2,
+        "sign": 1
+      }
+    },
+    "head": {
+      "left": {
+        "rect_px": [
+          8,
+          182,
+          42,
+          24
+        ],
+        "projection_min": [
+          8,
+          -22
+        ],
+        "axis": 0,
+        "sign": -1
+      },
+      "front": {
+        "rect_px": [
+          50,
+          182,
+          30,
+          24
+        ],
+        "projection_min": [
+          -2,
+          -22
+        ],
+        "axis": 2,
+        "sign": 1
+      },
+      "right": {
+        "rect_px": [
+          80,
+          182,
+          42,
+          24
+        ],
+        "projection_min": [
+          -15,
+          -22
+        ],
+        "axis": 0,
+        "sign": 1
+      },
+      "back": {
+        "rect_px": [
+          122,
+          182,
+          30,
+          24
+        ],
+        "projection_min": [
+          -3,
+          -22
+        ],
+        "axis": 2,
+        "sign": -1
+      },
+      "top": {
+        "rect_px": [
+          50,
+          140,
+          30,
+          42
+        ],
+        "projection_min": [
+          -2,
+          8
+        ],
+        "axis": 1,
+        "sign": 1
+      },
+      "bottom": {
+        "rect_px": [
+          50,
+          206,
+          30,
+          42
+        ],
+        "projection_min": [
+          -2,
+          -15
+        ],
+        "axis": 1,
+        "sign": -1
+      }
+    },
+    "fore": {
+      "left": {
+        "rect_px": [
+          184,
+          28,
+          20,
+          50
+        ],
+        "projection_min": [
+          4,
+          -10
+        ],
+        "axis": 0,
+        "sign": -1
+      },
+      "front": {
+        "rect_px": [
+          204,
+          28,
+          10,
+          50
+        ],
+        "projection_min": [
+          -3,
+          -10
+        ],
+        "axis": 2,
+        "sign": 1
+      },
+      "right": {
+        "rect_px": [
+          214,
+          28,
+          20,
+          50
+        ],
+        "projection_min": [
+          -8,
+          -10
+        ],
+        "axis": 0,
+        "sign": 1
+      },
+      "back": {
+        "rect_px": [
+          234,
+          28,
+          10,
+          50
+        ],
+        "projection_min": [
+          1,
+          -10
+        ],
+        "axis": 2,
+        "sign": -1
+      },
+      "top": {
+        "rect_px": [
+          204,
+          8,
+          10,
+          20
+        ],
+        "projection_min": [
+          -3,
+          4
+        ],
+        "axis": 1,
+        "sign": 1
+      },
+      "bottom": {
+        "rect_px": [
+          204,
+          78,
+          10,
+          20
+        ],
+        "projection_min": [
+          -3,
+          -8
+        ],
+        "axis": 1,
+        "sign": -1
+      }
+    },
+    "hind": {
+      "left": {
+        "rect_px": [
+          184,
+          177,
+          20,
+          50
+        ],
+        "projection_min": [
+          -7,
+          -10
+        ],
+        "axis": 0,
+        "sign": -1
+      },
+      "front": {
+        "rect_px": [
+          204,
+          177,
+          10,
+          50
+        ],
+        "projection_min": [
+          -3,
+          -10
+        ],
+        "axis": 2,
+        "sign": 1
+      },
+      "right": {
+        "rect_px": [
+          214,
+          177,
+          20,
+          50
+        ],
+        "projection_min": [
+          3,
+          -10
+        ],
+        "axis": 0,
+        "sign": 1
+      },
+      "back": {
+        "rect_px": [
+          234,
+          177,
+          10,
+          50
+        ],
+        "projection_min": [
+          1,
+          -10
+        ],
+        "axis": 2,
+        "sign": -1
+      },
+      "top": {
+        "rect_px": [
+          204,
+          157,
+          10,
+          20
+        ],
+        "projection_min": [
+          -3,
+          -7
+        ],
+        "axis": 1,
+        "sign": 1
+      },
+      "bottom": {
+        "rect_px": [
+          204,
+          227,
+          10,
+          20
+        ],
+        "projection_min": [
+          -3,
+          3
+        ],
+        "axis": 1,
+        "sign": -1
+      }
+    },
+    "ear": {
+      "left": {
+        "rect_px": [
+          194,
+          120,
+          10,
+          15
+        ],
+        "projection_min": [
+          8,
+          -24
+        ],
+        "axis": 0,
+        "sign": -1
+      },
+      "front": {
+        "rect_px": [
+          204,
+          120,
+          10,
+          15
+        ],
+        "projection_min": [
+          -4,
+          -24
+        ],
+        "axis": 2,
+        "sign": 1
+      },
+      "right": {
+        "rect_px": [
+          214,
+          120,
+          10,
+          15
+        ],
+        "projection_min": [
+          -10,
+          -24
+        ],
+        "axis": 0,
+        "sign": 1
+      },
+      "back": {
+        "rect_px": [
+          224,
+          120,
+          10,
+          15
+        ],
+        "projection_min": [
+          2,
+          -24
+        ],
+        "axis": 2,
+        "sign": -1
+      },
+      "top": {
+        "rect_px": [
+          204,
+          110,
+          10,
+          10
+        ],
+        "projection_min": [
+          -4,
+          8
+        ],
+        "axis": 1,
+        "sign": 1
+      },
+      "bottom": {
+        "rect_px": [
+          204,
+          135,
+          10,
+          10
+        ],
+        "projection_min": [
+          -4,
+          -10
+        ],
+        "axis": 1,
+        "sign": -1
+      }
+    }
+  },
+  "source_sha256": "1e021e7af74f9e32721782c31ffafb29964141f5d0740f9a3127af340d874972",
+  "group_mapping": {
+    "torso": "body",
+    "chest": "body",
+    "rump": "body",
+    "neck": "body",
+    "head": "head",
+    "ear_l": "ear",
+    "ear_r": "ear",
+    "tail": "body",
+    "fore_upper_l": "fore",
+    "fore_middle_l": "fore",
+    "fore_lower_l": "fore",
+    "hind_upper_l": "hind",
+    "hind_middle_l": "hind",
+    "hind_lower_l": "hind",
+    "fore_upper_r": "fore",
+    "fore_middle_r": "fore",
+    "fore_lower_r": "fore",
+    "hind_upper_r": "hind",
+    "hind_middle_r": "hind",
+    "hind_lower_r": "hind"
+  },
+  "mirrored_parts": [
+    "ear_r",
+    "fore_upper_r",
+    "fore_middle_r",
+    "fore_lower_r",
+    "hind_upper_r",
+    "hind_middle_r",
+    "hind_lower_r"
+  ],
+  "mirror_rule": "x_vertex -> 1-x, flip X face normal for right legs and ear",
+  "shared_projection": "Five authoring nets; intentional mirrored limb/ear pairs only in runtime. Derived semantic patches for recessed head, hoof tops, tail, and depth-aliased leg surfaces.",
+  "sampling": "nearest; no repeat; two-pixel outer gutter including generated patches; no uncontrolled mipmaps",
+  "runtime_geometry": "exact unmerged V03 surface; future greedy merge preserves UV and weights",
+  "runtime_mesh": "uv_skinned_mesh.json",
+  "runtime_uv_patches": "runtime_uv_patches.json",
+  "runtime_texture": "skin_runtime_256.png",
+  "authoring_texture": "skin_example_1024.png"
+}
