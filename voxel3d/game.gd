@@ -3,6 +3,7 @@ const World = preload("res://voxel3d/world.gd")
 const VoxelTrees = preload("res://voxel3d/voxel_trees.gd")
 const CharacterVisual = preload("res://voxel3d/character.gd")
 const WoodlandDeerPopulation = preload("res://voxel3d/woodland_deer_population.gd")
+const KabukSirtiPopulation = preload("res://voxel3d/kabuk_sirti_population.gd")
 const Appearance = preload("res://voxel3d/appearance.gd")
 const Customization = preload("res://voxel3d/character_customization.gd")
 const S = preload("res://voxel3d/scale.gd")
@@ -19,6 +20,7 @@ var clock := DayNightClock.new()
 var needs := SurvivalStats.new()
 var world: World
 var wildlife: WoodlandDeerPopulation
+var armored_wildlife: KabukSirtiPopulation
 # V3 remains an explicit regression mode only; new games use isolated V4 saves.
 var legacy_generation := false
 var player := Node3D.new()
@@ -166,6 +168,7 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	enemy = null
 	enemy_visual = null
 	wildlife = null
+	armored_wildlife = null
 	enemy_route.clear()
 	enemy_repath = 0.0
 	enemy_nav_revision = -1
@@ -252,6 +255,10 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 		wildlife.name="WoodlandDeerPopulation"
 		world.add_child(wildlife)
 		wildlife.setup(world,state()["removed"],spawn,SEED+202)
+		armored_wildlife=KabukSirtiPopulation.new()
+		armored_wildlife.name="KabukSirtiPopulation"
+		world.add_child(armored_wildlife)
+		armored_wildlife.setup(world,state()["removed"],spawn,SEED+203)
 	world.rebuild_navigation()
 	world.rebuild_decor()
 	if VoxelTrees.baked.size()==VoxelTrees.BAKE_FAMILIES.size():
@@ -434,7 +441,7 @@ func render_motion(delta: float, fraction: float) -> void:
 			var aim := focus.global_position-pose
 			aim.y=0.0
 			var stationary := Vector2(pose.x-player_character.last_pose.x,pose.z-player_character.last_pose.z).length()<0.04*maxf(delta,0.001)
-			if aim.length_squared()>0.0025 and in_range() and (stationary or selected_kind() in ["enemy","woodland_deer"]):
+			if aim.length_squared()>0.0025 and in_range() and (stationary or selected_kind() in ["enemy","woodland_deer","kabuk_sirti"]):
 				look_yaw=atan2(aim.x,aim.z)
 		if build_visual_time>=0.0 and not is_instance_valid(focus):
 			var build_aim := build_visual_target-pose
@@ -449,6 +456,7 @@ func render_motion(delta: float, fraction: float) -> void:
 		enemy_pose.y = enemy_visual_height
 		enemy_visual.position = enemy_pose-enemy.position
 	if is_instance_valid(wildlife): wildlife.render(delta,alpha,paused_game or death)
+	if is_instance_valid(armored_wildlife): armored_wildlife.render(delta,alpha,paused_game or death)
 	update_camera(pose,delta)
 	if is_instance_valid(world.vegetation):
 		var actors: Dictionary={"player":pose}
@@ -456,6 +464,10 @@ func render_motion(delta: float, fraction: float) -> void:
 		if is_instance_valid(wildlife):
 			for id: Variant in wildlife.animals:
 				var animal: Dictionary = wildlife.animals[id]
+				if animal["health"]>0.0: actors[id]=animal["visual"].global_position
+		if is_instance_valid(armored_wildlife):
+			for id: Variant in armored_wildlife.animals:
+				var animal: Dictionary=armored_wildlife.animals[id]
 				if animal["health"]>0.0: actors[id]=animal["visual"].global_position
 		world.vegetation.tick(delta,actors,camera)
 	visibility_timer += delta
@@ -858,6 +870,7 @@ func set_character_appearance(value: Dictionary) -> void:
 
 func resource_label(kind: String) -> String:
 	if kind=="woodland_deer": return "Orman Geyiği"
+	if kind=="kabuk_sirti": return "Kabuk Sırtı"
 	return "Devrilmiş ağaç" if kind=="fallen_tree" else ("Dal" if kind=="branch" else kind)
 
 func selected_kind() -> String:
@@ -903,6 +916,8 @@ func interact() -> void:
 			attack()
 		"woodland_deer":
 			attack_woodland_deer()
+		"kabuk_sirti":
+			attack_kabuk_sirti()
 		"bench":
 			show_craft()
 
@@ -922,6 +937,16 @@ func finish_harvest(id: String, kind: String) -> bool:
 	selected = ""
 	message("Toplandı: %d %s" % [amount,inventory.item_display_name(item)])
 	return true
+
+func attack_kabuk_sirti() -> void:
+	if attack_cooldown>0.0 or not is_instance_valid(armored_wildlife) or not in_range(): return
+	var result := armored_wildlife.hurt(selected,10.0+strength*2.0,player.position)
+	if not result.get("ok",false): return
+	attack_cooldown=0.65
+	if result.get("dead",false):
+		selected=""
+		award_xp(25)
+	message("Saldırı")
 
 func attack_woodland_deer() -> void:
 	if attack_cooldown>0.0 or not is_instance_valid(wildlife) or not in_range(): return
@@ -1159,6 +1184,7 @@ func _physics_process(delta: float) -> void:
 	attack_cooldown = maxf(0,attack_cooldown-delta)
 	tick_enemy(delta)
 	if is_instance_valid(wildlife): wildlife.tick(delta,player.position)
+	if is_instance_valid(armored_wildlife): hp=maxf(0.0,hp-armored_wildlife.tick(delta,player.position))
 	clock.tick(delta)
 	needs.tick(delta)
 	if needs.hunger<=0 or needs.thirst<=0:

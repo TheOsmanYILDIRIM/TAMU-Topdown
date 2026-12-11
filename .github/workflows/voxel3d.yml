@@ -20,6 +20,8 @@ jobs:
           python tools/bake_o01.py
           test -s voxel3d/data/o01_actions.zip
           python tools/bake_defense.py --check
+          python tools/bake_kabuk_sirti.py
+          test -s voxel3d/data/kabuk_sirti_animation.zip
       - name: Install verified Godot and Voxel Tools
         run: |
           archive=Godot_v4.7.2-stable_linux.x86_64.zip
@@ -35,6 +37,12 @@ jobs:
           set -o pipefail
           timeout 75 godot --headless --editor --path . --import 2>&1 | tee "$RUNNER_TEMP/import.log"
           if grep -E 'SCRIPT ERROR|Parse Error|Shader compilation failed|SHADER ERROR|Failed loading resource' "$RUNNER_TEMP/import.log"; then exit 1; fi
+          timeout 75 godot --headless --path . -s res://voxel3d/tests/kabuk_sirti_test.gd 2>&1 | tee "$RUNNER_TEMP/kabuk_sirti.log"
+          grep -F 'KABUK_SIRTI_FAILURES=0' "$RUNNER_TEMP/kabuk_sirti.log"
+          if grep -E 'SCRIPT ERROR|Parse Error|FAIL:' "$RUNNER_TEMP/kabuk_sirti.log"; then exit 1; fi
+          timeout 75 xvfb-run -a -s "-screen 0 640x360x24" godot --path . --resolution 640x360 --windowed --rendering-method gl_compatibility --audio-driver Dummy -s res://voxel3d/tests/kabuk_sirti_render_test.gd 2>&1 | tee "$RUNNER_TEMP/kabuk_render.log"
+          grep -F 'KABUK_RENDER_OK' "$RUNNER_TEMP/kabuk_render.log"
+          if grep -E 'SCRIPT ERROR|Parse Error|SHADER ERROR|Shader compilation failed|FAIL:' "$RUNNER_TEMP/kabuk_render.log"; then exit 1; fi
           timeout 75 godot --headless --path . -s res://voxel3d/tests/woodland_deer_test.gd 2>&1 | tee "$RUNNER_TEMP/woodland_deer.log"
           grep -F 'WOODLAND_DEER_FAILURES=0' "$RUNNER_TEMP/woodland_deer.log"
           if grep -E 'SCRIPT ERROR|Parse Error|FAIL:' "$RUNNER_TEMP/woodland_deer.log"; then exit 1; fi
@@ -135,7 +143,7 @@ jobs:
           git archive HEAD | tar -x -C "$RUNNER_TEMP/tamu-voxel"
           cp -a addons/zylann.voxel "$RUNNER_TEMP/tamu-voxel/addons/"
           cp -a voxel3d/baked "$RUNNER_TEMP/tamu-voxel/voxel3d/"
-          cp voxel3d/data/o01_actions.zip "$RUNNER_TEMP/tamu-voxel/voxel3d/data/"
+          cp voxel3d/data/o01_actions.zip voxel3d/data/kabuk_sirti_animation.zip "$RUNNER_TEMP/tamu-voxel/voxel3d/data/"
           cd "$RUNNER_TEMP/tamu-voxel"
           zip -qr "$RUNNER_TEMP/TAMU-Voxel-3D.zip" .
           unzip -tq "$RUNNER_TEMP/TAMU-Voxel-3D.zip"
@@ -224,6 +232,8 @@ jobs:
           python tools/bake_o01.py
           test -s voxel3d/data/o01_actions.zip
           python tools/bake_defense.py --check
+          python tools/bake_kabuk_sirti.py
+          test -s voxel3d/data/kabuk_sirti_animation.zip
       - name: Export and verify Android debug APK
         run: |
           set -euo pipefail
@@ -238,6 +248,7 @@ jobs:
           grep -F "assets/voxel3d/vegetation_atlas.png.import" "$RUNNER_TEMP/tamu-apk-files.txt"
           unzip -p "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" assets/voxel3d/data/o01_actions.zip | cmp - voxel3d/data/o01_actions.zip
           unzip -p "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" assets/voxel3d/data/o01_defense.zip | cmp - voxel3d/data/o01_defense.zip
+          unzip -p "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" assets/voxel3d/data/kabuk_sirti_animation.zip | cmp - voxel3d/data/kabuk_sirti_animation.zip
           if grep -E "assets/voxel3d/data/B0[123]_source.png(\\.import)?$" "$RUNNER_TEMP/tamu-apk-files.txt"; then exit 1; fi
           unzip -t "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" >/dev/null
           if unzip -Z1 "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" | grep -E 'assets/voxel3d/(data|tests)/(A0[1-5]_|a0[1-5]_|oak_hybrid_0[1-5]\.json|oak_hybrid_06_scale_preview\.json)'; then

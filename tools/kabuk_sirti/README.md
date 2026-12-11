@@ -37,3 +37,7 @@ The local check passed for the approved mask, exact runtime RGBA and neutral mes
 ## Approved animation V02 — 2026-12-11
 
 `animation_v02.zip` contains the exact approved Python authoring code, self-contained geometry/UV/skin inputs, verification and 360p review renderer. Extract into a temporary directory, then run `OPENBLAS_NUM_THREADS=1 python verify.py` and `python render_review.py`. Six clips passed the local flat-ground checks again; native Godot, full mesh intersection, terrain, transitions and device validation remain open. The death animation is not included in this approved archive. SHA256: `3fa566d5d239a2d389eeeb5a75f9df3a93bc9e1ac986f135fccd3ad597667084`.
+
+## Native runtime candidate — eight approved clips
+
+`death_v01.zip` (side fall) and `death_v02.zip` (belly collapse) retain the exact authoring source. From repository root run `python tools/bake_kabuk_sirti.py` (numpy, Pillow, numba); CI and Android build this deterministic ZIP. `voxel3d/kabuk_sirti.gd` loads a shared ArrayMesh and a half-float vertex/normal pose atlas; all eight clips use the actual approved source. No external model format. 30 Hz sampled frames interpolate on GPU; approx 11.77 MB decoded pose texture, 1.74 MB compressed ZIP. Independent plate visibility mask, not physical detached loot. Flat-ground movement, prototype armor/health and defensive retreat behavior only. Native tests and physical-device validation are separate; no claim of final balance, exact transition collision or procedural moss.

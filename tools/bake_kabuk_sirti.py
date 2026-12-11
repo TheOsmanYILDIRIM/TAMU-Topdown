@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Bake approved Python poses to a shared half-float vertex animation texture.
+No external mesh or animation format. Native ArrayMesh uses original UV and triangle ownership.
+"""
+import argparse,hashlib,importlib.util,json,sys,tempfile,zipfile
+from pathlib import Path
+import numpy as np
+ROOT=Path(__file__).resolve().parents[1]
+
+def load(directory,name):
+ sys.path.insert(0,str(directory)); spec=importlib.util.spec_from_file_location(name,directory/'animate.py'); m=importlib.util.module_from_spec(spec);sys.modules[name]=m;spec.loader.exec_module(m);sys.path.pop(0);return m
+
+def bake(root,out):
+ with tempfile.TemporaryDirectory() as d:
+  p=Path(d); mods=[]
+  for i,filename in enumerate(['animation_v02.zip','death_v01.zip','death_v02.zip']):
+   dest=p/str(i);dest.mkdir();
+   with zipfile.ZipFile(root/filename) as z:
+    for n in z.namelist():
+     assert Path(n).name==n; (dest/n).write_bytes(z.read(n))
+   mods.append(load(dest,'kabuk_anim_'+str(i)))
+  A,B,C=mods
+  assert np.array_equal(A.V,B.V) and np.array_equal(A.V,C.V) and np.array_equal(A.UV,B.UV) and np.array_equal(A.UV,C.UV)
+  assert np.array_equal(A.TEX,B.TEX) and np.array_equal(A.TEX,C.TEX)
+  sys.modules['animate']=C;spec=importlib.util.spec_from_file_location('death_v02',p/'2/death_v02.py');D=importlib.util.module_from_spec(spec);spec.loader.exec_module(D)
+  # dedup positions only when semantic part and exact resting vertex match
+  keys={};indices=[];representatives=[]
+  for i,(owner,v) in enumerate(zip(np.repeat(A.OWNER,3),A.V.reshape(-1,3))):
+   key=(str(owner),*v.tolist());idx=keys.get(key)
+   if idx is None:idx=len(keys);keys[key]=idx;representatives.append(i)
+   indices.append(idx)
+  inds=np.array(indices); reps=np.array(representatives);n=len(reps);faces=len(A.V);width=1024;rows=(n+faces+width-1)//width
+  parts=sorted(set(str(x) for x in A.OWNER if x.startswith('armor'))); assert len(parts)==14
+  plate=np.array([parts.index(str(x))+1 if str(x) in parts else 0 for x in A.OWNER]);
+  specs=[('idle',3.,True,0.,lambda t:A.pose('idle',t)),('walk',.86,True,.45,lambda t:A.pose('walk',t)),('trot',.55,True,.8,lambda t:A.pose('trot',t)),('charge',.39,True,1.25,lambda t:A.pose('charge',t)),('graze',4.1,False,0.,lambda t:A.pose('graze',t)),('threat',3.2,False,0.,lambda t:A.pose('threat',t)),('death_side',1.8,False,0.,lambda t:B.pose('death',t)),('death_collapse',1.8,False,0.,D.pose)]
+  # idle has noncommensurate sinusoidal channels, so use a longer loop with a seam blend at runtime.
+  chunks=[];clips={};max_error=0.;min_y=0.;max_quant=0.
+  for mode,duration,loop,speed,pose in specs:
+   count=round(duration*30)+1;start=len(chunks);clips[mode]={'start':start,'count':count,'duration':duration,'loop':loop,'speed':speed}
+   for t in np.linspace(0,duration,count):
+    q=np.asarray(pose(t)[0],dtype=np.float64)*.05;flat=q.reshape(-1,3);pos=flat[reps];err=np.max(np.abs(pos[inds]-flat));max_error=max(max_error,float(err));assert err<1e-8,(mode,t,err)
+    norm=np.cross(q[:,1]-q[:,0],q[:,2]-q[:,0]);norm/=np.maximum(1e-10,np.linalg.norm(norm,axis=1))[:,None]
+    frame=np.zeros((rows*width,4),dtype='<f2');frame[:n,:3]=pos;frame[n:n+faces,:3]=norm
+    max_quant=max(max_quant,float(np.abs(frame[:n,:3].astype(float)-pos).max()));min_y=min(min_y,float(pos[:,1].min()));assert np.isfinite(frame).all();chunks.append(frame.tobytes())
+  # Flat surface mesh: original vertex order; Godot index winding reversed on load.
+  metadata={'version':1,'width':width,'rows':rows,'height':len(chunks)*rows,'position_count':n,'triangles':faces,'clips':clips,'plates':parts,'indices':inds.tolist(),'uv':(A.UV.reshape(-1,2)/256).tolist(),'tint':A.TINT.tolist(),'plate':plate.tolist(),'rest':(A.V.reshape(-1,3)*.05).tolist(),'max_quant_error_mm':max_quant*1000,'max_dedup_error_mm':max_error*1000,'min_y_mm':min_y*1000}
+  assert metadata['height']<=4096 and max_quant<.001 and min_y>-1e-6
+  out.parent.mkdir(parents=True,exist_ok=True)
+  with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+   for name,content in [('manifest.json',json.dumps(metadata,separators=(',',':')).encode()),('frames.rgba16f',b''.join(chunks)),('skin.webp',(p/'0/approved_runtime_skin_256.webp').read_bytes())]:
+    info=zipfile.ZipInfo(name,(2026,12,11,0,0,0));info.compress_type=zipfile.ZIP_DEFLATED;z.writestr(info,content,compresslevel=6)
+  print('KABUK_BAKE_OK',len(chunks),n,faces,rows,metadata['height'],out.stat().st_size,metadata['max_quant_error_mm'])
+if __name__=='__main__':
+ a=argparse.ArgumentParser();a.add_argument('--source',type=Path,default=ROOT/'tools/kabuk_sirti');a.add_argument('--output',type=Path,default=ROOT/'voxel3d/data/kabuk_sirti_animation.zip');x=a.parse_args();bake(x.source,x.output)
