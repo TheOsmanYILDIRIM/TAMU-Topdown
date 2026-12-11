@@ -1,5 +1,5 @@
 extends Node3D
-# TAMU V14 original model and continuous locomotion, +Z forward, metres.
+# TAMU V15 original model and distance-driven walk/run, +Z forward, metres.
 # The gameplay actor owns position; this node is presentation only.
 const Data = preload("res://voxel3d/character_data.gd")
 const JOINTS := ["pelvis","torso","head","arm_l","elbow_l","wrist_l","leg_l","knee_l","ankle_l","arm_r","elbow_r","wrist_r","leg_r","knee_r","ankle_r"]
@@ -21,17 +21,27 @@ var clock := 0.0
 var foot: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
 var foot_yaw: Array[float] = [0.0,0.0]
 var foot_pitch: Array[float] = [0.0,0.0]
-var swing := -1
+# Independent leg cycles; duty below 0.5 permits running flight.
+var swinging: Array[bool] = [false,false]
+var swing_u: Array[float] = [0.0,0.0]
+var swing_span: Array[float] = [0.24,0.24]
+var starts: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
+var ends: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
+var start_yaws: Array[float] = [0.0,0.0]
+var end_yaws: Array[float] = [0.0,0.0]
+var peaks: Array[float] = [0.0,0.0]
+var step_clock := 0.0
+var gait_phase := 0.0
+var moving := false
 var next_side := 0
 var step_index := 0
-var progress := 0.0
-var step_distance := 0.24
-var duration := 0.3
-var start_foot := Vector3.ZERO
-var end_foot := Vector3.ZERO
-var start_yaw := 0.0
-var end_yaw := 0.0
-var step_peak := 0.0
+var launch_count := 0
+var emergency_steps := 0
+var stance_clamps := 0
+var ground_y := 0.0
+var swing := -1 # Diagnostic compatibility; contacts use is_planted().
+var pelvis_shift := Vector3.ZERO
+var pelvis_shift_velocity := Vector3.ZERO
 var upper_pose := Vector3.ZERO
 var upper_velocity := Vector3.ZERO
 var head_pose := Vector3.ZERO
@@ -191,6 +201,43 @@ static func support(p: Vector3, yaw: float, floor_at: Callable) -> float:
 func rest_foot(pose: Vector3, side: int) -> Vector3:
 	return pose+Basis(Vector3.UP,heading)*Vector3(-0.125 if side == 0 else 0.125,0,0)
 
+# x: distance between consecutive footfalls (m); y: stance duty per leg.
+# Cadence calibrated for actual game speed (4.5 m/s), not offline V14 demo.
+static func gait_profile(speed: float) -> Vector2:
+	var cadence: float
+	var duty: float
+	if speed <= 0.65:
+		cadence = 1.8
+		duty = 0.64
+	elif speed <= 1.4:
+		cadence = lerpf(1.8,2.55,(speed-0.65)/0.75)
+		duty = 0.64
+	elif speed <= 2.475:
+		var blend := (speed-1.4)/1.075
+		cadence = lerpf(2.55,3.4,blend)
+		duty = lerpf(0.64,0.48,blend)
+	else:
+		var blend := clampf((speed-2.475)/2.025,0.0,1.0)
+		cadence = lerpf(3.4,4.5,blend)
+		duty = lerpf(0.48,0.32,blend)
+	return Vector2(clampf(speed/cadence,0.20,1.0),duty)
+
+# Integrated smoothstep velocity ramps: zero endpoint velocity, almost
+# linear mid-swing. Avoids the long reach of a full quintic position curve.
+static func swing_curve(u: float) -> float:
+	const RAMP := 0.14
+	var t := clampf(u,0.0,1.0)
+	if t < RAMP:
+		var a := t/RAMP
+		return RAMP*(a*a*a-0.5*a*a*a*a)/(1.0-RAMP)
+	if t > 1.0-RAMP:
+		var a := (1.0-t)/RAMP
+		return 1.0-RAMP*(a*a*a-0.5*a*a*a*a)/(1.0-RAMP)
+	return (t-0.5*RAMP)/(1.0-RAMP)
+
+func is_planted(side: int) -> bool:
+	return not swinging[side]
+
 func reset_motion(pose: Vector3, floor_at: Callable) -> void:
 	initialized = true
 	last_pose = pose
@@ -199,7 +246,15 @@ func reset_motion(pose: Vector3, floor_at: Callable) -> void:
 	swing = -1
 	next_side = 0
 	step_index = 0
-	progress = 0.0
+	launch_count = 0
+	emergency_steps = 0
+	reach_clamps = 0
+	stance_clamps = 0
+	moving = false
+	step_clock = 0.0
+	gait_phase = 0.0
+	pelvis_shift = Vector3.ZERO
+	pelvis_shift_velocity = Vector3.ZERO
 	upper_pose = Vector3.ZERO
 	upper_velocity = Vector3.ZERO
 	head_pose = Vector3.ZERO
@@ -210,102 +265,166 @@ func reset_motion(pose: Vector3, floor_at: Callable) -> void:
 	wrist_velocity = Vector3.ZERO
 	sway_pose = Vector3.ZERO
 	sway_velocity = Vector3.ZERO
+	ground_y = float(floor_at.call(pose))
 	for side: int in range(2):
 		var p := rest_foot(pose,side)
 		p.y = support(p,heading,floor_at)
 		foot[side] = p
 		foot_yaw[side] = heading
 		foot_pitch[side] = 0.0
+		swinging[side] = false
+		swing_u[side] = 0.0
+		starts[side] = p
+		ends[side] = p
+		peaks[side] = p.y
 	rig.reset_bone_poses()
+	rotation.y = heading
 	apply_pose(pose,Vector3.ZERO,0.0,0.0,0.0)
 
-func begin_step(pose: Vector3, side: int, velocity: Vector3, speed: float, floor_at: Callable) -> void:
-	swing = side
-	progress = 0.0
-	step_distance = lerpf(0.22,0.44,smoothstep(0.6,3.0,speed))
-	duration = clampf(step_distance/maxf(speed,0.65),0.095,0.34)
-	start_foot = foot[side]
-	start_yaw = foot_yaw[side]
-	end_yaw = heading
-	end_foot = rest_foot(pose,side)
-	if speed > 0.04:
-		# Predict the landing root, then place ahead for the next support interval.
-		var travel := velocity.normalized()*minf(speed*duration,0.44)
-		end_foot += travel+velocity.normalized()*minf(step_distance*0.45,0.20)
-	end_foot.y = support(end_foot,end_yaw,floor_at)
-	step_peak = maxf(start_foot.y,end_foot.y)
+func update_landing(side: int, target: Vector3, yaw: float, floor_at: Callable) -> void:
+	target.y = support(target,yaw,floor_at)
+	ends[side] = target
+	end_yaws[side] = yaw
+	peaks[side] = maxf(peaks[side],target.y)
+	# Swept sole samples only on launch / meaningful target changes.
 	for i: int in range(1,8):
 		var u := float(i)/8.0
-		step_peak = maxf(step_peak,support(start_foot.lerp(end_foot,u),lerp_angle(start_yaw,end_yaw,u),floor_at))
+		peaks[side] = maxf(peaks[side],support(starts[side].lerp(target,u),lerp_angle(start_yaws[side],yaw,u),floor_at))
+
+func begin_step(pose: Vector3, side: int, velocity: Vector3, profile: Vector2, first: bool, floor_at: Callable) -> void:
+	var speed := velocity.length()
+	swinging[side] = true
+	swing_u[side] = 0.0
+	swing_span[side] = maxf(0.10,profile.x*(1.0-profile.y)*(1.0 if first else 2.0))
+	starts[side] = foot[side]
+	start_yaws[side] = foot_yaw[side]
+	peaks[side] = foot[side].y
+	var target := rest_foot(pose,side)
+	if speed > 0.04:
+		target += velocity.normalized()*(swing_span[side]+profile.x*profile.y)
+	update_landing(side,target,heading,floor_at)
+	launch_count += 1
+
+func advance_step(pose: Vector3, side: int, velocity: Vector3, profile: Vector2, distance: float, dt: float, floor_at: Callable) -> void:
+	if not swinging[side]: return
+	var speed := velocity.length()
+	var pace := distance/swing_span[side] if speed>0.04 else dt/0.20
+	var u := minf(1.0,swing_u[side]+pace)
+	swing_u[side] = u
+	# Constant velocity gives a fixed predicted landing point in world space.
+	var target := rest_foot(pose,side)
+	if speed > 0.04:
+		target += velocity.normalized()*(swing_span[side]*(1.0-u)+profile.x*profile.y)
+	var old_end := ends[side]
+	var difference := Vector2(target.x-old_end.x,target.z-old_end.z).length()
+	var turn := absf(wrapf(heading-end_yaws[side],-PI,PI))
+	if difference > 0.045 or turn > 0.16:
+		var updated := old_end.lerp(target,1.0-exp(-24.0*dt))
+		update_landing(side,updated,lerp_angle(end_yaws[side],heading,1.0-exp(-24.0*dt)),floor_at)
+	var a := starts[side]
+	var b := ends[side]
+	var rise := absf(a.y-b.y)>0.001 or peaks[side]>maxf(a.y,b.y)+0.001
+	var lift := lerpf(0.055,0.15,smoothstep(0.7,4.5,speed))
+	var blend := swing_curve(u)
+	var height: float
+	if rise:
+		blend = swing_curve(clampf((u-0.20)/0.60,0.0,1.0))
+		var peak := peaks[side]+lift
+		height = a.y+(peak-a.y)*quint(u/0.20)-(peak-b.y)*quint((u-0.80)/0.20)
+		foot_pitch[side] = 0.0
+	else:
+		height = lerpf(a.y,b.y,blend)+lift*64.0*pow(u,3)*pow(1.0-u,3)
+		foot_pitch[side] = deg_to_rad(lerpf(12.0,23.0,smoothstep(1.4,4.5,speed)))*sin(TAU*u)*pow(sin(PI*u),2)
+	foot[side] = a.lerp(b,blend)
+	foot[side].y = height
+	foot_yaw[side] = lerp_angle(start_yaws[side],end_yaws[side],blend)
+	if u >= 1.0:
+		foot[side] = b
+		foot_yaw[side] = end_yaws[side]
+		foot_pitch[side] = 0.0
+		swinging[side] = false
+		step_index += 1
+
+func gait_tick(pose: Vector3, velocity: Vector3, distance: float, dt: float, floor_at: Callable) -> void:
+	var speed := velocity.length()
+	var profile := gait_profile(speed)
+	for side: int in range(2):
+		advance_step(pose,side,velocity,profile,distance,dt,floor_at)
+	if speed > 0.04:
+		gait_phase = fposmod(gait_phase+PI*distance/profile.x,TAU)
+		if not moving:
+			var side := next_side
+			if swinging[side]: side=1-side
+			if not swinging[side]:
+				begin_step(pose,side,velocity,profile,true,floor_at)
+				next_side=1-side
+				step_clock=1.0-profile.y
+				moving=true
+		else:
+			step_clock += distance/profile.x
+			if step_clock >= 1.0 and not swinging[next_side]:
+				step_clock = fposmod(step_clock,1.0)
+				begin_step(pose,next_side,velocity,profile,false,floor_at)
+				next_side=1-next_side
+		# Release a stance at its reach limit instead of dragging its anchor.
+		for side: int in range(2):
+			if swinging[side]: continue
+			var diff := foot[side]-rest_foot(pose,side)
+			diff.y=0.0
+			if diff.length()>0.39:
+				begin_step(pose,side,velocity,profile,false,floor_at)
+				next_side=1-side
+				step_clock=0.0
+				emergency_steps+=1
+	else:
+		moving=false
+		step_clock=0.0
+		if not swinging[0] and not swinging[1]:
+			var side := -1
+			var error := 0.035
+			for i: int in range(2):
+				var diff := rest_foot(pose,i)-foot[i]
+				diff.y=0.0
+				var amount := diff.length()+0.06*absf(wrapf(heading-foot_yaw[i],-PI,PI))
+				if amount>error:
+					error=amount
+					side=i
+			if side>=0: begin_step(pose,side,Vector3.ZERO,profile,false,floor_at)
 
 func advance(pose: Vector3, delta: float, floor_at: Callable) -> void:
 	if delta <= 0.0: return
 	var displacement := pose-last_pose
-	displacement.y = 0.0
-	if not initialized or displacement.length() > 0.8:
+	displacement.y=0.0
+	if not initialized or displacement.length()>0.8:
 		reset_motion(pose,floor_at)
 		return
-	last_pose = pose
+	var previous_pose := last_pose
+	last_pose=pose
 	var distance := displacement.length()
 	var velocity := displacement/maxf(delta,0.001)
 	var speed := velocity.length()
-	var dt := minf(delta,0.05)
-	clock += dt
+	var dt := minf(delta,0.10)
+	clock+=dt
 	var old_velocity := filtered_velocity
-	filtered_velocity = filtered_velocity.lerp(velocity,1.0-exp(-13.0*dt))
-	if speed > 0.04:
-		heading = lerp_angle(heading,atan2(velocity.x,velocity.z),1.0-exp(-18.0*dt))
-	rotation.y = heading
-	if swing >= 0:
-		var pace := distance/maxf(step_distance,0.01)
-		if speed < 0.04: pace = dt/duration
-		else: pace = maxf(pace,0.35*dt/duration)
-		progress = minf(1.0,progress+pace)
-		var u := progress
-		var t := quint(u)
-		var rise := absf(start_foot.y-end_foot.y)>0.001 or step_peak>maxf(start_foot.y,end_foot.y)+0.001
-		var lift := lerpf(0.055,0.14,smoothstep(0.6,3.0,speed))
-		var height: float
-		if rise:
-			t = quint((u-0.22)/0.56)
-			var peak := step_peak+lift
-			height = start_foot.y+(peak-start_foot.y)*quint(u/0.22)-(peak-end_foot.y)*quint((u-0.78)/0.22)
-			foot_pitch[swing] = 0.0
-		else:
-			height = lerpf(start_foot.y,end_foot.y,t)+lift*64.0*pow(u,3)*pow(1.0-u,3)
-			foot_pitch[swing] = deg_to_rad(16.0)*sin(TAU*u)*pow(sin(PI*u),2)
-		foot[swing] = start_foot.lerp(end_foot,t)
-		foot[swing].y = height
-		foot_yaw[swing] = lerp_angle(start_yaw,end_yaw,t)
-		if progress >= 1.0:
-			foot[swing] = end_foot
-			foot_yaw[swing] = end_yaw
-			foot_pitch[swing] = 0.0
-			next_side = 1-swing
-			swing = -1
-			step_index += 1
-			progress = 0.0
-	if swing < 0:
-		if speed > 0.04:
-			begin_step(pose,next_side,velocity,speed,floor_at)
-		else:
-			var side := -1
-			var error := 0.025
-			for i: int in range(2):
-				var diff := rest_foot(pose,i)-foot[i]
-				diff.y = 0
-				var amount := diff.length()+0.06*absf(wrapf(heading-foot_yaw[i],-PI,PI))
-				if amount > error:
-					side = i
-					error = amount
-			if side >= 0: begin_step(pose,side,Vector3.ZERO,0.0,floor_at)
-	# Re-evaluate only planted ground height (terrain edits), not their XZ anchor.
+	filtered_velocity=filtered_velocity.lerp(velocity,1.0-exp(-13.0*dt))
+	# Preserve event ordering at 30/60/120 Hz; pose the rig once per frame.
+	var substeps := clampi(ceili(dt*120.0-0.00001),1,12)
+	for i: int in range(substeps):
+		var sub_dt := dt/float(substeps)
+		if speed>0.04:
+			heading=lerp_angle(heading,atan2(velocity.x,velocity.z),1.0-exp(-18.0*sub_dt))
+		gait_tick(previous_pose.lerp(pose,float(i+1)/float(substeps)),velocity,distance/float(substeps),sub_dt,floor_at)
+	rotation.y=heading
+	swing=-1
 	for i: int in range(2):
-		if i != swing: foot[i].y = support(foot[i],foot_yaw[i],floor_at)
+		if swinging[i]:
+			if swing<0: swing=i
+		else:
+			foot[i].y=support(foot[i],foot_yaw[i],floor_at)
+	ground_y=float(floor_at.call(pose))
 	var acceleration := (filtered_velocity-old_velocity)/maxf(dt,0.001)
-	var amp := clampf(filtered_velocity.length()/0.65,0,1)
-	var run := smoothstep(0.8,2.7,filtered_velocity.length())
-	var phase := (float(step_index)+progress)*PI
+	var amp := clampf(filtered_velocity.length()/0.65,0.0,1.0)
+	var run := smoothstep(1.2,4.5,filtered_velocity.length())
 	apply_pose(pose,acceleration,amp,run,dt)
 
 # Exact critically damped spring, continuous and frame-rate independent for
@@ -321,7 +440,7 @@ static func rotvec(degrees: Vector3) -> Quaternion:
 	return Quaternion(a.normalized(),a.length()) if a.length_squared()>0.00000001 else Quaternion.IDENTITY
 
 func apply_pose(pose: Vector3, acceleration: Vector3, amp: float, run: float, dt: float) -> void:
-	var phase := (float(step_index)+progress)*PI
+	var phase := gait_phase
 	var wave := sin(phase)
 	var wave2 := cos(phase)
 	var inverse := Basis(Vector3.UP,-heading)
@@ -357,24 +476,57 @@ func apply_pose(pose: Vector3, acceleration: Vector3, amp: float, run: float, dt
 		p.y -= min_y
 		ankles.append(inverse*(p-pose))
 		desired.append(Quaternion(Vector3.UP,foot_yaw[i]-heading)*Quaternion(Vector3.RIGHT,pitch))
-	var base_y := minf(foot[0].y,foot[1].y)+0.35*absf(foot[0].y-foot[1].y)-pose.y
-	var hip_y := base_y+0.5925-0.029*amp-0.024*run+0.005*amp*cos(phase*2.0)
+	# Shift pelvis over support. Airborne feet do not pull it toward terrain.
+	var support_count := 0
+	var support_sum := Vector3.ZERO
+	var support_height := 0.0
 	for i: int in range(2):
-		var hip_x := sway_pose.x+(-0.125 if i == 0 else 0.125)
-		var horizontal := Vector2(ankles[i].x-hip_x,ankles[i].z).length_squared()
-		hip_y = minf(hip_y,ankles[i].y+sqrt(maxf(0.0,MAX_REACH*MAX_REACH-horizontal)))
-	rig.set_bone_pose_position(0,Vector3(sway_pose.x,hip_y,0))
+		if is_planted(i):
+			var rest_x := -0.125 if i==0 else 0.125
+			support_sum += Vector3(ankles[i].x-rest_x,0,ankles[i].z)
+			support_height += foot[i].y
+			support_count += 1
+	var target_shift := Vector3.ZERO
+	if support_count>0:
+		target_shift=(support_sum/float(support_count))*0.32
+		if target_shift.length()>0.105: target_shift=target_shift.normalized()*0.105
+	r=spring(pelvis_shift,pelvis_shift_velocity,target_shift,24.0,dt)
+	pelvis_shift=r[0]
+	pelvis_shift_velocity=r[1]
+	var hip_offset := Vector3(sway_pose.x,0,0)+pelvis_shift
+	# Bounded correction protects reach at sudden path turns.
+	for i: int in range(2):
+		if not is_planted(i): continue
+		var rest_x := -0.125 if i==0 else 0.125
+		var horizontal := Vector3(ankles[i].x-rest_x-hip_offset.x,0,ankles[i].z-hip_offset.z)
+		if horizontal.length()>0.36:
+			hip_offset += horizontal.normalized()*(horizontal.length()-0.36)
+	if hip_offset.length()>0.17: hip_offset=hip_offset.normalized()*0.17
+	var base_y := ground_y-pose.y
+	if support_count>0: base_y=support_height/float(support_count)-pose.y
+	var flight := 0.0
+	if support_count==0:
+		flight=0.035*run*sin(PI*minf(swing_u[0],swing_u[1]))
+	var hip_y := base_y+0.5925-0.026*amp-0.045*run+0.009*amp*cos(phase*2.0)+flight
+	for i: int in range(2):
+		if not is_planted(i): continue
+		var hip_x := hip_offset.x+(-0.125 if i==0 else 0.125)
+		var horizontal := Vector2(ankles[i].x-hip_x,ankles[i].z-hip_offset.z).length_squared()
+		hip_y=minf(hip_y,ankles[i].y+sqrt(maxf(0.0,MAX_REACH*MAX_REACH-horizontal)))
+	rig.set_bone_pose_position(0,Vector3(hip_offset.x,hip_y,hip_offset.z))
 	rig.set_bone_pose_rotation(1,rotvec(upper_pose))
 	rig.set_bone_pose_rotation(2,rotvec(head_pose))
 	for i: int in range(2):
 		var leg := 6 if i == 0 else 12
 		var arm := 3 if i == 0 else 9
 		var sign_side := 1.0 if i == 0 else -1.0
-		var hip := Vector3(sway_pose.x-0.125*sign_side,hip_y,0)
+		var hip := Vector3(hip_offset.x-0.125*sign_side,hip_y,hip_offset.z)
 		var v := ankles[i]-hip
 		var length := v.length()
 		var reach := clampf(length,absf(UPPER-LOWER)+0.001,MAX_REACH+0.0005)
-		if absf(reach-length)>0.001: reach_clamps+=1
+		if absf(reach-length)>0.001:
+			reach_clamps+=1
+			if is_planted(i): stance_clamps+=1
 		var direction := v.normalized() if length>0.00001 else Vector3.DOWN
 		var forward := Vector3(0,0,1)
 		var bend := forward-direction*direction.dot(forward)

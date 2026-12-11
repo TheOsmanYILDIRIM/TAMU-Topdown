@@ -41,7 +41,7 @@ func run() -> void:
 	var locked := true
 	var max_error := 0.0
 	var previous: Array[Vector3] = actor.foot.duplicate()
-	var old_swing := -1
+	var old_planted: Array[bool] = [true,true]
 	for frame: int in range(360):
 		var speed := 0.65 if frame<180 else (1.4 if frame<300 else 0.0)
 		pose.z+=speed/60.0
@@ -51,13 +51,13 @@ func run() -> void:
 		for side: int in range(2):
 			var t := actor.rig.get_bone_global_pose(8 if side==0 else 14)
 			finite = finite and t.origin.is_finite()
-			if side!=actor.swing:
+			if actor.is_planted(side):
 				var actual := actor.to_global(t.origin)
 				max_error=maxf(max_error,absf(actual.y-0.15))
-				if side!=old_swing:
+				if old_planted[side]:
 					locked = locked and Vector2(previous[side].x,previous[side].z).is_equal_approx(Vector2(actor.foot[side].x,actor.foot[side].z))
 		previous=actor.foot.duplicate()
-		old_swing=actor.swing
+		old_planted=[actor.is_planted(0),actor.is_planted(1)]
 	check(finite and actor.step_index>8,"continuous walk/run/stop produces finite poses")
 	check(locked,"planted XZ positions remain fixed")
 	print("CHARACTER_FLAT_MAX_STANCE_ERROR_M=",max_error," reach_clamps=",actor.reach_clamps)
@@ -76,6 +76,76 @@ func run() -> void:
 	actor.position=pose
 	actor.advance(pose,1.0/60.0,flat)
 	check(actor.swing==-1 and actor.foot[0].distance_to(pose)<0.2 and actor.foot[1].distance_to(pose)<0.2,"teleport clears step history")
+	for speed: float in [0.65,1.4,2.475,4.5]:
+		for fps: int in [30,60,120]:
+			verify_gait(actor,speed,fps)
+	verify_transition(actor)
 	actor.free()
 	print("CHARACTER_FAILURES=",failures)
 	quit(1 if failures else 0)
+
+# Test the actual bone transform, not just the desired foot anchors.
+func stance_error(actor: Character, side: int) -> float:
+	var t := actor.rig.get_bone_global_pose(8 if side==0 else 14)
+	var actual := actor.to_global(t.origin)
+	return actual.distance_to(actor.foot[side]+Vector3(0,0.15,0))
+
+func verify_gait(actor: Character, speed: float, fps: int) -> void:
+	var pose := Vector3.ZERO
+	actor.position=pose
+	actor.heading=0.0
+	actor.reset_motion(pose,flat)
+	var dt := 1.0/float(fps)
+	var max_error := 0.0
+	var max_slide := 0.0
+	var flights := 0
+	var finite := true
+	var old_feet: Array[Vector3] = actor.foot.duplicate()
+	var old_planted: Array[bool] = [true,true]
+	for frame: int in range(fps*8):
+		pose.z+=speed*dt
+		actor.position=pose
+		actor.advance(pose,dt,flat)
+		actor.rig.force_update_all_bone_transforms()
+		if frame>=fps:
+			if not actor.is_planted(0) and not actor.is_planted(1): flights+=1
+			for side: int in range(2):
+				var ankle := actor.rig.get_bone_global_pose(8 if side==0 else 14).origin
+				finite=finite and ankle.is_finite()
+				if actor.is_planted(side):
+					max_error=maxf(max_error,stance_error(actor,side))
+					if old_planted[side]:
+						max_slide=maxf(max_slide,actor.foot[side].distance_to(old_feet[side]))
+		old_feet=actor.foot.duplicate()
+		old_planted=[actor.is_planted(0),actor.is_planted(1)]
+	var cadence := float(actor.launch_count)/8.0
+	var label := "%.3f m/s @ %dHz"%[speed,fps]
+	print("V15_GAIT ",label," cadence=",cadence," flight=",float(flights)/float(fps*7)," stance_error=",max_error," anchor_slide=",max_slide," stance_clamps=",actor.stance_clamps," emergency=",actor.emergency_steps)
+	check(finite and max_error<0.015 and max_slide<0.001,label+" world-space contact")
+	var expected := speed/Character.gait_profile(speed).x
+	check(absf(cadence-expected)<0.65,label+" calibrated cadence")
+	if speed<=1.4: check(flights==0,label+" walking retains ground support")
+	if speed>=4.5: check(flights>fps/2,label+" running has flight")
+	# Abrupt gameplay stop: complete swing, then settle both feet.
+	for frame: int in range(fps*2):
+		actor.advance(pose,dt,flat)
+	check(actor.is_planted(0) and actor.is_planted(1) and actor.foot[0].distance_to(actor.rest_foot(pose,0))<0.08 and actor.foot[1].distance_to(actor.rest_foot(pose,1))<0.08,label+" stop settles")
+
+func verify_transition(actor: Character) -> void:
+	var pose := Vector3.ZERO
+	actor.position=pose
+	actor.heading=0.0
+	actor.reset_motion(pose,flat)
+	var finite := true
+	var max_error := 0.0
+	for i: int in range(360):
+		var velocity := Vector3(0,0,0.65) if i<60 else (Vector3(0,0,4.5) if i<180 else (Vector3(4.5,0,0) if i<240 else Vector3.ZERO))
+		pose+=velocity/60.0
+		actor.position=pose
+		actor.advance(pose,1.0/60.0,flat)
+		actor.rig.force_update_all_bone_transforms()
+		for side: int in range(2):
+			finite=finite and actor.rig.get_bone_global_pose(8 if side==0 else 14).origin.is_finite()
+			if actor.is_planted(side): max_error=maxf(max_error,stance_error(actor,side))
+	print("V15_TRANSITION stance_error=",max_error," emergency=",actor.emergency_steps)
+	check(finite and max_error<0.05 and actor.is_planted(0) and actor.is_planted(1),"speed change / right angle / stop")
