@@ -13,10 +13,26 @@ func check(ok: bool, label: String) -> void:
 func run() -> void:
 	var actor := Character.new()
 	root.add_child(actor)
+	var detail := Appearance.Detail.texture()
+	var pixels := detail.get_image()
+	check(pixels.get_size()==Vector2i(64,64) and pixels.get_format()==Image.FORMAT_R8 and pixels.has_mipmaps() and pixels.get_data().size()==5461,"one 64px R8 detail with full mip chain")
+	var bytes := Marshalls.base64_to_raw(Appearance.Detail.PNG_BASE64)
+	var hash := HashingContext.new()
+	hash.start(HashingContext.HASH_SHA256)
+	hash.update(bytes)
+	check(hash.finish().hex_encode()==Appearance.Detail.PNG_SHA256,"approved exact PNG bytes")
+	for i: int in range(Appearance.COLORS.size()):
+		var mat := Appearance.material(i)
+		check(mat==Appearance.material(i) and mat.get_shader_parameter("detail_map")==detail and is_equal_approx(float(mat.get_shader_parameter("detail_strength")),0.7),"shared 70 percent detail and cached palette "+str(i))
 	for id: String in Appearance.Data.MODELS:
 		var mesh := Appearance.source_mesh(id)
 		check(mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX].size()==int(Appearance.Data.MODELS[id]["tri"])*3,id+" exact triangle count")
 		check(mesh==Appearance.source_mesh(id),id+" cached mesh")
+		var arrays := mesh.surface_get_arrays(0)
+		var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+		var valid_uv := uv.size()==arrays[Mesh.ARRAY_VERTEX].size()
+		for p: Vector2 in uv: valid_uv=valid_uv and p.is_finite()
+		check(valid_uv,id+" finite continuous detail UV")
 	var value := Appearance.defaults()
 	value.beard=8
 	Appearance.apply(actor.rig,value)

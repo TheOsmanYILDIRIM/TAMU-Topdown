@@ -30,3 +30,7 @@ On `experiment/voxel-3d`, the current [voxel model production contract](voxel3d/
 ## O01 character production — 2026-12-10 (user approved)
 
 Use only original editable 5 cm voxel source and native ArrayMesh/Skeleton3D; no GLB/FBX/OBJ or external animation files. Preserve the six canonical UV nets and V11 geometry until further user approval. Motion is continuous, never quantized to voxels. Gameplay root/nav/save remain authoritative; lock planted feet in world space and solve IK against real terrain. Use distance-based steps, independent critically damped joint responses, and verify contacts before claiming smoothness. See voxel3d/README.md O01 roadmap. Hair/equipment separate; NPC rig and mobile LOD pending.
+
+## O01 hair/beard material exception — 2026-12-11 (user approved)
+
+Use only the approved shared grayscale V2 detail at 64×64 R8, 70% strength, mipmapped; keep independent palette colors and the original geometry/IDs. Do not add larger source textures to the runtime or change body UV/animation for this detail. See voxel3d/README.md.
