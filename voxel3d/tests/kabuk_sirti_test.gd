@@ -33,6 +33,41 @@ func run() -> void:
 	var world := World.new(); root.add_child(world); world.setup(20261205,false,{},false)
 	var population := Population.new(); world.add_child(population); var removed := {}; population.setup(world,removed,Vector2i.ZERO,20261205)
 	check(not population.animals.is_empty(),"real surface population")
+	check(population.animals.size()>=3 and population.animals.size()<=Population.HERD_SIZE,"real age-mixed herd on reference seed")
+	var first := "surface:kabuk_sirti:0"
+	var young := "surface:kabuk_sirti:1"
+	var old := "surface:kabuk_sirti:2"
+	if population.animals.has(first) and population.animals.has(young) and population.animals.has(old):
+		var adult: Dictionary=population.animals[first]
+		var calf: Dictionary=population.animals[young]
+		var elder: Dictionary=population.animals[old]
+		check(adult["age"]=="adult" and calf["age"]=="juvenile" and elder["age"]=="old","stable age classes by instance ID")
+		check(calf["health"]<elder["health"] and elder["health"]<adult["health"],"age-specific health")
+		var adult_body: StaticBody3D=adult["body"]
+		var calf_body: StaticBody3D=calf["body"]
+		check(calf_body.get_meta("herd_id")==adult_body.get_meta("herd_id"),"same herd metadata")
+		check(population.prey_vulnerability("missing")<0.0,"invalid prey rejected")
+		var before_score := population.prey_vulnerability(first)
+		adult["health"]=float(adult["max_health"])*0.2
+		check(population.prey_vulnerability(first)>before_score,"wounds increase prey vulnerability")
+		adult["health"]=adult["max_health"]
+		population.perceive(adult_body.position)
+		check(float(adult["memory"])>0.0,"direct alarm")
+		for member_id: Variant in population.animals:
+			var member: Dictionary=population.animals[member_id]
+			var member_body: StaticBody3D=member["body"]
+			if member_body.position.distance_to(adult_body.position)<Population.ALARM_RANGE:
+				check(float(member["memory"])>0.0,"nearby herd member receives alarm: "+str(member_id))
+		population.decide(young,calf,adult_body.position)
+		check(calf["state"] in ["retreat","alert"],"juvenile flees or alerts; never defends")
+		var next_cell: Vector2i=calf["target"]
+		if next_cell!=calf["cell"]:
+			check(world.center(next_cell).distance_to(calf["threat_at"])>calf_body.position.distance_to(calf["threat_at"]),"retreat increases distance from threat")
+		for member_id: Variant in population.animals:
+			var member: Dictionary=population.animals[member_id]
+			member["route"].clear(); member["target"]=member["cell"]
+		var hit := population.hurt(first,1.0,adult_body.position+Vector3(3,0,0))
+		check(hit.get("ok",false) and float(adult["memory"])>0.0,"damage reports remembered threat")
 	if not population.animals.is_empty():
 		var id: String=population.animals.keys()[0]
 		check(id=="surface:kabuk_sirti:0" and world.objects.has(id),"stable ID and pick registration")
