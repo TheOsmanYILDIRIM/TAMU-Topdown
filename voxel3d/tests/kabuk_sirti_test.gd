@@ -91,6 +91,13 @@ func run() -> void:
 		population.render(2.0,1.0,false)
 		check(population.animals[id]["visual"].death_time==1.8,"population corpse hold")
 		check(hunt.carcasses.has(id) and int(hunt.carcasses[id]["portions"])==3,"death leaves food, not instant loot")
+		# Save data uses JSON-safe cell coordinates and remaining servings.
+		var roundtrip: Variant=JSON.parse_string(JSON.stringify(hunt.carcasses))
+		var dead_body: Node3D=population.animals[id]["body"]
+		dead_body.queue_free()
+		population.animals.erase(id)
+		hunt.setup(world,[population],roundtrip)
+		check(population.animals.has(id) and float(population.animals[id]["health"])==0.0 and population.animals[id]["visual"].death_time==1.8 and not world.objects.has(id),"saved carcass restores dead, settled and non-harvestable")
 		var corpse: Vector3=hunt.corpse_at(id)
 		var spot := world.cell_at(corpse)
 		var strong := Node3D.new(); world.add_child(strong); strong.position=world.center(spot)
@@ -126,13 +133,21 @@ func run() -> void:
 			hunt.hunters["weak"]["scavenger"]=false
 			hunt.hunters["weak"]["pack"]="pack_a"
 			var shared: Dictionary={}
-			var one: Dictionary={target:live[target]}
+			var one: Dictionary={}
+			one[target]=live[target]
 			hunt.plan("strong",one,shared,Vector3(1000,0,1000),100.0)
 			hunt.plan("weak",one,shared,Vector3(1000,0,1000),100.0)
 			check(hunt.hunters["strong"]["target"]==target and hunt.hunters["weak"]["target"]==target,"pack shares a live prey target")
 			check(hunt.hunters["strong"]["mode"]=="chase" and hunt.hunters["weak"]["mode"]=="intercept","nearest pack member drives, second intercepts")
 		hunt.hurt("weak",1000.0,strong.position)
 		check(int(hunt.hunters["weak"].get("portions",0))==2 and hunt.nearest_carcass(weak.position)=="weak","defeated predator becomes edible remains")
+		strong.position=weak.position
+		check(hunt.eat("strong","weak"),"predator carcass first serving")
+		hunt.elapsed+=Hunting.MEAL+1.0
+		check(hunt.eat("strong","weak") and int(hunt.hunters["weak"]["portions"])==0,"predator carcass depleted")
+		await process_frame
+		hunt.plan("weak",{}, {},Vector3(1000,0,1000),100.0)
+		check(hunt.hunters["weak"]["mode"]=="death","freed dead actor cannot plan again")
 	world.queue_free(); a.queue_free(); await process_frame
 	print("KABUK_SIRTI_FAILURES=",failures)
 	quit(0 if failures==0 else 1)

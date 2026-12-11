@@ -451,6 +451,7 @@ func restore_carcass(id: String,record: Dictionary) -> void:
 	body.collision_layer=0
 	world.objects.erase(id)
 	visual.die(int(a["death_alternative"]))
+	visual.advance_motion(2.0,"idle",0.0,0.0)
 
 func consume_carcass(id: String) -> bool:
 	if not carcasses.has(id) or not animals.has(id): return false

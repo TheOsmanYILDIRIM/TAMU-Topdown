@@ -207,6 +207,7 @@ func restore_carcass(id: String,record: Dictionary) -> void:
 	body.collision_layer=0
 	world.objects.erase(id)
 	visual.die()
+	visual.advance(body.position,2.0,"death",Callable(world,"surface_y_at"))
 
 func consume_carcass(id: String) -> bool:
 	if not carcasses.has(id) or not animals.has(id): return false

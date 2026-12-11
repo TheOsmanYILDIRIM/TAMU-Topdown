@@ -154,8 +154,8 @@ func away(at: Vector3,origin: Vector3,distance: float) -> Vector3:
 # Nearest pack member drives; others aim ahead of the prey.
 func plan(id: String,live: Dictionary,pack_targets: Dictionary,player_at: Vector3,player_health: float) -> void:
 	var a: Dictionary=hunters[id]
+	if float(a["health"])<=0.0 or not is_instance_valid(a["body"]): return
 	var at: Vector3=a["body"].position
-	if float(a["health"])<=0.0: return
 	if float(a["sated_until"])>elapsed:
 		var nearby := nearest_carcass(at)
 		if not nearby.is_empty() and at.distance_to(corpse_at(nearby))<3.0: order(a,"sated","",away(at,corpse_at(nearby),3.0))
