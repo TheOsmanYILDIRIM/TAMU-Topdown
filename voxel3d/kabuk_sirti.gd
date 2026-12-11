@@ -120,7 +120,10 @@ func advance_motion(dt: float,requested: String,distance: float,yaw_delta: float
 	if dead:
 		death_time=minf(1.8,death_time+dt); elapsed=death_time
 	else:
-		if requested!=clip:
+		# Do not restart a crossfade from its unblended destination pose.
+		# Rapid herd decisions may alternate turn/idle/gait inside one blend.
+		# Finish the short transition, then match the next requested phase.
+		if requested!=clip and blend_time>=1.0:
 			var phase := matching_phase(requested)
 			previous=current; clip=requested; elapsed=phase; blend_time=0.0
 		var nominal := float(data["clips"][clip]["speed"])
