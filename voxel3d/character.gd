@@ -2,6 +2,8 @@ extends Node3D
 # TAMU V16.1 non-crossing lateral locomotion, +Z forward, metres.
 # The gameplay actor owns position; this node is presentation only.
 const Data = preload("res://voxel3d/character_data.gd")
+const ActionPlayer = preload("res://voxel3d/o01_action_player.gd")
+var action_player := ActionPlayer.new()
 const JOINTS := ["pelvis","torso","head","arm_l","elbow_l","wrist_l","leg_l","knee_l","ankle_l","arm_r","elbow_r","wrist_r","leg_r","knee_r","ankle_r"]
 const PARENTS := [-1,0,1,1,3,4,0,6,7,1,9,10,0,12,13]
 const PIVOTS := [Vector3(0,0.6,0),Vector3(0,0.6,0),Vector3(0,1.15,0),Vector3(-0.3,1.1,0),Vector3(-0.3,0.925,0),Vector3(-0.3,0.775,0),Vector3(-0.125,0.6,0),Vector3(-0.125,0.35,0),Vector3(-0.125,0.15,0),Vector3(0.3,1.1,0),Vector3(0.3,0.925,0),Vector3(0.3,0.775,0),Vector3(0.125,0.6,0),Vector3(0.125,0.35,0),Vector3(0.125,0.15,0)]
@@ -84,6 +86,7 @@ func _ready() -> void:
 	model.skeleton = NodePath("..")
 	model.material_override = default_material()
 	model.custom_aabb = AABB(Vector3(-0.8,-0.6,-0.8),Vector3(1.6,2.7,1.6))
+	action_player.setup(self,rig)
 
 # Blend bands are exactly the V12 prototype's split at elbow/wrist/knee/ankle.
 static func influences(part: int, y: float) -> Vector3:
@@ -359,6 +362,7 @@ func reset_motion(pose: Vector3, floor_at: Callable) -> void:
 		ends[side] = p
 		peaks[side] = p.y
 	rig.reset_bone_poses()
+	action_player.clear_props()
 	rotation.y = heading
 	apply_pose(pose,Vector3.ZERO,0.0,0.0,0.0)
 
@@ -579,6 +583,14 @@ func advance(pose: Vector3, delta: float, floor_at: Callable, look_yaw: float=NA
 	var amp := clampf(filtered_velocity.length()/0.65,0.0,1.0)
 	var run := smoothstep(1.2,4.5,filtered_velocity.length())
 	apply_pose(pose,acceleration,amp,run,dt)
+	# Approved source upper-body track; live terrain IK retains ground contacts.
+	if speed>0.04:
+		var local := local_motion(velocity,heading)
+		var clip := "walk_0p65" if speed<1.0 else "walk_1p4" if speed<1.95 else "run_2p475" if speed<3.4 else "run_4p5"
+		if lateral_mode:
+			clip="strafe_"+("0p65" if speed<1.0 else "1p4" if speed<1.95 else "2p475" if speed<3.4 else "4p5")+("_r" if local.x>0.0 else "_l")
+		if lateral_mode or local.z>0.25:
+			action_player.apply_gait(clip,gait_phase/TAU,amp,facing_locked)
 
 # Exact critically damped spring, continuous and frame-rate independent for
 # a constant target over dt. Do not apply springs to locked foot positions.
@@ -675,6 +687,7 @@ func apply_pose(pose: Vector3, acceleration: Vector3, amp: float, run: float, dt
 		var horizontal := Vector2(ankles[i].x-hip_x,ankles[i].z-hip_offset.z).length_squared()
 		hip_y=minf(hip_y,ankles[i].y+sqrt(maxf(0.0,MAX_REACH*MAX_REACH-horizontal)))
 	rig.set_bone_pose_position(0,Vector3(hip_offset.x,hip_y,hip_offset.z))
+	rig.set_bone_pose_rotation(0,Quaternion.IDENTITY)
 	rig.set_bone_pose_rotation(1,rotvec(upper_pose))
 	rig.set_bone_pose_rotation(2,rotvec(head_pose))
 	for i: int in range(2):

@@ -24,6 +24,8 @@ var legacy_generation := false
 var player := Node3D.new()
 var player_visual: Node3D
 var player_character: CharacterVisual
+var build_visual_time := -1.0
+var build_visual_target := Vector3.ZERO
 var character_appearance := Appearance.defaults()
 var customization_layer: CanvasLayer
 var customization_was_paused := false
@@ -175,6 +177,7 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	player_visual = Node3D.new()
 	player.add_child(player_visual)
 	player_character = null
+	build_visual_time=-1.0
 	if legacy_generation:
 		# Minimal recognisable TAMU core, not final character art.
 		var sphere := SphereMesh.new()
@@ -424,7 +427,11 @@ func render_motion(delta: float, fraction: float) -> void:
 			var stationary := Vector2(pose.x-player_character.last_pose.x,pose.z-player_character.last_pose.z).length()<0.04*maxf(delta,0.001)
 			if aim.length_squared()>0.0025 and in_range() and (stationary or selected_kind() in ["enemy","woodland_deer"]):
 				look_yaw=atan2(aim.x,aim.z)
+		if build_visual_time>=0.0 and not is_instance_valid(focus):
+			var build_aim := build_visual_target-pose
+			if Vector2(build_aim.x,build_aim.z).length_squared()>0.0025: look_yaw=atan2(build_aim.x,build_aim.z)
 		player_character.advance(pose,delta,Callable(world,"surface_y_at"),look_yaw)
+		update_player_action_visual(pose,delta)
 	if is_instance_valid(enemy) and is_instance_valid(enemy_visual):
 		var enemy_pose := enemy_previous.lerp(enemy.position,alpha)
 		enemy_visual_height = smooth_ground_height(enemy_visual_height,enemy_pose,delta)
@@ -444,6 +451,34 @@ func render_motion(delta: float, fraction: float) -> void:
 	if visibility_timer >= 0.1:
 		visibility_timer = 0.0
 		world.update_tree_visibility(camera.position,pose)
+
+func update_player_action_visual(pose: Vector3, delta: float) -> void:
+	var clip := ""
+	var progress := 0.0
+	if build_visual_time>=0.0:
+		build_visual_time+=delta
+		if build_visual_time>=CharacterVisual.ActionPlayer.duration("build"): build_visual_time=-1.0
+	if player_character.filtered_velocity.length()>0.08 or not player_character.is_planted(0) or not player_character.is_planted(1):
+		player_character.action_player.clear_props()
+		return
+	if not harvest.is_empty() and in_range():
+		var kind := String(harvest["kind"])
+		clip="axe" if kind in ["tree","fallen_tree"] else "pick" if kind=="stone" else "pickup"
+		progress=clampf(float(harvest["elapsed"])/float(harvest["duration"]),0.0,1.0)
+	elif crafting.is_active() and selected_kind()=="bench" and in_range():
+		clip="craft"
+		progress=crafting.progress()
+	elif build_visual_time>=0.0:
+		clip="build"
+		progress=clampf(build_visual_time/maxf(0.001,CharacterVisual.ActionPlayer.duration(clip)),0.0,1.0)
+	if clip.is_empty():
+		player_character.action_player.clear_props()
+		return
+	# Existing game timers, inventory and damage remain authoritative.
+	var length := CharacterVisual.ActionPlayer.duration(clip)
+	var weight := smoothstep(0.0,0.09,progress)*(1.0-smoothstep(0.91,1.0,progress))
+	if not player_character.action_player.apply_stationary(clip,progress*length,weight,float(world.surface_y_at(pose))-pose.y):
+		player_character.action_player.clear_props()
 
 func _process(delta: float) -> void:
 	if ready_world:
@@ -694,6 +729,9 @@ func place(p: Vector2i) -> bool:
 		var id := "placed:%d" % serial
 		state()["placed"].append({"id":id,"kind":kind,"x":p.x,"z":p.y,"rotation":rotation_steps})
 		world.add_structure(id,kind,p,rotation_steps)
+		if is_instance_valid(player_character) and player.position.distance_to(world.center(p))<=1.2:
+			build_visual_time=0.0
+			build_visual_target=world.center(p)
 		award_xp(8)
 	cancel_placement()
 	message("Tamamlandı.")
