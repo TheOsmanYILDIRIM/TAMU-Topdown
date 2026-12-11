@@ -86,7 +86,7 @@ func _ready() -> void:
 	model.custom_aabb=AABB(Vector3(-1.1,-0.3,-1.2),Vector3(2.2,2.0,2.4))
 	fk({},0.0)
 
-static func ease(x: float) -> float:
+static func _smooth_step(x: float) -> float:
 	var u := clampf(x,0.0,1.0)
 	return u*u*(3.0-2.0*u)
 
@@ -195,7 +195,7 @@ func advance(at: Vector3,dt: float,clip: String,floor_at: Callable) -> void:
 	phase+=dt/period*clampf(speed/(float(profile[2])*UNIT),0.0,1.8)
 	amount=move_toward(amount,1.0 if speed>0.02 else 0.0,dt*4.0)
 	graze=move_toward(graze,1.0 if clip in ["graze","graze_enter","drink","drink_enter"] and speed<0.02 else 0.0,dt*1.6)
-	var e := ease(graze)
+	var e := _smooth_step(graze)
 	var wave := TAU*phase
 	var pitch := amount*deg_to_rad(float(profile[6]))*cos(wave)+0.28*e
 	var neck := -amount*deg_to_rad(4.0 if gait=="walk" else (6.0 if gait=="trot" else 9.0))*cos(wave-1.0)
@@ -220,7 +220,7 @@ func advance(at: Vector3,dt: float,clip: String,floor_at: Callable) -> void:
 			if settle_u[i]>=0.0:
 				settle_u[i]=minf(1.0,settle_u[i]+dt/0.22)
 				var f := settle_u[i]
-				point=settle_start[i].lerp(settle_end[i],ease(f))
+				point=settle_start[i].lerp(settle_end[i],_smooth_step(f))
 				point.y=maxf(point.y,ground_at(point,floor_at))+0.035*pow(sin(PI*f),2)
 				planted[i]=false
 				if f>=1.0:
@@ -242,7 +242,7 @@ func advance(at: Vector3,dt: float,clip: String,floor_at: Callable) -> void:
 			landing[i]=rest+velocity.normalized()*float(profile[2])*UNIT*period*(1.0-u+duty*0.5)
 			landing[i].y=ground_at(landing[i],floor_at)
 			var f := clampf((u-duty)/(1.0-duty),0.0,1.0)
-			point=takeoff[i].lerp(landing[i],ease(f))
+			point=takeoff[i].lerp(landing[i],_smooth_step(f))
 			point.y=maxf(point.y,ground_at(point,floor_at))+float(profile[3])*UNIT*amount*pow(sin(PI*f),2)
 			tilt=deg_to_rad(-13.0 if i<2 else -10.0)*sin(TAU*f)*sin(PI*f)*amount
 		last_points[i]=point
@@ -255,9 +255,9 @@ func die() -> void:
 
 # V01 collapse, exact approved 91-degree roll and geometry-based ground lift.
 func death_pose(t: float) -> void:
-	var shock := sin(PI*ease(t/0.24)) if t<0.24 else 0.0
-	var c := ease((t-0.18)/0.72); var f := ease((t-0.58)/0.88)
-	var s := ease((t-1.46)/0.30); var r := ease((t-1.1)/0.65)
+	var shock := sin(PI*_smooth_step(t/0.24)) if t<0.24 else 0.0
+	var c := _smooth_step((t-0.18)/0.72); var f := _smooth_step((t-0.58)/0.88)
+	var s := _smooth_step((t-1.46)/0.30); var r := _smooth_step((t-1.1)/0.65)
 	fk({1:Vector3(0.12*c*(1.0-0.65*f),0,0),4:Vector3(0.12*shock+0.38*c-0.18*r,0,0.08*f),5:Vector3(-0.09*shock+0.12*c-0.20*r,0,-0.10*f),6:Vector3(0,0,-0.35*c),7:Vector3(0,0,0.35*c),8:Vector3(0.19*c,0,0)},-3.45*c)
 	for i: int in range(4):
 		var foot := rest_foot(i)
