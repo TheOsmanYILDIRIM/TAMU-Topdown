@@ -1,5 +1,11 @@
 # Session handoff
 
+## O01 — karakter kişiselleştirme (2026-12-11)
+
+- Kullanıcı onaylı 6 saç + 8 sakal/bıyık, kel ve sakalsız seçenekleri. Kaynak paketleri SHA256: saç `03b0febc9577b69e7984142851abde2d68225d330a31af4e4c7df66be018207e`, sakal `3dc3565aa1a8a208543facb3b483d3c9ad6e634a5129dd0f6a7ee1e23679977d`. `data/appearance_generate.js` orijinal her hücrenin FNV64 kontrolü, voxel/triangle sayısı ve 48 saç-sakal çiftinde çakışma kontrolü ile greedy quad kaynağını üretir; `appearance_data.gd` türetilmiş kod. 5 cm, head pivot 1.15 m, +Z ileri; 6 saç 152–296 tri, 8 sakal 12–142 tri. GLB/FBX/OBJ/harici texture yok. Paylaşılan mesh ve 8 renk materyali, iki BoneAttachment3D, body/UV/animasyon değişmez. Varsayılan h01, sakalsız, kahverengi. V4 Ayarlar > Karakter kişiselleştirme: canlı bağımsız 3D rig, 45° çevirme, yakın görünüm, saç/sakal ve bağımsız renk paleti, rastgele, Uygula/Kapat. Kapat taslağı atar, modal oyun hareketini durdurur. Uygula görünümü değiştirir; mevcut Ayarlar > Kaydet ile dünya kaydına yazılır. İsteğe bağlı appearance alanı eski V4 kayıtlarda varsayılana düşer, hatalı değerler restore öncesi reddedilir; V3 ve save formatı değişmez. Gerçek cihaz, uzun sakal hareket çakışması ve CI henüz doğrulanmadı.
+
+- Mevcut O01 işi sürdürülüyor; yeni görev yok. Başlangıç HEAD `2dd4bd21d6900cb9d420cdfaa50c61a4fb7b4620`. Kanonik Beyin görevi okundu; tam snapshot olmadan DirectSync yazılmadı.
+
 ## O01 — V14 ana karakter kaynak entegrasyonu (2026-12-10)
 
 - İlk CI 48646709657: Godot import ve smoke geçti, 9/10 karakter kontrolü geçti; yalnız ağırlık toplamı testi başarısız. Düz zemin stance sapması 0.0000000686 m, reach clamp 0; 20 cm support ve teleport geçti. UNORM16 tamamlayıcı ağırlıklar uygulanarak aynı normalizasyon kontrolü korundu; sonraki CI başarılı.

@@ -36,6 +36,7 @@ jobs:
           set -euo pipefail
           node voxel3d/data/sapling_standard_generate.js --check
           node voxel3d/data/character_generate.js --check
+          node voxel3d/data/appearance_generate.js --check
           timeout 75 godot --headless --path . -s res://voxel3d/tests/character_test.gd 2>&1 | tee "$RUNNER_TEMP/character_test.log"
           grep -F 'CHARACTER_FAILURES=0' "$RUNNER_TEMP/character_test.log"
           if grep -E 'SCRIPT ERROR|Parse Error|FAIL:' "$RUNNER_TEMP/character_test.log"; then exit 1; fi
@@ -49,6 +50,13 @@ jobs:
           timeout 120 xvfb-run -a -s "-screen 0 540x960x24" godot --path . --resolution 540x960 --windowed --audio-driver Dummy -s res://voxel3d/tests/vegetation_test.gd 2>&1 | tee "$RUNNER_TEMP/vegetation_test.log"
           grep -F "vegetation failures=0" "$RUNNER_TEMP/vegetation_test.log"
           if grep -E "SCRIPT ERROR|Parse Error|SHADER ERROR|FAIL:" "$RUNNER_TEMP/vegetation_test.log"; then exit 1; fi
+      - name: Character customization on real Compatibility renderer
+        run: |
+          set -euo pipefail
+          timeout 75 xvfb-run -a -s "-screen 0 540x960x24" godot --path . --resolution 540x960 --windowed --audio-driver Dummy -s res://voxel3d/tests/appearance_test.gd 2>&1 | tee "$RUNNER_TEMP/appearance.log"
+          grep -F "APPEARANCE_FAILURES=0" "$RUNNER_TEMP/appearance.log"
+          if grep -E "SCRIPT ERROR|Parse Error|SHADER ERROR|FAIL:" "$RUNNER_TEMP/appearance.log"; then exit 1; fi
+          test -s voxel-captures/character-customization.png
       - name: Capture real 3D surface and cave
         run: |
           set -euo pipefail

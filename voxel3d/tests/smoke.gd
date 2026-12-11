@@ -305,7 +305,12 @@ func verify_v4(scene: PackedScene) -> void:
 	rules.prepare_water(Rect2(-32,-32,64,64))
 	rules2.prepare_water(Rect2(-16,-16,64,64))
 	check(rules.water_at(-7.0,-7.0,sample.x).is_equal_approx(rules2.water_at(-7.0,-7.0,sample.x)),"drainage shared coordinate stable")
+	game.set_character_appearance({"hair":6,"beard":7,"hair_color":2,"beard_color":4})
 	var saved: Dictionary = game.snapshot()
+	check(saved.appearance.hair==6 and saved.appearance.beard==7,"appearance included in V4 save")
+	var invalid_appearance: Dictionary = saved.duplicate(true)
+	invalid_appearance.appearance.hair=99
+	check(game.restore(invalid_appearance)==ERR_INVALID_DATA and game.character_appearance.hair==6,"invalid appearance rejected without mutation")
 	var old: Dictionary = saved.duplicate(true)
 	old["format"]="tamu-voxel-v3"
 	check(game.restore(old)!=OK,"V4 refuses V3 world data without migration")
@@ -355,6 +360,10 @@ func verify_v4(scene: PackedScene) -> void:
 	check(wet and hot,"world-coordinate cave rules generate water and lava basins")
 	print("TAMU_V4_STATS opens=",opens," closed=",closed," ore=",ores," fluid=",fluids," surface_materials=",unique.keys())
 	check(game.restore(saved)==OK,"V4 save roundtrip")
+	check(game.character_appearance==saved.appearance and game.player_character.rig.get_node("HairSocket").visible,"appearance restored on rebuilt player")
+	var old_save: Dictionary=saved.duplicate(true)
+	old_save.erase("appearance")
+	check(game.restore(old_save)==OK and game.character_appearance.hair==1 and game.character_appearance.beard==0,"old V4 save gets default appearance")
 	game.free()
 
 func verify_async_navigation(game) -> void:

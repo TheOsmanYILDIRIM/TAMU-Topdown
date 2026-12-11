@@ -2,6 +2,8 @@ extends Node3D
 const World = preload("res://voxel3d/world.gd")
 const VoxelTrees = preload("res://voxel3d/voxel_trees.gd")
 const CharacterVisual = preload("res://voxel3d/character.gd")
+const Appearance = preload("res://voxel3d/appearance.gd")
+const Customization = preload("res://voxel3d/character_customization.gd")
 const S = preload("res://voxel3d/scale.gd")
 const Rules = preload("res://voxel3d/world_rules.gd")
 const Inventory = preload("res://scripts/inventory_bridge.gd")
@@ -20,6 +22,9 @@ var legacy_generation := false
 var player := Node3D.new()
 var player_visual: Node3D
 var player_character: CharacterVisual
+var character_appearance := Appearance.defaults()
+var customization_layer: CanvasLayer
+var customization_was_paused := false
 var motion_previous := Vector3.ZERO
 var visual_height := 0.0
 var camera_focus := Vector3.ZERO
@@ -200,6 +205,7 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	else:
 		player_character = CharacterVisual.new()
 		player_visual.add_child(player_character)
+		Appearance.apply(player_character.rig,character_appearance)
 	if next=="cave" and not legacy_generation:
 		var lamp := OmniLight3D.new()
 		lamp.light_color=Color("#d2deea")
@@ -717,11 +723,41 @@ func show_map() -> void:
 
 func show_settings() -> void:
 	var box := panel("Ayarlar / Kayıt")
+	if not legacy_generation: button(box,"Karakter kişiselleştirme",show_customization)
 	button(box,"Kaydet",func(): message("Kayıt: " + error_string(save_game())))
 	button(box,"Yükle",func(): message("Yükleme: " + error_string(load_game())))
 	button(box,"Duraklat / Sürdür",func(): paused_game = not paused_game; message("Duraklatıldı" if paused_game else "Sürüyor"))
 	button(box,"FPS / performans aç-kapat",toggle_performance)
 	button(box,"Sesi aç / kapat",func(): AudioServer.set_bus_mute(0,not AudioServer.is_bus_mute(0)))
+
+func show_customization() -> void:
+	if legacy_generation or is_instance_valid(customization_layer): return
+	clear_panel()
+	customization_was_paused=paused_game
+	paused_game=true
+	customization_layer=CanvasLayer.new()
+	customization_layer.layer=20
+	add_child(customization_layer)
+	var ui := Customization.new()
+	ui.setup(character_appearance)
+	ui.accepted.connect(func(value: Dictionary):
+		set_character_appearance(value)
+		close_customization()
+		message("Görünüm uygulandı. Ayarlar > Kaydet ile sakla."))
+	ui.dismissed.connect(close_customization)
+	customization_layer.add_child(ui)
+
+func close_customization() -> void:
+	if not is_instance_valid(customization_layer): return
+	remove_child(customization_layer)
+	customization_layer.queue_free()
+	customization_layer=null
+	paused_game=customization_was_paused
+
+func set_character_appearance(value: Dictionary) -> void:
+	if not Appearance.valid(value): return
+	character_appearance=Appearance.canonical(value)
+	if is_instance_valid(player_character): Appearance.apply(player_character.rig,character_appearance)
 
 func resource_label(kind: String) -> String:
 	return "Devrilmiş ağaç" if kind=="fallen_tree" else ("Dal" if kind=="branch" else kind)
@@ -1088,7 +1124,9 @@ func refresh() -> void:
 		if select_marker.visible: select_marker.position = world.interaction_position(node,player.position)+Vector3(0,0.08,0)
 
 func snapshot() -> Dictionary:
-	return {"format":"tamu-voxel-v3" if legacy_generation else "tamu-voxel-v4","seed":SEED,"region":region,"cell":[world.player_cell.x,world.player_cell.y],"return":[surface_return.x,surface_return.y],"regions":regions.duplicate(true),"inventory":inventory.snapshot_all(),"quests":quests.snapshot_all(),"clock":clock.to_save(),"needs":needs.to_save(),"hp":hp,"xp":xp,"points":stat_points,"strength":strength,"serial":serial}
+	var result := {"format":"tamu-voxel-v3" if legacy_generation else "tamu-voxel-v4","seed":SEED,"region":region,"cell":[world.player_cell.x,world.player_cell.y],"return":[surface_return.x,surface_return.y],"regions":regions.duplicate(true),"inventory":inventory.snapshot_all(),"quests":quests.snapshot_all(),"clock":clock.to_save(),"needs":needs.to_save(),"hp":hp,"xp":xp,"points":stat_points,"strength":strength,"serial":serial}
+	if not legacy_generation: result["appearance"]=character_appearance.duplicate(true)
+	return result
 
 func save_game(slot: int = -1) -> Error:
 	if slot<0: slot=3 if legacy_generation else 4
@@ -1107,6 +1145,8 @@ func valid_cell(v: Variant) -> bool:
 func restore(data: Dictionary) -> Error:
 	if data.get("format")!=("tamu-voxel-v3" if legacy_generation else "tamu-voxel-v4") or not exact_int(data.get("seed"),SEED,SEED) or not data.get("region") in ["surface","cave"] or not valid_cell(data.get("cell")) or not valid_cell(data.get("return")):
 		return ERR_INVALID_DATA
+	var appearance_value: Variant = data.get("appearance",Appearance.defaults())
+	if not legacy_generation and not Appearance.valid(appearance_value): return ERR_INVALID_DATA
 	for k: String in ["inventory","quests","regions","clock","needs"]:
 		if not data.get(k) is Dictionary:
 			return ERR_INVALID_DATA
@@ -1145,6 +1185,7 @@ func restore(data: Dictionary) -> Error:
 	for k: String in ["hp"]:
 		if not (data.get(k) is int or data.get(k) is float) or not is_finite(float(data[k])) or float(data[k])<0:
 			return ERR_INVALID_DATA
+	if not legacy_generation: character_appearance=Appearance.canonical(appearance_value)
 	inventory.restore_all(data.inventory)
 	quests.restore_all(data.quests)
 	regions = data.regions.duplicate(true)
