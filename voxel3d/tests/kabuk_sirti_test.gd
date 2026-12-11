@@ -2,6 +2,7 @@ extends SceneTree
 const Visual = preload("res://voxel3d/kabuk_sirti.gd")
 const Population = preload("res://voxel3d/kabuk_sirti_population.gd")
 const World = preload("res://voxel3d/world.gd")
+const Hunting = preload("res://voxel3d/hunting.gd")
 var failures := 0
 func check(ok: bool,label: String) -> void:
 	if ok: print("PASS: "+label)
@@ -31,9 +32,10 @@ func run() -> void:
 		check(a.clip==name and a.current.x>=479.0 and a.current.y<525.0,"turn clip "+name)
 	a.detach_plate(3); check(a.broken_mask==8,"individual plate mask")
 	var world := World.new(); root.add_child(world); world.setup(20261205,false,{},false)
-	var population := Population.new(); world.add_child(population); var removed := {}; population.setup(world,removed,Vector2i.ZERO,20261205)
+	var population := Population.new(); population.name="KabukSirtiPopulation"; world.add_child(population); var removed := {}; population.setup(world,removed,Vector2i.ZERO,20261205)
 	check(not population.animals.is_empty(),"real surface population")
 	check(population.animals.size()>=3 and population.animals.size()<=Population.HERD_SIZE,"real age-mixed herd on reference seed")
+	var hunt := Hunting.new(); world.add_child(hunt); hunt.setup(world,[population],{})
 	var first := "surface:kabuk_sirti:0"
 	var young := "surface:kabuk_sirti:1"
 	var old := "surface:kabuk_sirti:2"
@@ -64,6 +66,17 @@ func run() -> void:
 		var next_cell: Vector2i=calf["target"]
 		if next_cell!=calf["cell"]:
 			check(world.center(next_cell).distance_to(population.threat_at)>calf_body.position.distance_to(population.threat_at),"retreat increases distance from threat")
+		var origin := adult_body.position
+		population.perceive(origin+Vector3(2,0,0),{"other":origin+Vector3(-2,0,0)})
+		check(population.danger(origin+Vector3(0,0,2),origin)<population.danger(origin,origin),"lateral escape reduces pressure from both hunters")
+		var calf_health: float=calf["health"]
+		var calf_pos := calf_body.position
+		calf_body.position=adult_body.position+Vector3(20,0,0)
+		check(not population.juvenile_near(first,adult_body.position),"distant calf is not defended")
+		calf_body.position=adult_body.position+Vector3(1,0,0)
+		calf["health"]=0.0
+		check(not population.juvenile_near(first,adult_body.position),"dead calf is not defended")
+		calf["health"]=calf_health; calf_body.position=calf_pos
 		for member_id: Variant in population.animals:
 			var member: Dictionary=population.animals[member_id]
 			member["route"].clear(); member["target"]=member["cell"]
@@ -77,6 +90,24 @@ func run() -> void:
 		check(not population.hurt(id,1.0,Vector3.ZERO).get("ok",false),"no duplicate lethal hit")
 		population.render(2.0,1.0,false)
 		check(population.animals[id]["visual"].death_time==1.8,"population corpse hold")
+		check(hunt.carcasses.has(id) and int(hunt.carcasses[id]["portions"])==3,"death leaves food, not instant loot")
+		var corpse: Vector3=hunt.corpse_at(id)
+		var spot := world.cell_at(corpse)
+		var strong := Node3D.new(); world.add_child(strong); strong.position=world.center(spot)
+		var weak := Node3D.new(); world.add_child(weak); weak.position=strong.position
+		check(hunt.register("strong",strong,"pack_a",false,80.0,1.5,10.0),"register actual hunt agent")
+		check(hunt.register("weak",weak,"pack_b",true,20.0,1.5,6.0),"register scavenger")
+		hunt.plan("strong",{}, {},Vector3(1000,0,1000),100.0)
+		hunt.plan("weak",{}, {},Vector3(1000,0,1000),100.0)
+		check(hunt.hunters["strong"]["mode"]=="contest" and hunt.hunters["weak"]["mode"]=="watch","strong contests; weaker waits")
+		check(hunt.eat("strong",id) and int(hunt.carcasses[id]["portions"])==2,"feeding consumes one portion")
+		check(not hunt.eat("strong",id),"sated hunter cannot consume twice")
+		check(hunt.eat("weak",id) and int(hunt.carcasses[id]["portions"])==1,"scavenger can feed after rival is sated")
+		hunt.elapsed+=Hunting.MEAL+1.0
+		check(hunt.eat("strong",id) and not hunt.carcasses.has(id) and not population.animals.has(id) and removed.has(id),"last portion removes corpse, never respawns prey")
+		hunt.noise(strong.position)
+		check(hunt.nearest_noise(strong.position+Vector3(14,0,0))==strong.position,"sound attracts outside smell radius")
+		check(hunt.nearest_noise(strong.position+Vector3(30,0,0))==strong.position+Vector3(30,0,0),"distant sound ignored")
 	world.queue_free(); a.queue_free(); await process_frame
 	print("KABUK_SIRTI_FAILURES=",failures)
 	quit(0 if failures==0 else 1)

@@ -8,6 +8,7 @@ const SWIM_DEPTH := 0.63
 const TREAD_DEPTH := 1.45
 const WoodlandDeerPopulation = preload("res://voxel3d/woodland_deer_population.gd")
 const KabukSirtiPopulation = preload("res://voxel3d/kabuk_sirti_population.gd")
+const Hunting = preload("res://voxel3d/hunting.gd")
 const Appearance = preload("res://voxel3d/appearance.gd")
 const Customization = preload("res://voxel3d/character_customization.gd")
 const S = preload("res://voxel3d/scale.gd")
@@ -25,6 +26,7 @@ var needs := SurvivalStats.new()
 var world: World
 var wildlife: WoodlandDeerPopulation
 var armored_wildlife: KabukSirtiPopulation
+var hunting: Hunting
 # V3 remains an explicit regression mode only; new games use isolated V4 saves.
 var legacy_generation := false
 var player := Node3D.new()
@@ -182,6 +184,7 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	enemy_visual = null
 	wildlife = null
 	armored_wildlife = null
+	hunting = null
 	enemy_route.clear()
 	enemy_repath = 0.0
 	enemy_nav_revision = -1
@@ -279,6 +282,9 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 		armored_wildlife.name="KabukSirtiPopulation"
 		world.add_child(armored_wildlife)
 		armored_wildlife.setup(world,state()["removed"],spawn,SEED+203)
+		hunting=Hunting.new(); hunting.name="Hunting"; world.add_child(hunting)
+		if not state().has("carcasses"): state()["carcasses"]={}
+		hunting.setup(world,[armored_wildlife,wildlife],state()["carcasses"])
 	world.rebuild_navigation()
 	world.rebuild_decor()
 	if VoxelTrees.baked.size()==VoxelTrees.BAKE_FAMILIES.size():
@@ -461,7 +467,7 @@ func render_motion(delta: float, fraction: float) -> void:
 			var aim := focus.global_position-pose
 			aim.y=0.0
 			var stationary := Vector2(pose.x-player_character.last_pose.x,pose.z-player_character.last_pose.z).length()<0.04*maxf(delta,0.001)
-			if aim.length_squared()>0.0025 and in_range() and (stationary or selected_kind() in ["enemy","woodland_deer","kabuk_sirti"]):
+			if aim.length_squared()>0.0025 and in_range() and (stationary or selected_kind() in ["enemy","woodland_deer","kabuk_sirti","hunter"]):
 				look_yaw=atan2(aim.x,aim.z)
 		if build_visual_time>=0.0 and not is_instance_valid(focus):
 			var build_aim := build_visual_target-pose
@@ -1003,6 +1009,10 @@ func interact() -> void:
 			attack_woodland_deer()
 		"kabuk_sirti":
 			attack_kabuk_sirti()
+		"hunter":
+			if is_instance_valid(hunting) and attack_cooldown<=0.0 and hunting.hurt(selected,10.0+strength*2.0,player.position):
+				attack_cooldown=0.65
+				message("Saldırı")
 		"bench":
 			show_craft()
 
@@ -1027,6 +1037,7 @@ func attack_kabuk_sirti() -> void:
 	if attack_cooldown>0.0 or not is_instance_valid(armored_wildlife) or not in_range(): return
 	var result := armored_wildlife.hurt(selected,10.0+strength*2.0,player.position)
 	if not result.get("ok",false): return
+	if is_instance_valid(hunting): hunting.noise(player.position)
 	attack_cooldown=0.65
 	if result.get("dead",false):
 		selected=""
@@ -1037,6 +1048,7 @@ func attack_woodland_deer() -> void:
 	if attack_cooldown>0.0 or not is_instance_valid(wildlife) or not in_range(): return
 	var result := wildlife.hurt(selected,10.0+strength*2.0,player.position)
 	if not result.get("ok",false): return
+	if is_instance_valid(hunting): hunting.noise(player.position)
 	attack_cooldown=0.65
 	if result.get("dead",false):
 		selected=""
@@ -1271,8 +1283,14 @@ func _physics_process(delta: float) -> void:
 	var mode_before := enemy_mode
 	tick_enemy(delta)
 	perceive_enemy(delta,enemy_before,mode_before)
-	if is_instance_valid(wildlife): wildlife.tick(delta,player.position)
-	if is_instance_valid(armored_wildlife): hp=maxf(0.0,hp-armored_wildlife.tick(delta,player.position))
+	var animal_threats: Dictionary={}
+	if is_instance_valid(hunting):
+		hp=maxf(0.0,hp-hunting.tick(delta,player.position,hp))
+		animal_threats=hunting.threats()
+	if is_instance_valid(wildlife): wildlife.tick(delta,player.position,animal_threats)
+	if is_instance_valid(armored_wildlife):
+		var defend := Callable(hunting,"hurt") if is_instance_valid(hunting) else Callable()
+		hp=maxf(0.0,hp-armored_wildlife.tick(delta,player.position,animal_threats,defend))
 	clock.tick(delta)
 	needs.tick(delta)
 	if needs.hunger<=0 or needs.thirst<=0:
@@ -1383,6 +1401,16 @@ func restore(data: Dictionary) -> Error:
 		var record: Variant = data.regions.get(r)
 		if not record is Dictionary or not record.get("edits") is Dictionary or not record.get("removed") is Dictionary or not record.get("placed") is Array:
 			return ERR_INVALID_DATA
+		if record.has("carcasses"):
+			if not record.carcasses is Dictionary or record.carcasses.size()>7 or (r=="cave" and not record.carcasses.is_empty()): return ERR_INVALID_DATA
+			for id: Variant in record.carcasses:
+				if not id is String or not record.removed.has(id): return ERR_INVALID_DATA
+				var parts := String(id).split(":")
+				if parts.size()!=3 or parts[0]!="surface" or not parts[2].is_valid_int(): return ERR_INVALID_DATA
+				if not ((parts[1]=="kabuk_sirti" and exact_int(int(parts[2]),0,4)) or (parts[1]=="woodland_deer" and exact_int(int(parts[2]),0,1))): return ERR_INVALID_DATA
+				if String(id)!="surface:%s:%d"%[parts[1],int(parts[2])]: return ERR_INVALID_DATA
+				var corpse: Variant=record.carcasses[id]
+				if not corpse is Dictionary or not valid_cell(corpse.get("cell")) or not exact_int(corpse.get("portions"),1,3 if parts[1]=="kabuk_sirti" else 2): return ERR_INVALID_DATA
 		if record.has("branches"):
 			if not record.branches is Array or record.branches.size()>128 or (r=="cave" and not record.branches.is_empty()): return ERR_INVALID_DATA
 			var seen: Dictionary = {}

@@ -10,6 +10,7 @@ var definition := Definition.new()
 var world: World
 var removed: Dictionary
 var animals: Dictionary = {}
+var carcasses: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 
 func setup(target: World, consumed: Dictionary, protected: Vector2i, seed_value: int) -> void:
@@ -125,7 +126,7 @@ func decide(id: String,a: Dictionary,player_at: Vector3) -> void:
 	if a["target"]==p: change(a,"idle","idle")
 	else: change(a,mode,"trot" if mode=="herd" else "walk")
 
-func tick(dt: float,player_at: Vector3) -> void:
+func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {}) -> void:
 	for id: Variant in animals:
 		var a: Dictionary = animals[id]
 		var body: StaticBody3D = a["body"]
@@ -153,7 +154,12 @@ func tick(dt: float,player_at: Vector3) -> void:
 		if a["cell"]==a["target"]:
 			a["speed"]=move_toward(float(a["speed"]),0.0,dt*2.0)
 		if a["cell"]==a["target"] and a["decision"]>=0.2:
-			a["decision"]=0.0; decide(id,a,player_at)
+			a["decision"]=0.0
+			var nearest := player_at
+			for key: String in other_threats:
+				var pos: Vector3=other_threats[key]
+				if body.position.distance_to(pos)<body.position.distance_to(nearest): nearest=pos
+			decide(id,a,nearest)
 
 func render(dt: float,alpha: float,paused: bool) -> void:
 	if paused: return
@@ -180,7 +186,38 @@ func hurt(id: String,damage: float,attacker: Vector3) -> Dictionary:
 		change(a,"death","death")
 		removed[id]=true; world.objects.erase(id)
 		var body: StaticBody3D = a["body"]; body.collision_layer=0
+		var corpse_cell := world.cell_at(body.position)
+		carcasses[id]={"cell":[corpse_cell.x,corpse_cell.y],"portions":2}
 		var visual: Visual = a["visual"]; visual.die()
 		return {"ok":true,"dead":true}
 	change(a,"hit","idle")
 	return {"ok":true,"dead":false}
+
+# A dead body is not a harvestable object. Restore only its pose and food.
+func restore_carcass(id: String,record: Dictionary) -> void:
+	if animals.has(id): return
+	var p := Vector2i(int(record["cell"][0]),int(record["cell"][1]))
+	spawn(id,p)
+	if not animals.has(id): return
+	var a: Dictionary=animals[id]
+	var body: StaticBody3D=a["body"]
+	var visual: Visual=a["visual"]
+	a["health"]=0.0
+	a["state"]="death"
+	body.collision_layer=0
+	world.objects.erase(id)
+	visual.die()
+
+func consume_carcass(id: String) -> bool:
+	if not carcasses.has(id) or not animals.has(id): return false
+	var a: Dictionary=animals[id]
+	if float(a["health"])>0.0: return false
+	var record: Dictionary=carcasses[id]
+	if int(record["portions"])<=0: return false
+	record["portions"]=int(record["portions"])-1
+	if int(record["portions"])==0:
+		carcasses.erase(id)
+		var body: StaticBody3D=a["body"]
+		body.queue_free()
+		animals.erase(id)
+	return true
