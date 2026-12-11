@@ -13,7 +13,7 @@ func run() -> void:
 	check(a.model!=null and Visual.shared_mesh!=null,"approved native mesh loaded")
 	if a.model==null: quit(1); return
 	check(Visual.shared_mesh.surface_get_array_index_len(0)==1844*3 and Visual.data["plates"].size()==14,"1844 original triangles and 14 plates")
-	check(Visual.data["clips"].size()==8 and Visual.data["max_quant_error_mm"]<0.5 and Visual.data["max_dedup_error_mm"]<0.001,"eight source clips, sub-mm baked quantization")
+	check(Visual.data["clips"].size()==10 and Visual.data["max_quant_error_mm"]<0.5 and Visual.data["max_dedup_error_mm"]<0.001,"eight approved clips plus two step-turn clips, sub-mm baked quantization")
 	var skin := Visual.skin_texture.get_image(); skin.clear_mipmaps(); skin.convert(Image.FORMAT_RGBA8)
 	var hash := HashingContext.new(); hash.start(HashingContext.HASH_SHA256); hash.update(skin.get_data())
 	check(hash.finish().hex_encode()=="ed094d0c9262e94fdcc7b0ebcc6cc9e1d834ea2504b55994776db7cd418b4dbc","exact approved RGBA texture")
@@ -25,6 +25,10 @@ func run() -> void:
 		b.advance(2.0,"idle"); var sample := b.current; b.advance(2.0,"idle")
 		check(b.dead and b.death_time==1.8 and b.current==sample and b.clip==("death_side" if alternative==1 else "death_collapse"),"death alternative "+str(alternative))
 		b.queue_free()
+	check(float(Visual.data["turn_sole_slide_mm"])<0.001 and float(Visual.data["turn_min_clearance_mm"])>120.0,"turn sole lock and separation in source bake")
+	for name: String in ["turn_left","turn_right"]:
+		for i: int in range(90): a.advance(1.0/60.0,name,1.0)
+		check(a.clip==name and a.current.x>=479.0 and a.current.y<525.0,"turn clip "+name)
 	a.detach_plate(3); check(a.broken_mask==8,"individual plate mask")
 	var world := World.new(); root.add_child(world); world.setup(20261205,false,{},false)
 	var population := Population.new(); world.add_child(population); var removed := {}; population.setup(world,removed,Vector2i.ZERO,20261205)

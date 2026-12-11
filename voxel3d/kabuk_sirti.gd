@@ -1,5 +1,6 @@
 extends Node3D
-## Eight approved Python poses, baked at 30 Hz and sampled in a native vertex shader.
+## Eight approved poses + two procedural turning clips, sampled in a native vertex shader.
+const GAITS := ["walk","trot","charge","turn_left","turn_right"]
 ## One shared mesh + texture set, per-animal frame selection and plate mask.
 const PATH := "res://voxel3d/data/kabuk_sirti_animation.zip"
 const SHADER := preload("res://voxel3d/kabuk_sirti.gdshader")
@@ -86,16 +87,55 @@ func publish() -> void:
 	material.set_shader_parameter("previous_frames",Vector2(previous.x,previous.y)); material.set_shader_parameter("previous_mix",previous.z)
 	material.set_shader_parameter("transition",smoothstep(0.0,1.0,blend_time)); material.set_shader_parameter("broken_mask",broken_mask)
 
-func advance(dt: float,requested: String,speed: float=0.0) -> void:
+# Diagnostic access to the exact baked samples used by the GPU. No per-frame
+# readback in production. Foot centres also select a coherent transition phase.
+static func baked_foot(frame: int,leg: int) -> Vector3:
+	var p: Array=data["foot_centres"][frame][leg]
+	return Vector3(p[0],p[1],p[2])
+
+static func sample_foot(frame: Vector3,leg: int) -> Vector3:
+	return baked_foot(int(frame.x),leg).lerp(baked_foot(int(frame.y),leg),frame.z)
+
+func foot_centre(leg: int) -> Vector3:
+	return sample_foot(previous,leg).lerp(sample_foot(current,leg),smoothstep(0.0,1.0,blend_time))
+
+func foot_supported(leg: int) -> bool:
+	return blend_time>=1.0 and bool(data["foot_support"][int(current.x)][leg]) and bool(data["foot_support"][int(current.y)][leg])
+
+func matching_phase(requested: String) -> float:
+	if requested not in GAITS: return 0.0
+	var c: Dictionary=data["clips"][requested]
+	var best := 0; var error := INF
+	for k: int in range(int(c["count"])-1):
+		var score := 0.0
+		for leg: int in range(4):
+			var old := foot_centre(leg); var candidate := baked_foot(int(c["start"])+k,leg)
+			score+=old.distance_squared_to(candidate)
+			if foot_supported(leg) and not bool(data["foot_support"][int(c["start"])+k][leg]): score+=0.001
+		if score<error: error=score; best=k
+	return float(best)/float(int(c["count"])-1)*float(c["duration"])
+
+func advance_motion(dt: float,requested: String,distance: float,yaw_delta: float) -> void:
 	if material==null: return
 	if dead:
 		death_time=minf(1.8,death_time+dt); elapsed=death_time
 	else:
 		if requested!=clip:
-			previous=current; clip=requested; elapsed=0.0; blend_time=0.0
+			var phase := matching_phase(requested)
+			previous=current; clip=requested; elapsed=phase; blend_time=0.0
 		var nominal := float(data["clips"][clip]["speed"])
-		elapsed+=dt*(clampf(speed/nominal,0.0,1.5) if nominal>0.0 else 1.0)
+		if clip in ["turn_left","turn_right"]:
+			elapsed+=absf(yaw_delta)/nominal
+		elif clip in GAITS:
+			elapsed+=maxf(0.0,distance)/nominal
+		else:
+			elapsed+=dt
 	current=sample(clip,elapsed); blend_time=minf(1.0,blend_time+dt/0.16); publish()
+
+# Retain the authoring preview / test interface. Live game uses actual render
+# displacement instead of the last physics tick's reported velocity.
+func advance(dt: float,requested: String,speed: float=0.0) -> void:
+	advance_motion(dt,requested,speed*dt,speed*dt if requested in ["turn_left","turn_right"] else 0.0)
 
 func die(alternative: int=2) -> void:
 	if dead: return
