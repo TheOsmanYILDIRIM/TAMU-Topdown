@@ -19,4 +19,17 @@ python prepare_split.py body_reference_1024.png armor_reference_512.png /tmp/kab
 cmp reference_runtime_256.png /tmp/kabuk_reference_runtime.png
 ```
 
-Geometry/UV and guide PNG hashes were unchanged after regeneration, 389 sensitive-face checks with zero guide class mismatches. Original model and geometry-specific README are retained as historical snapshots. Godot, animation rig, final skin, damage behavior and device tests are pending. This authoring directory is excluded from Godot import via `.gdignore`.
+Geometry/UV and guide PNG hashes were unchanged after regeneration, 389 sensitive-face checks with zero guide class mismatches. Original model and geometry-specific README are retained as historical snapshots. Godot, animation rig, damage behavior and device tests are pending. Approved skin V01 is archived below. This authoring directory is excluded from Godot import via `.gdignore`.
+
+## Approved skin V01 — 2026-12-11
+
+The user approved the actual rendered model with the leather body and moss-free armor. Use `uv/approved_body_skin_1024.webp` and `uv/approved_armor_skin_512.webp` as the canonical aligned authoring textures, and `uv/approved_runtime_skin_256.webp` for the 256px atlas. All three are lossless WebP and decode to exactly the approved PNG RGBA pixels. The old guides remain unchanged and are not the final textures. The runtime file is 30,594 bytes (49,717 bytes as PNG). `uv/uv_mesh_no_moss.json` preserves every original mesh field except 18 moss vertex tint overrides; the semantic moss tags remain available for a future independent layer. No moss layer is implemented yet. Alignment coordinates are documented in `uv/approved_skin_alignment.json`; raw AI images are not archived.
+
+```sh
+cd uv
+python build_approved_skin.py --check
+# To regenerate the atlas and neutral mesh:
+python build_approved_skin.py
+```
+
+The local check passed for the approved mask, exact runtime RGBA and neutral mesh. These are authoring assets only; no live game integration or native Godot/Android validation is claimed.

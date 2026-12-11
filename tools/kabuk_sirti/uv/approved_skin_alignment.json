@@ -1,0 +1,368 @@
+{
+  "body0-": {
+    "source": [
+      196,
+      44,
+      539,
+      194
+    ],
+    "target": [
+      160,
+      32,
+      432,
+      160
+    ],
+    "repaired_pixels": 518
+  },
+  "body2+": {
+    "source": [
+      196,
+      194,
+      539,
+      315
+    ],
+    "target": [
+      160,
+      160,
+      432,
+      256
+    ],
+    "repaired_pixels": 10
+  },
+  "body0+": {
+    "source": [
+      196,
+      315,
+      539,
+      473
+    ],
+    "target": [
+      160,
+      256,
+      432,
+      384
+    ],
+    "repaired_pixels": 61
+  },
+  "body2-": {
+    "source": [
+      196,
+      473,
+      539,
+      589
+    ],
+    "target": [
+      160,
+      384,
+      432,
+      480
+    ],
+    "repaired_pixels": 102
+  },
+  "body1+": {
+    "source": [
+      544,
+      197,
+      688,
+      313
+    ],
+    "target": [
+      432,
+      160,
+      560,
+      256
+    ],
+    "repaired_pixels": 330
+  },
+  "body1-": {
+    "source": [
+      48,
+      197,
+      192,
+      313
+    ],
+    "target": [
+      32,
+      160,
+      160,
+      256
+    ],
+    "repaired_pixels": 310
+  },
+  "head0-": {
+    "source": [
+      46,
+      837,
+      138,
+      929
+    ],
+    "target": [
+      32,
+      684,
+      116,
+      756
+    ],
+    "repaired_pixels": 412
+  },
+  "head2+": {
+    "source": [
+      139,
+      836,
+      293,
+      929
+    ],
+    "target": [
+      116,
+      684,
+      236,
+      756
+    ],
+    "repaired_pixels": 23
+  },
+  "head0+": {
+    "source": [
+      294,
+      837,
+      397,
+      929
+    ],
+    "target": [
+      236,
+      684,
+      320,
+      756
+    ],
+    "repaired_pixels": 451
+  },
+  "head2-": {
+    "source": [
+      397,
+      837,
+      538,
+      929
+    ],
+    "target": [
+      320,
+      684,
+      440,
+      756
+    ],
+    "repaired_pixels": 656
+  },
+  "head1+": {
+    "source": [
+      141,
+      739,
+      290,
+      833
+    ],
+    "target": [
+      116,
+      600,
+      236,
+      684
+    ],
+    "repaired_pixels": 297
+  },
+  "head1-": {
+    "source": [
+      140,
+      932,
+      292,
+      1029
+    ],
+    "target": [
+      116,
+      756,
+      236,
+      840
+    ],
+    "repaired_pixels": 153
+  },
+  "leg0-": {
+    "source": [
+      853,
+      114,
+      924,
+      260
+    ],
+    "target": [
+      696,
+      92,
+      756,
+      212
+    ],
+    "repaired_pixels": 0
+  },
+  "leg2+": {
+    "source": [
+      925,
+      114,
+      1011,
+      260
+    ],
+    "target": [
+      756,
+      92,
+      828,
+      212
+    ],
+    "repaired_pixels": 0
+  },
+  "leg0+": {
+    "source": [
+      1012,
+      114,
+      1087,
+      260
+    ],
+    "target": [
+      828,
+      92,
+      888,
+      212
+    ],
+    "repaired_pixels": 0
+  },
+  "leg2-": {
+    "source": [
+      1088,
+      114,
+      1172,
+      260
+    ],
+    "target": [
+      888,
+      92,
+      960,
+      212
+    ],
+    "repaired_pixels": 0
+  },
+  "leg1+": {
+    "source": [
+      926,
+      44,
+      1008,
+      110
+    ],
+    "target": [
+      756,
+      32,
+      828,
+      92
+    ],
+    "repaired_pixels": 271
+  },
+  "leg1-": {
+    "source": [
+      926,
+      264,
+      1011,
+      337
+    ],
+    "target": [
+      756,
+      212,
+      828,
+      272
+    ],
+    "repaired_pixels": 355
+  },
+  "armor1+": {
+    "source": [
+      157,
+      390,
+      625,
+      463
+    ],
+    "target": [
+      64,
+      160,
+      256,
+      192
+    ],
+    "repaired_pixels": 2
+  },
+  "armor2+": {
+    "source": [
+      157,
+      468,
+      625,
+      780
+    ],
+    "target": [
+      64,
+      192,
+      256,
+      320
+    ],
+    "repaired_pixels": 0
+  },
+  "armor0-": {
+    "source": [
+      78,
+      468,
+      151,
+      780
+    ],
+    "target": [
+      32,
+      192,
+      64,
+      320
+    ],
+    "repaired_pixels": 0
+  },
+  "armor0+": {
+    "source": [
+      629,
+      468,
+      698,
+      780
+    ],
+    "target": [
+      256,
+      192,
+      288,
+      320
+    ],
+    "repaired_pixels": 0
+  },
+  "armor2-": {
+    "source": [
+      702,
+      468,
+      1174,
+      780
+    ],
+    "target": [
+      288,
+      192,
+      480,
+      320
+    ],
+    "repaired_pixels": 0
+  },
+  "armor1-": {
+    "source": [
+      157,
+      785,
+      625,
+      859
+    ],
+    "target": [
+      64,
+      320,
+      256,
+      352
+    ],
+    "repaired_pixels": 0
+  },
+  "original_mesh_sha256": "b91374612f5529825d69435853d8588283bcf60356a6a0dbd349e1da0cefdf9e",
+  "body_and_armor_masks_equal": true,
+  "runtime_mask_equal": true,
+  "moss_tints_disabled": 18,
+  "geometry_unchanged": true,
+  "godot_verified": false
+}
