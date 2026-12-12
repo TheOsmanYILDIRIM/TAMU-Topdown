@@ -315,3 +315,48 @@ static func configured_actor_capacity(region: String,counts: Dictionary) -> int:
 static func movement_profile(species: String) -> Dictionary:
 	var entry: Dictionary=SPECIES.get(species,{})
 	return entry.get("movement",{"radius":0,"max_step":0,"max_relief":0,"dry_only":true})
+
+# A4 shared small-state ecology policy. No new timer or actor authority.
+static func grazer_need(a: Dictionary) -> String:
+	if float(a["thirst"])>0.55: return "water"
+	if float(a["hunger"])>0.45: return "food"
+	if float(a["energy"])<0.25: return "rest"
+	return "wander"
+
+static func advance_grazer_needs(a: Dictionary,dt: float,hunger_rate: float,thirst_rate: float) -> void:
+	a["hunger"]=clampf(float(a["hunger"])+hunger_rate*dt,0.0,1.0)
+	a["thirst"]=clampf(float(a["thirst"])+thirst_rate*dt,0.0,1.0)
+	if a["state"]=="graze": a["hunger"]=maxf(0.0,float(a["hunger"])-0.10*dt)
+	if a["state"]=="drink": a["thirst"]=maxf(0.0,float(a["thirst"])-0.14*dt)
+	a["energy"]=clampf(float(a["energy"])+(-0.018 if a["state"]=="flee" else 0.008)*dt,0.0,1.0)
+
+static func herd_routine(seconds: float) -> String:
+	var phase := fposmod(seconds,60.0)
+	if phase<20.0: return "food"
+	if phase<35.0: return "wander"
+	if phase<50.0: return "water"
+	return "rest"
+
+# Bounded local snapshot; no new world queries or per-frame search.
+static func nearby_guard(target: String,live: Dictionary) -> String:
+	if not live.has(target) or live[target].get("age")!="juvenile": return ""
+	var victim: Dictionary=live[target]
+	if String(victim.get("herd","")).is_empty() or not is_instance_valid(victim.get("body")) or float(victim.get("health",1.0))<=0.0: return ""
+	var body: Node3D=victim["body"]
+	var best := GUARD_RADIUS*GUARD_RADIUS; var result := ""
+	for id: String in live:
+		var other: Dictionary=live[id]
+		if id==target or other.get("age")!="adult" or other.get("herd")!=victim["herd"] or float(other.get("health",1.0))<=0.0 or not is_instance_valid(other.get("body")): continue
+		var adult: Node3D=other["body"]
+		var d := body.position.distance_squared_to(adult.position)
+		if d<best or (is_equal_approx(d,best) and not result.is_empty() and id<result): best=d; result=id
+	return result
+
+static func take_corpse_portion(records: Dictionary,id: String) -> bool:
+	if not records.has(id): return false
+	var record: Dictionary=records[id]
+	var portions := int(record.get("portions",0))
+	if portions<=0: return false
+	if portions==1: records.erase(id)
+	else: record["portions"]=portions-1
+	return true

@@ -79,7 +79,7 @@ func prey(at: Vector3=Vector3.INF) -> Dictionary:
 			if float(a["health"])<=0.0: continue
 			var body: Node3D=a["body"]
 			var vulnerability: float=population.prey_vulnerability(id) if population.has_method("prey_vulnerability") else 1.0-float(a["health"])/float(C.SPECIES[population.mob_species()]["health"])
-			result[id]={"body":body,"vulnerability":vulnerability,"population":population,"age":str(body.get_meta("age_class","adult")),"herd":str(body.get_meta("herd_id",""))}
+			result[id]={"body":body,"health":float(a["health"]),"vulnerability":vulnerability,"population":population,"age":str(body.get_meta("age_class","adult")),"herd":str(body.get_meta("herd_id",""))}
 	return result
 
 func corpse_at(id: String) -> Vector3:
@@ -98,7 +98,7 @@ func choose_prey(at: Vector3,live: Dictionary) -> String:
 	for id: String in live:
 		var pos: Vector3=live[id]["body"].position
 		var distance := at.distance_to(pos)
-		if distance>SIGHT: continue
+		if distance>SIGHT or not C.nearby_guard(id,live).is_empty(): continue
 		var score := float(live[id]["vulnerability"])-distance/SIGHT*0.5
 		if score>best: best=score; result=id
 	return result
@@ -108,8 +108,9 @@ func nearest_carcass(at: Vector3) -> String:
 	var result := ""
 	var ids: Array=carcasses.keys()
 	for id: String in hunters:
-		if int(hunters[id].get("portions",0))>0 and not ids.has(id): ids.append(id)
+		if C.instance_species(id,"surface").is_empty() and float(hunters[id]["health"])<=0.0 and int(hunters[id].get("portions",0))>0 and not ids.has(id): ids.append(id)
 	for id: String in ids:
+		if carcasses.has(id) and int(carcasses[id].get("portions",0))<=0: continue
 		var pos := corpse_at(id)
 		var distance := at.distance_to(pos)
 		if distance>=best or distance>SMELL: continue
@@ -223,7 +224,7 @@ func plan(id: String,live: Dictionary,pack_targets: Dictionary,player_at: Vector
 	if not bool(a["scavenger"]) and not bool(a.get("c05",false)):
 		var pack: String=a["pack"]
 		var target: String=pack_targets.get(pack,"") if not pack.is_empty() else ""
-		if not live.has(target) or at.distance_to(live[target]["body"].position)>SIGHT: target=choose_prey(at,live)
+		if not live.has(target) or at.distance_to(live[target]["body"].position)>SIGHT or not C.nearby_guard(target,live).is_empty(): target=choose_prey(at,live)
 		if not target.is_empty():
 			if not pack.is_empty(): pack_targets[pack]=target
 			var pos: Vector3=live[target]["body"].position
@@ -278,16 +279,17 @@ func hurt(id: String,damage: float,attacker: Vector3) -> bool:
 	return true
 
 func eat(id: String,corpse: String) -> bool:
-	if not hunters.has(id): return false
-	if not carcasses.has(corpse) and (not hunters.has(corpse) or int(hunters[corpse].get("portions",0))<=0): return false
+	if not hunters.has(id) or id==corpse: return false
+	if not carcasses.has(corpse) and (not C.instance_species(corpse,"surface").is_empty() or not hunters.has(corpse) or int(hunters[corpse].get("portions",0))<=0): return false
 	var a: Dictionary=hunters[id]
-	if float(a["health"])<=0.0 or float(a["sated_until"])>elapsed or a["body"].position.distance_to(corpse_at(corpse))>REACH: return false
+	if float(a["health"])<=0.0 or not is_instance_valid(a["body"]) or float(a["sated_until"])>elapsed or a["body"].position.distance_to(corpse_at(corpse))>REACH: return false
 	if hunters.has(corpse):
 		var remains: Dictionary=hunters[corpse]
-		remains["portions"]=int(remains["portions"])-1
+		if float(remains["health"])>0.0: return false
 		if carcasses.has(corpse):
-			if int(remains["portions"])==0: carcasses.erase(corpse)
-			else: carcasses[corpse]["portions"]=remains["portions"]
+			if not C.take_corpse_portion(carcasses,corpse): return false
+			remains["portions"]=int(carcasses[corpse]["portions"]) if carcasses.has(corpse) else 0
+		else: remains["portions"]=int(remains["portions"])-1
 		if int(remains["portions"])==0:
 			var body: Node3D=remains["body"]
 			if is_instance_valid(body): body.queue_free()
@@ -395,7 +397,9 @@ func tick(dt: float,player_at: Vector3,player_health: float) -> float:
 			if a["mode"]=="eat":
 				if eat(id,target): a["ready_at"]=elapsed+1.0
 			elif a["mode"]=="strike" and live.has(target):
-				var victim: Dictionary=live[target]
+				var fresh := prey(at)
+				if not fresh.has(target) or not C.nearby_guard(target,fresh).is_empty(): continue
+				var victim: Dictionary=fresh[target]
 				if at.distance_to(victim["body"].position)<=REACH and victim["population"].hurt(target,float(a["damage"]),at).get("ok",false):
 					a["ready_at"]=elapsed+1.0; noise(at)
 			elif a["mode"]=="contest":

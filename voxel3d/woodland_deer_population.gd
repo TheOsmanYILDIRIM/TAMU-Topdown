@@ -171,11 +171,9 @@ func decide(id: String,a: Dictionary,player_at: Vector3) -> void:
 	if a["thirst"]>0.55 and water_at(p): change(a,"drink","drink"); return
 	if a["hunger"]>0.45 and food_at(p): change(a,"graze","graze"); return
 	if a["energy"]<0.25: change(a,"rest","idle"); return
-	var mode := "wander"
+	var mode := C.grazer_need(a)
 	if body.position.distance_to(world.center(a["home"]))>definition.home_radius: mode="home"
-	elif a["thirst"]>0.55: mode="water"
-	elif a["hunger"]>0.45: mode="food"
-	else:
+	elif mode=="wander":
 		if runtime!=null:
 			var group := runtime.group_snapshot(mob_group(),animals)
 			var count := int(group["count"])
@@ -201,12 +199,8 @@ func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {}) -> void:
 		dt=runtime.motion_delta(str(id),frame_dt,float(a["threat_memory"])>0.0) if runtime!=null else frame_dt
 		if dt<=0.0: continue
 		a["time"]+=dt; a["decision"]+=dt
-		a["hunger"]=clampf(a["hunger"]+definition.hunger_rate*dt,0,1)
-		a["thirst"]=clampf(a["thirst"]+definition.thirst_rate*dt,0,1)
+		C.advance_grazer_needs(a,dt,definition.hunger_rate,definition.thirst_rate)
 		a["threat_memory"]=maxf(0,a["threat_memory"]-dt)
-		if a["state"]=="graze": a["hunger"]=maxf(0,a["hunger"]-0.10*dt)
-		if a["state"]=="drink": a["thirst"]=maxf(0,a["thirst"]-0.14*dt)
-		a["energy"]=clampf(a["energy"]+(-0.018 if a["state"]=="flee" else 0.008)*dt,0,1)
 		if runtime!=null and not a.has("terrain_motion") and a["target"]!=a["cell"]:
 			var delta: Vector2i=a["target"]-a["cell"]
 			if maxi(absi(delta.x),absi(delta.y))>1 and not runtime.begin_traversal(world,a,str(id),mob_species(),a["target"],str(a["clip"])):
@@ -306,13 +300,10 @@ func consume_carcass(id: String) -> bool:
 	if not carcasses.has(id) or not animals.has(id): return false
 	var a: Dictionary=animals[id]
 	if float(a["health"])>0.0: return false
-	var record: Dictionary=carcasses[id]
-	if int(record["portions"])<=0: return false
-	record["portions"]=int(record["portions"])-1
-	if int(record["portions"])==0:
-		carcasses.erase(id)
+	if not C.take_corpse_portion(carcasses,id): return false
+	if not carcasses.has(id):
 		var body: StaticBody3D=a["body"]
-		body.queue_free()
+		if is_instance_valid(body): body.queue_free()
 		animals.erase(id)
 	return true
 

@@ -245,10 +245,7 @@ func danger(at: Vector3,fallback: Vector3) -> float:
 
 # Shared repeating routine replaces individual hunger, thirst and energy.
 func routine() -> String:
-	if routine_time<20.0: return "food"
-	if routine_time<35.0: return "wander"
-	if routine_time<50.0: return "water"
-	return "rest"
+	return C.herd_routine(routine_time)
 
 func herd_anchor(id: String,a: Dictionary) -> Vector3:
 	var body: StaticBody3D=a["body"]
@@ -573,13 +570,10 @@ func consume_carcass(id: String) -> bool:
 	if not carcasses.has(id) or not animals.has(id): return false
 	var a: Dictionary=animals[id]
 	if float(a["health"])>0.0: return false
-	var record: Dictionary=carcasses[id]
-	if int(record["portions"])<=0: return false
-	record["portions"]=int(record["portions"])-1
-	if int(record["portions"])==0:
-		carcasses.erase(id)
+	if not C.take_corpse_portion(carcasses,id): return false
+	if not carcasses.has(id):
 		var body: StaticBody3D=a["body"]
-		body.queue_free()
+		if is_instance_valid(body): body.queue_free()
 		animals.erase(id)
 	return true
 

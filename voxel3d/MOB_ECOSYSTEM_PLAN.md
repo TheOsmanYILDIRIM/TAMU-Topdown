@@ -179,6 +179,8 @@ Kabul: mevcut animasyon ve düz zemin kalitesi gerilemez; geçersiz hücreye gir
 - [ ] Leş miktarı, beslenme, ses/koku ve diğer avcı/leşçil rekabeti ortak Hunting otoritesinde; ölüm veya tüketim iki kez işlenmez.
 - [ ] Test: uzun oyun zamanı, sürü savunması/kaçış, doğum-ölüm-tüketim, kaydet/yükle, bölge değişimi ve nüfus sınırları.
 
+**A4 başlangıç — ortak ekoloji kuralları:** Geyik mevcut needs kayıtları ortak küçük durum fonksiyonlarına, Kabuk mevcut grup rutini ortak periyoda taşındı; yeni bireysel sayaç yok. Yavru koruması aynı sürü, yaşayan ve yakın yetişkin koşuluyla C05 ve genel avcılar için ortak; genel avcı bite impact'te taze yerel av snapshot'ı alır. Kalıcı leş porsiyonu katalog avcı/otoburlar için mevcut carcasses kaydından tek kez düşer; eski katalog dışı test avcıları mevcut geçici porsiyon sözleşmesini korur. Uzun rutin, su/besin, uzak/ölü/farklı sürü koruyucu ve tüketim fixture'ları mevcut mob testine eklendi. Doğum, yaşlanma ve doğal ölüm henüz uygulanmadı: mevcut ID slot limitleri ve removed mezar taşları yeniden kullanılamaz; ayrı yeni doğum ID ve save uyumluluğu tasarlanmalı. Biyolojik süreler kaynakta doğrulanmadan kanonik değer uydurulmayacak. CI açık.
+
 Kabul: oyuncuya bağlı olmayan doğal yaşam; ölçülebilir düşük karar maliyeti; mevcut avlanma/leş kayıtlarında regresyon yok.
 
 ## 5. Bölgesel simülasyon

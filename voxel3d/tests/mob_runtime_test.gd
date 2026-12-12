@@ -146,6 +146,31 @@ func exercise_provider(species: String) -> void:
 	w.free()
 
 func run() -> void:
+	# Ecology rules share the existing records and real elapsed seconds.
+	var needs := {"hunger":0.6,"thirst":0.7,"energy":0.5,"state":"drink"}
+	check(C.grazer_need(needs)=="water","thirst priority")
+	C.advance_grazer_needs(needs,5.0,C.DEER_HUNGER,C.DEER_THIRST)
+	check(float(needs["thirst"])<0.12 and C.grazer_need(needs)=="food","drinking resolves thirst before grazing")
+	needs["state"]="graze"
+	C.advance_grazer_needs(needs,10.0,C.DEER_HUNGER,C.DEER_THIRST)
+	check(float(needs["hunger"])<0.01 and C.grazer_need(needs)=="wander","grazing satisfies hunger")
+	check(C.herd_routine(0.0)=="food" and C.herd_routine(25.0)=="wander" and C.herd_routine(40.0)=="water" and C.herd_routine(55.0)=="rest" and C.herd_routine(36000.0)=="food","bounded shared herd routine across long time")
+	var young_body := Node3D.new(); var adult_body := Node3D.new()
+	root.add_child(young_body); root.add_child(adult_body)
+	adult_body.position=Vector3(1,0,0)
+	var prey_fixture := {"young":{"body":young_body,"age":"juvenile","health":30.0,"herd":"herd_a","vulnerability":1.0},"adult":{"body":adult_body,"age":"adult","health":100.0,"herd":"herd_a","vulnerability":0.0}}
+	var policy_hunter := Hunting.new()
+	check(C.nearby_guard("young",prey_fixture)=="adult" and policy_hunter.choose_prey(Vector3.ZERO,prey_fixture)=="adult","all hunters respect live juvenile guards")
+	prey_fixture["adult"]["herd"]="other"
+	check(C.nearby_guard("young",prey_fixture).is_empty(),"unrelated adult does not guard")
+	prey_fixture["adult"]["herd"]="herd_a"; prey_fixture["adult"]["health"]=0.0
+	check(C.nearby_guard("young",prey_fixture).is_empty(),"dead adult cannot guard")
+	prey_fixture["adult"]["health"]=100.0; adult_body.position=Vector3(8,0,0)
+	check(policy_hunter.choose_prey(Vector3.ZERO,prey_fixture)=="young","isolated calf becomes selectable")
+	policy_hunter.free(); young_body.free(); adult_body.free()
+	var remains := {"dead":{"cell":[0,0],"portions":2}}
+	check(C.take_corpse_portion(remains,"dead") and int(remains["dead"]["portions"])==1,"one meal consumes exactly one canonical portion")
+	check(C.take_corpse_portion(remains,"dead") and remains.is_empty() and not C.take_corpse_portion(remains,"dead"),"exhausted corpse cannot be consumed twice")
 	# New land creature admission: both directions must exist on its actual
 	# visual implementation. Legacy placeholder is the only existing exception.
 	for species: String in C.SPECIES:

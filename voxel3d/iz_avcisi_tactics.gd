@@ -19,16 +19,7 @@ static func select(at: Vector3,live: Dictionary,locked: String) -> String:
 	return result
 
 static func guard(target: String,live: Dictionary) -> String:
-	if not live.has(target) or live[target]["age"]!="juvenile": return ""
-	var victim: Dictionary=live[target]; var body: Node3D=victim["body"]
-	if String(victim["herd"]).is_empty(): return ""
-	var best := GUARD_RADIUS*GUARD_RADIUS; var result := ""
-	for id: String in live:
-		var other: Dictionary=live[id]
-		if id==target or other["age"]!="adult" or other["herd"]!=victim["herd"]: continue
-		var adult: Node3D=other["body"]; var d := body.position.distance_squared_to(adult.position)
-		if d<best or (is_equal_approx(d,best) and not result.is_empty() and id<result): best=d; result=id
-	return result
+	return C.nearby_guard(target,live)
 
 static func flank(at: Vector3,adult: Vector3,young: Vector3,side: float) -> Vector3:
 	var axis := adult-young; axis.y=0.0
