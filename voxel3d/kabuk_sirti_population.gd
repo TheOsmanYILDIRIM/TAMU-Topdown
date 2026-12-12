@@ -219,10 +219,17 @@ func perceive(player_at: Vector3,other_threats: Dictionary = {}) -> void:
 		var a: Dictionary=animals[id]
 		if float(a["health"])<=0.0: continue
 		var body: StaticBody3D=a["body"]
+		# An active hunting predator is a herd-level warning before contact.
+		# Preserve the existing close-player panic threshold and defense reach.
 		var key := nearest_threat(body.position,PANIC_RANGE)
 		if not key.is_empty():
 			raise_alarm(threats[key])
 			return
+		for predator_id: String in other_threats:
+			var predator_at: Vector3=other_threats[predator_id]
+			if body.position.distance_squared_to(predator_at)<ALERT_RANGE*ALERT_RANGE:
+				raise_alarm(predator_at)
+				return
 
 func nearest_threat(at: Vector3,limit: float) -> String:
 	var result := ""
