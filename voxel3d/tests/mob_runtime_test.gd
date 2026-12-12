@@ -633,8 +633,8 @@ func run() -> void:
 			if game.hunting.hunters.has(mate_id):
 				game.clock.day=7
 				for member: String in [first_hunter,mate_id]:
-					var a: Dictionary=game.hunting.hunters[member]
-					a["age"]="adult"; a["health"]=C.C05_HEALTH; a["hunger"]=0.9; a["mode"]="idle"; a["life"]={"days":8,"day":7}
+					var breeding_parent: Dictionary=game.hunting.hunters[member]
+					breeding_parent["age"]="adult"; breeding_parent["health"]=C.C05_HEALTH; breeding_parent["hunger"]=0.9; breeding_parent["mode"]="idle"; breeding_parent["life"]={"days":8,"day":7}
 				game.mob_runtime.begin_step(0.0,game.player.position)
 				check(game.try_hunter_birth(7).is_empty(),"hungry adults cannot breed")
 				for member: String in [first_hunter,mate_id]: game.hunting.feed_reserve(game.hunting.hunters[member])

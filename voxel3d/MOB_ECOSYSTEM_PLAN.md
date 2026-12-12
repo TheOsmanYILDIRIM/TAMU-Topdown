@@ -215,6 +215,8 @@ Kabul: oyuncuya bağlı olmayan doğal yaşam; ölçülebilir düşük karar mal
 
 **Etçil doğum entegrasyon fixture'ı / yavru beslenmesi:** gerçek Game/provider ile yasal yakın hücrelerde iki yetişkin; açken doğum reddi, beslenme sonrası yeni stabil ID, aynı gün ikinci doğum reddi, gerçek JSON geri yükleme ile yavru ve açlık doğrulaması. Fixture besin rezervini kontrollü verir, doğal avlanma başarısı olarak sayılmaz. Yavru yetişkinleşmeden aktif av başlatmaz; mevcut leş tüketimi açık, yakındaki tek yavruya gerçek tüketilmiş porsiyonun en fazla 0.20'si aktarılır (yetişkin payından düşülür). Av arası ilk 3 s güvenli çekilme, sonra aktif av yerine mevcut patrol/investigate; uzun süre tek noktada hareketsiz kalma azaltılır. Henüz doğal üreme kanıtı yok.
 
+**CI düzeltmesi:** `df7f5a7` [49011050219](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/49011050219) test fixture GDScript gölgeleme hatası (mob_runtime_test.gd:636); yerel değişken adı ayrıştırıldı. Doğan avcıların save restore döngüsü anahtar kopyasını kullanır, dormant kayıt silme iterasyonu bozmaz. Testler korunur. Önceki `7229984` yoğun 65 gün: geyik 4→3 (6 doğum, 1 çatışma, 6 doğal ölüm), Kabuk 9→0 (0 doğum, 1 çatışma, 8 doğal), avcı 2→0 (1 çatışma, 1 doğal), 17 porsiyon tüketildi; 0 invariant hatası. Ekosistem dengeli değil; Kabuk ebeveyn yakınlığı/uygunluk ve etçil üreme açık doğrulama.
+
 ## 5. Bölgesel simülasyon
 
 Öncelik: yüksek. Bağımlılık: 2–4. Referans: Veloren RTSim, Cataclysm DDA.

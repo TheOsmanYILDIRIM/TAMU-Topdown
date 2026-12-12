@@ -316,7 +316,7 @@ func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true)
 					if hunting.spawn_catalog(species,state()["removed"],spawn,slot,saved_actors.get(id,{})): dormant_mobs.erase(id)
 				else: hunting.spawn_catalog(species,state()["removed"],spawn,slot)
 		if saved_actors is Dictionary:
-			for id: String in saved_actors:
+			for id: String in saved_actors.keys():
 				if MobConfig.is_birth_id(id) and MobConfig.instance_species(id,region)=="core:iz_avcisi":
 					if hunting.restore_live(id,saved_actors[id]): dormant_mobs.erase(id)
 		for id: String in hunting.carcasses:
