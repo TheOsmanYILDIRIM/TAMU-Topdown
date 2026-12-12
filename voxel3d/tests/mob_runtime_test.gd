@@ -119,7 +119,7 @@ func run() -> void:
 	crowded["calm0"]["body"].queue_free(); crowded.erase("calm0")
 	priority.begin_step(DT,Vector3.ZERO)
 	check(priority.due.size()==12 and is_equal_approx(priority.due[int(priority.slots["urgent"])],old_due),"packed compaction preserves surviving deadline")
-	for a: Dictionary in crowded.values(): a["body"].queue_free()
+	for member: Dictionary in crowded.values(): member["body"].queue_free()
 	# Simulated load is deterministic; test adaptation without a wall-clock
 	# FPS assertion on shared CI hardware.
 	var adaptive := R.new()
@@ -153,7 +153,7 @@ func run() -> void:
 	check(coarse.motion_delta("a",DT)>0.0 and coarse.active_threat_ids.has("a"),"local event wakes prey immediately")
 	coarse.begin_step(DT,Vector3(48,0,0))
 	check(coarse.motion_delta("a",DT)>0.0 and coarse.coarse_flags[int(coarse.slots["a"])]==0,"player proximity wakes full simulation")
-	for a: Dictionary in herd.values(): a["body"].queue_free()
+	for member: Dictionary in herd.values(): member["body"].queue_free()
 	var view := R.new()
 	var camera := Camera3D.new(); root.add_child(camera); camera.position=Vector3(0,0,5); camera.far=50.0
 	camera.look_at(Vector3.ZERO)
@@ -161,7 +161,7 @@ func run() -> void:
 	view.register_source(framed,"herbivore","prey"); view.begin_step(DT,Vector3.ZERO)
 	view.begin_render(DT,Vector3.ZERO,camera)
 	check(view.drawn("front") and not view.drawn("back") and view.frustum_rejected==1,"real camera frustum rejects off-camera mob with conservative margin")
-	for a: Dictionary in framed.values(): a["body"].queue_free()
+	for member: Dictionary in framed.values(): member["body"].queue_free()
 	camera.queue_free()
 	# Integration: the main scene must have the same coordinator for all providers.
 	var game: Node3D=load("res://voxel3d/main.tscn").instantiate(); root.add_child(game)
