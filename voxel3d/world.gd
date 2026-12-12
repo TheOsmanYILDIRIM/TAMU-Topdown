@@ -50,6 +50,7 @@ var seed_value := 20261205
 var sector := Vector2i.ZERO
 var sector_seed := 20261205
 var neighbor: Node3D
+var neighbors: Dictionary={}
 var neighbor_direction := Vector2i.ZERO
 var static_ready := false
 var prepared_branches: Array=[]
@@ -160,9 +161,10 @@ var wet_columns: int = 0
 var water_quads: int = 0
 
 func fluid_level(p: Vector2i) -> int:
-	if not S.valid_voxel(p) and is_instance_valid(neighbor):
-		var q := p-neighbor_direction*S.SECTOR_VOXELS
-		if S.valid_voxel(q): return int(neighbor.fluid_level(q))
+	if not S.valid_voxel(p):
+		var direction := Vector2i(floori(float(p.x+S.VOXEL_HALF)/S.SECTOR_VOXELS),floori(float(p.y+S.VOXEL_HALF)/S.SECTOR_VOXELS))
+		var target: Node3D=neighbors.get(direction)
+		if is_instance_valid(target): return int(target.fluid_level(p-direction*S.SECTOR_VOXELS))
 	return generator.fluid_at(p,voxel_height(p))
 
 # Actual rendered water plane; lava/dry columns never qualify.
@@ -262,9 +264,9 @@ func base_height_at(p: Vector2i) -> int:
 
 func voxel_height(p: Vector2i) -> int:
 	if not S.valid_voxel(p) and not generator.legacy:
-		if is_instance_valid(neighbor):
-			var q := p-neighbor_direction*S.SECTOR_VOXELS
-			if S.valid_voxel(q): return int(neighbor.voxel_height(q))
+		var direction := Vector2i(floori(float(p.x+S.VOXEL_HALF)/S.SECTOR_VOXELS),floori(float(p.y+S.VOXEL_HALF)/S.SECTOR_VOXELS))
+		var target: Node3D=neighbors.get(direction)
+		if is_instance_valid(target): return int(target.voxel_height(p-direction*S.SECTOR_VOXELS))
 		p=Vector2i(clampi(p.x,-S.VOXEL_HALF,S.VOXEL_HALF-1),clampi(p.y,-S.VOXEL_HALF,S.VOXEL_HALF-1))
 	return sample_height(generator,heights,p)
 

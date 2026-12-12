@@ -691,3 +691,29 @@ func verify_sector_stream(game) -> void:
 		check(game.state()["removed"].has(original_id) and game.world.generator.base_levels==original_base,"return preserves origin harvest and deterministic terrain")
 		check(game.world.nav_snapshot.is_empty() or game.world.nav_snapshot["base"].size()==S.SECTOR_VOXELS*S.SECTOR_VOXELS,"navigation allocation remains page bounded")
 		print("TAMU_STREAM_PAGE activation_usec=",game.stream_last_activation_usec," peak_static_slice_usec=",game.preview_peak_slice_usec," prepared=",game.stream_prepared_count," workers=",game.stream_peak_workers)
+	# Both adjacent side pages and their diagonal must exist at a corner,
+	# without adding a second active mob provider or an unbounded cache.
+	game.world.player_cell=Vector2i(39,39); game.player.position=game.world.center(game.world.player_cell)
+	deadline=Time.get_ticks_msec()+120000
+	var corner_ready := false
+	while Time.get_ticks_msec()<deadline:
+		game.pump_sector_stream()
+		var all_ready: bool=game.stream_pages.size()==3
+		for page: World in game.stream_pages.values():
+			if not page.static_ready: all_ready=false
+		if all_ready:
+			corner_ready=true
+			break
+		await process_frame
+	check(corner_ready and game.stream_pages.has(Vector2i.RIGHT) and game.stream_pages.has(Vector2i.DOWN) and game.stream_pages.has(Vector2i.ONE),"corner keeps both side pages and the diagonal")
+	check(game.stream_peak_pages<=3 and game.stream_peak_workers==1,"corner cache and worker are bounded")
+	if corner_ready:
+		var diagonal: World=game.stream_pages[Vector2i.ONE]
+		var point:=Vector2i(S.VOXEL_HALF,S.VOXEL_HALF)
+		check(game.world.voxel_height(point)==diagonal.voxel_height(point-Vector2i.ONE*S.SECTOR_VOXELS),"diagonal terrain support uses native neighbor sample")
+		for target: World in game.stream_pages.values():
+			check(target.viewer==null and not target.pick_enabled,"corner pages remain static")
+	game.world.player_cell=Vector2i.ZERO; game.player.position=game.world.center(Vector2i.ZERO)
+	game.pump_sector_stream()
+	check(game.stream_pages.is_empty(),"distant preview cache is evicted")
+

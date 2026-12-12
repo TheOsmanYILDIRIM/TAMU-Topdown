@@ -123,6 +123,12 @@ var streamed_regions: Dictionary={}
 var surface_return := Vector2i.ZERO
 var return_sector := Vector2i.ZERO
 var sector_preview: World
+# At a corner, keep both side pages and their diagonal. One worker and
+# one incremental static builder, at most three preview nodes in memory.
+const MAX_STREAM_PREVIEWS := 3
+var stream_pages: Dictionary={}
+var preview_build_page: World
+var stream_peak_pages := 0
 var preview_sector := Vector2i.ZERO
 var stream_worker: Thread
 var stream_worker_sector := Vector2i.ZERO
@@ -218,17 +224,42 @@ func page_state(layer: String,page: Vector2i,create: bool=false) -> Dictionary:
 func state() -> Dictionary:
 	return page_state(region,active_sector,true)
 
-func discard_preview() -> void:
-	if is_instance_valid(world):
-		world.neighbor=null
-		world.neighbor_direction=Vector2i.ZERO
-	if is_instance_valid(sector_preview): sector_preview.free()
-	sector_preview=null
+func reset_preview_builder() -> void:
+	preview_build_page=null
 	preview_build_stage=0; preview_build_cursor=0
 	preview_build_record.clear(); preview_held.clear()
 
-# Capture precedes this operation; remove only materialized actors and their
-# runtime providers. Keep native terrain, structures and static foliage.
+func sync_stream_neighbors() -> void:
+	if not is_instance_valid(world): return
+	world.neighbors.clear()
+	for key: Vector2i in stream_pages:
+		var target: World=stream_pages[key]
+		if is_instance_valid(target): world.neighbors[key-active_sector]=target
+	world.neighbor=sector_preview
+	world.neighbor_direction=preview_sector-active_sector if is_instance_valid(sector_preview) else Vector2i.ZERO
+
+func select_stream_preview(page: Vector2i) -> void:
+	sector_preview=stream_pages.get(page)
+	preview_sector=page if is_instance_valid(sector_preview) else Vector2i.ZERO
+	sync_stream_neighbors()
+
+func discard_preview(keep: World=null,retain: bool=false,next_page: Vector2i=Vector2i.ZERO) -> void:
+	if is_instance_valid(world):
+		world.neighbor=null
+		world.neighbor_direction=Vector2i.ZERO
+		world.neighbors.clear()
+	for key: Vector2i in stream_pages.keys():
+		var target: World=stream_pages[key]
+		if target==keep:
+			stream_pages.erase(key)
+			continue
+		var rel := key-next_page
+		if retain and is_instance_valid(target) and target.static_ready and maxi(absi(rel.x),absi(rel.y))==1: continue
+		if is_instance_valid(target): target.free()
+		stream_pages.erase(key)
+	sector_preview=null
+	reset_preview_builder()
+
 func retire_active_page() -> World:
 	var retired := world
 	retired.disable_viewer()
@@ -259,8 +290,7 @@ func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true,
 	if preserve_population and ready_world and not legacy_generation:
 		state()["mob_state"]=capture_mob_state()
 	stream_epoch+=1
-	if prepared_world==sector_preview: sector_preview=null
-	discard_preview()
+	discard_preview(prepared_world,same_layer,page)
 	if same_layer: retired=retire_active_page()
 	queued_cross=Vector2i.ZERO
 	cross_target=Vector2i(999,999)
@@ -418,9 +448,13 @@ func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true,
 	if is_instance_valid(retired):
 		var relative := old_page-active_sector
 		retired.position=Vector3(relative.x,0,relative.y)*S.SECTOR_METRES
-		sector_preview=retired; preview_sector=old_page
-		preview_build_stage=7
-		world.neighbor=retired; world.neighbor_direction=relative
+		stream_pages[old_page]=retired
+		for key: Vector2i in stream_pages:
+			var cached: World=stream_pages[key]
+			var rel := key-active_sector
+			cached.position=Vector3(rel.x,0,rel.y)*S.SECTOR_METRES
+		select_stream_preview(old_page)
+		stream_peak_pages=maxi(stream_peak_pages,stream_pages.size())
 	camera_follow()
 	ready_world = true
 	apply_lighting()
@@ -1411,16 +1445,23 @@ func request_player_path(targets: Array[Vector2i]) -> void:
 	player_path_origin=origin
 	player_path_token=world.request_path("player",origin,player_targets)
 
+func reissue_player_path() -> void:
+	var direction := queued_cross
+	var destination := cross_target
+	request_player_path(player_targets)
+	queued_cross=direction
+	cross_target=destination
+
 func accept_player_path() -> void:
 	if player_path_token<0: return
 	if player_path_revision!=world.nav_revision:
-		request_player_path(player_targets)
+		reissue_player_path()
 		return
 	if player_prefix_count==0 and world.player_cell!=player_path_origin:
-		if route.is_empty(): request_player_path(player_targets)
+		if route.is_empty(): reissue_player_path()
 		return
 	if player_prefix_count>0 and route.is_empty() and world.player_cell!=player_prefix_end:
-		request_player_path(player_targets)
+		reissue_player_path()
 		return
 	var response := world.take_path("player",player_path_token)
 	if response.is_empty():
@@ -1441,6 +1482,8 @@ func accept_player_path() -> void:
 			for k: int in range(player_prefix_count,full.size()): route.append(full[k])
 		else:
 			route.clear()
+			queued_cross=Vector2i.ZERO
+			cross_target=Vector2i(999,999)
 			player.position=world.center(world.player_cell)
 			message("Bu hedefe yol yok.")
 		player_prefix_count=0
@@ -1565,8 +1608,8 @@ func advance_player(delta: float, input: Vector2i) -> void:
 	if world.player_cell != old_cell:
 		world.update_roofs(world.player_cell)
 
-# One active gameplay page, one adjacent terrain preview, one generation
-# worker. Page edges no longer represent a boundary of the global world.
+# One active gameplay page, up to three visible neighboring pages and one
+# generation worker. Page edges are not a boundary of the global world.
 func boundary_direction(p: Vector2i) -> Vector2i:
 	if p.x>=S.NAV_HALF: return Vector2i.RIGHT
 	if p.x< -S.NAV_HALF: return Vector2i.LEFT
@@ -1586,12 +1629,40 @@ func nearest_sector_direction() -> Vector2i:
 			best=gap; result=d
 	return result
 
+func desired_stream_pages() -> Array[Vector2i]:
+	var wanted: Array[Vector2i]=[]
+	var forced := seam_direction if seam_direction!=Vector2i.ZERO else queued_cross
+	if forced!=Vector2i.ZERO and S.valid_sector(active_sector+forced): wanted.append(active_sector+forced)
+	var p := world.player_cell
+	var horizontal := Vector2i.ZERO
+	var vertical := Vector2i.ZERO
+	if p.x<-11: horizontal=Vector2i.LEFT
+	elif p.x>=11: horizontal=Vector2i.RIGHT
+	if p.y<-11: vertical=Vector2i.UP
+	elif p.y>=11: vertical=Vector2i.DOWN
+	var nearest := nearest_sector_direction()
+	for d: Vector2i in [nearest,horizontal,vertical,horizontal+vertical]:
+		var page := active_sector+d
+		if d!=Vector2i.ZERO and S.valid_sector(page) and not wanted.has(page) and wanted.size()<MAX_STREAM_PREVIEWS: wanted.append(page)
+	return wanted
+
+func prune_stream_pages(wanted: Array[Vector2i]) -> void:
+	for page: Vector2i in stream_pages.keys():
+		if wanted.has(page): continue
+		var target: World=stream_pages[page]
+		if target==preview_build_page: reset_preview_builder()
+		if target==sector_preview: sector_preview=null
+		stream_pages.erase(page)
+		if is_instance_valid(target): target.free()
+	sync_stream_neighbors()
+
 func request_sector_preview(d: Vector2i) -> void:
-	if legacy_generation or absi(d.x)+absi(d.y)!=1 or not S.valid_sector(active_sector+d): return
-	if is_instance_valid(sector_preview) and preview_sector==active_sector+d: return
-	if stream_worker!=null: return
-	discard_preview()
+	if legacy_generation or d==Vector2i.ZERO or maxi(absi(d.x),absi(d.y))>1 or not S.valid_sector(active_sector+d): return
 	var destination := active_sector+d
+	if stream_pages.has(destination):
+		select_stream_preview(destination)
+		return
+	if stream_worker!=null or is_instance_valid(preview_build_page) or stream_pages.size()>=MAX_STREAM_PREVIEWS: return
 	var record := page_state(region,destination)
 	var delta: Dictionary=record["edits"].duplicate(true)
 	stream_worker=Thread.new()
@@ -1604,33 +1675,42 @@ func request_sector_preview(d: Vector2i) -> void:
 
 func pump_sector_stream() -> void:
 	if legacy_generation: return
+	var wanted := desired_stream_pages()
+	prune_stream_pages(wanted)
 	if stream_worker!=null and not stream_worker.is_alive():
 		var prepared: Variant=stream_worker.wait_to_finish()
 		stream_worker=null
-		if stream_worker_epoch==stream_epoch and prepared is Dictionary:
+		if stream_worker_epoch==stream_epoch and prepared is Dictionary and wanted.has(stream_worker_sector) and stream_pages.size()<MAX_STREAM_PREVIEWS:
 			var d := stream_worker_sector-active_sector
-			if absi(d.x)+absi(d.y)==1:
-				discard_preview()
-				sector_preview=World.new()
-				sector_preview.position=Vector3(d.x,0,d.y)*S.SECTOR_METRES
-				add_child(sector_preview)
-				sector_preview.setup(SEED+(71 if region=="cave" else 0),region=="cave",page_state(region,stream_worker_sector)["edits"],false,stream_worker_sector,prepared,true)
-				preview_sector=stream_worker_sector
-				world.neighbor=sector_preview; world.neighbor_direction=d
-				preview_build_record=page_state(region,preview_sector).duplicate(true)
-				preview_build_rng.seed=sector_preview.sector_seed
+			if maxi(absi(d.x),absi(d.y))==1:
+				var target := World.new()
+				target.position=Vector3(d.x,0,d.y)*S.SECTOR_METRES
+				add_child(target)
+				target.setup(SEED+(71 if region=="cave" else 0),region=="cave",page_state(region,stream_worker_sector)["edits"],false,stream_worker_sector,prepared,true)
+				stream_pages[stream_worker_sector]=target
+				preview_build_page=target
+				preview_build_record=page_state(region,stream_worker_sector).duplicate(true)
+				preview_build_rng.seed=target.sector_seed
 				preview_build_stage=0; preview_build_cursor=0
 				stream_prepared_count+=1
-	if is_instance_valid(sector_preview) and not sector_preview.static_ready: advance_preview_static()
-	var direction := nearest_sector_direction()
-	if direction==Vector2i.ZERO:
-		if is_instance_valid(sector_preview): discard_preview()
-	else: request_sector_preview(direction)
-
+				stream_peak_pages=maxi(stream_peak_pages,stream_pages.size())
+	if is_instance_valid(preview_build_page):
+		advance_preview_static()
+		if preview_build_page.static_ready: reset_preview_builder()
+	if not wanted.is_empty():
+		select_stream_preview(wanted[0])
+		for page: Vector2i in wanted:
+			if not stream_pages.has(page):
+				if stream_worker==null and not is_instance_valid(preview_build_page): request_sector_preview(page-active_sector)
+				break
+	else:
+		sector_preview=null
+		sync_stream_neighbors()
 # Static objects are generated ahead of entry. No preview mobs or pick
 # collisions; the active provider registry is still the sole AI authority.
+
 func advance_preview_static() -> void:
-	var target := sector_preview
+	var target := preview_build_page
 	var began := Time.get_ticks_usec()
 	match preview_build_stage:
 		0:
@@ -1700,18 +1780,19 @@ func sector_entry_clear(record: Dictionary,p: Vector2i) -> bool:
 	return true
 
 func legal_sector_edge(d: Vector2i) -> bool:
-	if not is_instance_valid(sector_preview) or preview_sector!=active_sector+d or not sector_preview.static_ready: return false
+	var adjacent: World=stream_pages.get(active_sector+d)
+	if not is_instance_valid(adjacent) or not adjacent.static_ready: return false
 	var from := world.player_cell
 	var to := from+d-S.SECTOR_WIDTH*d
-	if S.valid_nav(from+d) or not S.valid_nav(to) or not world.passable(from) or not sector_preview.passable(to): return false
+	if S.valid_nav(from+d) or not S.valid_nav(to) or not world.passable(from) or not adjacent.passable(to): return false
 	if not sector_entry_clear(page_state(region,active_sector+d),to): return false
 	# Check the same fine-column, lava and clearance rules across both pages.
 	var previous := world.height_at(from)
-	if absi(previous-sector_preview.height_at(to))>S.MAX_STEP: return false
+	if absi(previous-adjacent.height_at(to))>S.MAX_STEP: return false
 	var start := S.nav_sample(from)
 	for i: int in range(1,S.NAV_VOXELS+1):
 		var sample := start+d*i
-		var source: World=world if S.valid_voxel(sample) else sector_preview
+		var source: World=world if S.valid_voxel(sample) else adjacent
 		var local := sample if source==world else sample-d*S.SECTOR_VOXELS
 		var h := source.voxel_height(local)
 		if absi(h-previous)>S.MAX_STEP or source.lava_voxel(local) or (source.cave and source.generator.cave_clearance(local)<8): return false
@@ -1720,9 +1801,11 @@ func legal_sector_edge(d: Vector2i) -> bool:
 
 func try_cross_sector(d: Vector2i) -> bool:
 	if legacy_generation or not ready_world or absi(d.x)+absi(d.y)!=1 or S.valid_nav(world.player_cell+d) or not S.valid_sector(active_sector+d): return false
-	if not is_instance_valid(sector_preview) or preview_sector!=active_sector+d or not sector_preview.static_ready:
+	var adjacent: World=stream_pages.get(active_sector+d)
+	if not is_instance_valid(adjacent) or not adjacent.static_ready:
 		request_sector_preview(d)
 		return false
+	select_stream_preview(active_sector+d)
 	if not legal_sector_edge(d):
 		queued_cross=Vector2i.ZERO; cross_target=Vector2i(999,999)
 		return false
@@ -1783,7 +1866,8 @@ func apply_lighting() -> void:
 			env.environment.ambient_light_energy=0.32
 	if is_instance_valid(world):
 		world.update_tree_light(daylight,sun.basis)
-	if is_instance_valid(sector_preview): sector_preview.update_tree_light(daylight,sun.basis)
+	for target: World in stream_pages.values():
+		if is_instance_valid(target): target.update_tree_light(daylight,sun.basis)
 
 func refresh() -> void:
 	hud.text = "%s | Gün %d %02d:00\nCan %d   Açlık %d   Su %d\nOdun %d  Tahta %d  Taş %d  Meyve %d\nTezgâh %d  | Sv %d XP %d" % ["Mağara" if region=="cave" else "TAMU",clock.day,int(clock.time_of_day*24),hp,needs.hunger,needs.thirst,inventory.count(inventory.bag),inventory.count_item(inventory.bag,&"core:wood_plank"),inventory.count_item(inventory.bag,&"core:stone"),inventory.count_item(inventory.bag,&"tamu:berry"),inventory.count_item(inventory.bag,&"core:workbench"),1+int(xp/25),xp]
