@@ -133,6 +133,14 @@ var cross_target := Vector2i(999,999)
 var stream_peak_workers := 0
 var stream_prepared_count := 0
 var stream_last_activation_usec := 0
+var preview_build_stage := 0
+var preview_build_cursor := 0
+var preview_build_record: Dictionary={}
+var preview_build_rng := RandomNumberGenerator.new()
+var preview_held: Array[Vector2i]=[]
+var preview_peak_slice_usec := 0
+var seam_direction := Vector2i.ZERO
+var seam_after := Vector2i(999,999)
 var hp: float = 100.0
 var xp: int = 0
 var stat_points: int = 0
@@ -216,15 +224,47 @@ func discard_preview() -> void:
 		world.neighbor_direction=Vector2i.ZERO
 	if is_instance_valid(sector_preview): sector_preview.free()
 	sector_preview=null
+	preview_build_stage=0; preview_build_cursor=0
+	preview_build_record.clear(); preview_held.clear()
+
+# Capture precedes this operation; remove only materialized actors and their
+# runtime providers. Keep native terrain, structures and static foliage.
+func retire_active_page() -> World:
+	var retired := world
+	retired.disable_viewer()
+	if is_instance_valid(select_marker): select_marker.free()
+	if is_instance_valid(preview): preview.free()
+	for provider: Node in prey_groups:
+		if is_instance_valid(provider): provider.free()
+	if is_instance_valid(hunting): hunting.free()
+	for node: Node in retired.objects_root.get_children():
+		var id := str(node.get_meta("id",""))
+		if not MobConfig.instance_species(id,region).is_empty():
+			retired.objects.erase(id)
+			node.free()
+	retired.object_revision+=1
+	retired.mob_step_reservations.clear()
+	retired.rebuild_navigation()
+	retired.set_pick_enabled(false)
+	if is_instance_valid(retired.vegetation): retired.vegetation.reset_contacts()
+	retired.prepared_branches=state().get("branches",[]).duplicate(true)
+	retired.static_ready=true
+	return retired
 
 func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true,page: Vector2i=Vector2i.ZERO,prepared_world: World=null) -> void:
+	var prepared_static := is_instance_valid(prepared_world) and prepared_world.static_ready
+	var same_layer := prepared_static and ready_world and next==region and preserve_population
+	var old_page := active_sector
+	var retired: World=null
 	if preserve_population and ready_world and not legacy_generation:
 		state()["mob_state"]=capture_mob_state()
 	stream_epoch+=1
 	if prepared_world==sector_preview: sector_preview=null
 	discard_preview()
+	if same_layer: retired=retire_active_page()
 	queued_cross=Vector2i.ZERO
 	cross_target=Vector2i(999,999)
+	seam_direction=Vector2i.ZERO; seam_after=Vector2i(999,999)
 	ready_world = false
 	player_path_token=-1
 	player_targets.clear()
@@ -248,7 +288,7 @@ func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true,
 	enemy_route.clear()
 	enemy_repath = 0.0
 	enemy_nav_revision = -1
-	if is_instance_valid(world):
+	if is_instance_valid(world) and world!=retired:
 		world.free()
 	region = next
 	active_sector=Vector2i.ZERO if legacy_generation else page
@@ -258,85 +298,87 @@ func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true,
 		world=prepared_world
 		world.position=Vector3.ZERO
 		world.enable_viewer()
+		world.set_pick_enabled(true)
 	else:
 		world = World.new()
 		add_child(world)
 		world.setup(SEED + (71 if next == "cave" else 0), next == "cave", state()["edits"], legacy_generation,active_sector)
 	select_marker = make_marker(Color(1.0,0.8,0.18,0.7))
 	select_marker.hide()
-	for child: Node in player.get_children():
-		child.free()
-	player_visual = Node3D.new()
-	player.add_child(player_visual)
-	player_character = null
-	ambient=AmbientDirector.new()
-	ambient_threat=false
-	ambient_threat_yaw=NAN
-	ambient_heard=0.0
-	ambient_step_distance=0.0
-	ambient_water_weight=0.0
-	ambient_water_time=0.0
-	build_visual_time=-1.0
-	hurt_visual_time=-1.0
-	death_visual_time=-1.0
-	death_visual_done=false
-	death_start_q.clear()
-	if legacy_generation:
-		# Minimal recognisable TAMU core, not final character art.
-		var sphere := SphereMesh.new()
-		sphere.radius = 0.38
-		sphere.height = 0.76
-		sphere.radial_segments = 12
-		sphere.rings = 6
-		var mesh := MeshInstance3D.new()
-		mesh.mesh = sphere
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color("#53616a")
-		mat.roughness = 0.65
-		mesh.material_override = mat
-		mesh.position.y = 0.8
-		player_visual.add_child(mesh)
-		var core := MeshInstance3D.new()
-		var inner := SphereMesh.new()
-		inner.radius=0.24
-		inner.height=0.48
-		inner.radial_segments=12
-		inner.rings=6
-		core.mesh=inner
-		var glow := StandardMaterial3D.new()
-		glow.albedo_color=Color("#67d9dd")
-		glow.emission_enabled=true
-		glow.emission=Color("#3ebbc9")
-		glow.emission_energy_multiplier=0.65
-		core.material_override=glow
-		core.position=Vector3(0.23,0.89,0.23)
-		player_visual.add_child(core)
+	if not same_layer:
+		for child: Node in player.get_children():
+			child.free()
+		player_visual = Node3D.new()
+		player.add_child(player_visual)
+		player_character = null
+		ambient=AmbientDirector.new()
+		ambient_threat=false
+		ambient_threat_yaw=NAN
+		ambient_heard=0.0
+		ambient_step_distance=0.0
+		ambient_water_weight=0.0
+		ambient_water_time=0.0
+		build_visual_time=-1.0
+		hurt_visual_time=-1.0
+		death_visual_time=-1.0
+		death_visual_done=false
+		death_start_q.clear()
+		if legacy_generation:
+			# Minimal recognisable TAMU core, not final character art.
+			var sphere := SphereMesh.new()
+			sphere.radius = 0.38
+			sphere.height = 0.76
+			sphere.radial_segments = 12
+			sphere.rings = 6
+			var mesh := MeshInstance3D.new()
+			mesh.mesh = sphere
+			var mat := StandardMaterial3D.new()
+			mat.albedo_color = Color("#53616a")
+			mat.roughness = 0.65
+			mesh.material_override = mat
+			mesh.position.y = 0.8
+			player_visual.add_child(mesh)
+			var core := MeshInstance3D.new()
+			var inner := SphereMesh.new()
+			inner.radius=0.24
+			inner.height=0.48
+			inner.radial_segments=12
+			inner.rings=6
+			core.mesh=inner
+			var glow := StandardMaterial3D.new()
+			glow.albedo_color=Color("#67d9dd")
+			glow.emission_enabled=true
+			glow.emission=Color("#3ebbc9")
+			glow.emission_energy_multiplier=0.65
+			core.material_override=glow
+			core.position=Vector3(0.23,0.89,0.23)
+			player_visual.add_child(core)
+		else:
+			player_character = CharacterVisual.new()
+			player_visual.add_child(player_character)
+			Appearance.apply(player_character.rig,character_appearance)
+		if next=="cave" and not legacy_generation:
+			var lamp := OmniLight3D.new()
+			lamp.light_color=Color("#d2deea")
+			lamp.light_energy=0.7
+			lamp.omni_range=6.0
+			lamp.position.y=1.3
+			lamp.shadow_enabled=false
+			player_visual.add_child(lamp)
+	if prepared_static:
+		if next=="surface" and not state().has("branches"): state()["branches"]=world.prepared_branches.duplicate(true)
+		populate_enemy()
 	else:
-		player_character = CharacterVisual.new()
-		player_visual.add_child(player_character)
-		Appearance.apply(player_character.rig,character_appearance)
-	if next=="cave" and not legacy_generation:
-		var lamp := OmniLight3D.new()
-		lamp.light_color=Color("#d2deea")
-		lamp.light_energy=0.7
-		lamp.omni_range=6.0
-		lamp.position.y=1.3
-		lamp.shadow_enabled=false
-		player_visual.add_child(lamp)
-	populate()
-	for value: Variant in state()["placed"]:
-		world.add_structure(String(value["id"]), String(value["kind"]), Vector2i(int(value["x"]),int(value["z"])), int(value["rotation"]))
-	if next=="surface":
-		# Existing branch positions remain protected while fallen trees are placed.
-		var held: Array[Vector2i] = []
-		for record: Dictionary in state().get("branches",[]):
-			var p := Vector2i(int(record["x"]),int(record["z"]))
-			if not state()["removed"].has(record["id"]) and not world.reserved.has(p):
-				world.reserved[p]=record["id"]
-				held.append(p)
-		populate_fallen(spawn)
-		for p: Vector2i in held: world.reserved.erase(p)
-		populate_branches()
+		populate()
+		world.batch_static=true
+		for value: Variant in state()["placed"]:
+			world.add_structure(String(value["id"]), String(value["kind"]), Vector2i(int(value["x"]),int(value["z"])), int(value["rotation"]))
+		world.batch_static=false
+		if next=="surface":
+			var held := hold_saved_branches(world,state())
+			populate_fallen(spawn)
+			for p: Vector2i in held: world.reserved.erase(p)
+			populate_branches()
 	if not world.passable(spawn):
 		spawn = Vector2i.ZERO
 	player.position = world.center(spawn)
@@ -369,9 +411,16 @@ func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true,
 			if MobConfig.is_birth_id(id) and MobConfig.instance_species(id,region)=="core:iz_avcisi": hunting.spawn_c05(state()["removed"],population_anchor,0,{},id)
 	setup_mob_runtime()
 	world.rebuild_navigation()
-	world.rebuild_decor()
-	if VoxelTrees.baked.size()==VoxelTrees.BAKE_FAMILIES.size():
-		world.refresh_tree_impostors()
+	if not prepared_static:
+		world.rebuild_decor()
+		if VoxelTrees.baked.size()==VoxelTrees.BAKE_FAMILIES.size(): world.refresh_tree_impostors()
+	world.static_ready=true
+	if is_instance_valid(retired):
+		var relative := old_page-active_sector
+		retired.position=Vector3(relative.x,0,relative.y)*S.SECTOR_METRES
+		sector_preview=retired; preview_sector=old_page
+		preview_build_stage=7
+		world.neighbor=retired; world.neighbor_direction=relative
 	camera_follow()
 	ready_world = true
 	apply_lighting()
@@ -403,33 +452,41 @@ func create_prey_groups(spawn: Vector2i,saved_actors: Variant) -> void:
 				elif species=="core:kabuk_sirti": armored_wildlife=provider as KabukSirtiPopulation
 
 func populate() -> void:
+	populate_start_resources(world,state(),region)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = world.sector_seed
+	rng.seed=world.sector_seed
+	for i: int in range(95): populate_random_resource(world,state(),region,rng,i)
+	populate_enemy()
+
+func populate_start_resources(target: World,page_record: Dictionary,layer: String) -> void:
 	var fixed := [[Vector2i(2,0),"tree"],[Vector2i(0,3),"stone"],[Vector2i(-3,0),"berry"],[Vector2i(0,-3),"chest"],[Vector2i(5,0),"portal"]]
-	if region == "cave":
+	if layer == "cave":
 		fixed = [[Vector2i(2,0),"stone"],[Vector2i(0,3),"stone"],[Vector2i(-3,0),"portal"]]
-	if active_sector==Vector2i.ZERO:
+	if target.sector==Vector2i.ZERO:
 		for entry: Array in fixed:
-			spawn_resource(entry[0], entry[1])
+			spawn_resource_in(target,page_record,layer,entry[0], entry[1])
 	# Starter resources and portal exist only in the original page.
-	if region == "surface" and active_sector==Vector2i.ZERO:
+	if layer == "surface" and target.sector==Vector2i.ZERO:
 		var candidates: Array[Vector2i] = [Vector2i(-2,-2),Vector2i(3,-2),Vector2i(-3,2),Vector2i(2,3),Vector2i(-4,1),Vector2i(4,-1),Vector2i(-4,-2),Vector2i(3,4),Vector2i(4,-3),Vector2i(-4,3)]
 		var starter: Array = [["tree","pine"],["tree","oak"],["stone","rock_v2_small"]]
-		if not legacy_generation: starter.append_array([["tree","pine"],["tree","oak"]])
+		if not target.generator.legacy: starter.append_array([["tree","pine"],["tree","oak"]])
 		for entry: Array in starter:
 			for p: Vector2i in candidates:
-				if not world.passable(p) or not world.dry(p) or world.occupied.has(p): continue
-				spawn_resource(p,str(entry[0]),str(entry[1]))
+				if not target.passable(p) or not target.dry(p) or target.occupied.has(p): continue
+				spawn_resource_in(target,page_record,layer,p,str(entry[0]),str(entry[1]))
 				candidates.erase(p)
 				break
-	for i: int in range(95):
-		var p := Vector2i(rng.randi_range(-34,34),rng.randi_range(-34,34))
-		if (active_sector==Vector2i.ZERO and p.length() < 7) or not world.passable(p) or not world.dry(p) or (not world.cave and world.generator.surface_type(S.nav_sample(p),world.base_height_at(p))==7):
-			continue
-		var kind := "stone" if region == "cave" or i % 4 == 0 else ("berry" if i % 5 == 0 else "tree")
-		if not legacy_generation and kind!="stone" and not world.generator.surface_type(S.nav_sample(p),world.base_height_at(p)) in [1,6,8,22,24]: continue
-		if not legacy_generation and kind=="stone" and i%3!=0: continue
-		spawn_resource(p, kind)
+
+func populate_random_resource(target: World,page_record: Dictionary,layer: String,rng: RandomNumberGenerator,i: int) -> void:
+	var p := Vector2i(rng.randi_range(-34,34),rng.randi_range(-34,34))
+	if (target.sector==Vector2i.ZERO and p.length() < 7) or not target.passable(p) or not target.dry(p) or (not target.cave and target.generator.surface_type(S.nav_sample(p),target.base_height_at(p))==7):
+		return
+	var kind := "stone" if layer == "cave" or i % 4 == 0 else ("berry" if i % 5 == 0 else "tree")
+	if not target.generator.legacy and kind!="stone" and not target.generator.surface_type(S.nav_sample(p),target.base_height_at(p)) in [1,6,8,22,24]: return
+	if not target.generator.legacy and kind=="stone" and i%3!=0: return
+	spawn_resource_in(target,page_record,layer,p, kind)
+
+func populate_enemy() -> void:
 	var enemy_id := MobConfig.initial_id("core:legacy_enemy",0,region)
 	enemy_hp = MobConfig.ENEMY_HEALTH
 	enemy_mode = "roam"
@@ -456,11 +513,12 @@ func restore_saved_enemy() -> void:
 
 # Four independent persistent slots, generated after existing resources/buildings.
 # A harvested slot never respawns; no standing-tree IDs or save schema change.
-func populate_fallen(protected: Vector2i) -> void:
+func populate_fallen(protected: Vector2i,target: World=null,page_record: Dictionary={},first: int=0,last: int=4) -> void:
+	if target==null: target=world; page_record=state()
 	var anchors: Array[Vector2i] = [Vector2i(-9,-8),Vector2i(9,-8),Vector2i(-9,8),Vector2i(9,8)]
-	for slot: int in range(anchors.size()):
+	for slot: int in range(first,mini(last,anchors.size())):
 		var id := "surface:fallen_tree:%d" % slot
-		if state()["removed"].has(id): continue
+		if page_record["removed"].has(id): continue
 		var anchor := anchors[slot]
 		var species: String = ["oak","pine","birch","willow"][slot]
 		var family := VoxelTrees.Hybrid.variant(anchor,species)
@@ -475,9 +533,9 @@ func populate_fallen(protected: Vector2i) -> void:
 			for dx: int in [0,-1,1,-2,2,-3,3]:
 				for dz: int in [0,-1,1,-2,2,-3,3]:
 					var p := anchor+Vector2i(dx,dz)
-					var layout := world.fallen_layout(p,columns,protected)
+					var layout := target.fallen_layout(p,columns,protected)
 					if layout.is_empty(): continue
-					world.spawn_fallen(id,p,family,turn,layout)
+					target.spawn_fallen(id,p,family,turn,layout)
 					placed=true
 					break
 				if placed: break
@@ -485,13 +543,14 @@ func populate_fallen(protected: Vector2i) -> void:
 
 # Persistent branch placements are initialized once per surface save, after
 # all trees/buildings. Harvesting the parent does not delete loose branches.
-func populate_branches() -> void:
-	if state().has("branches"):
-		for record: Dictionary in state()["branches"]:
-			if not state()["removed"].has(record["id"]): world.spawn_branch(record)
+func populate_branches(target: World=null,page_record: Dictionary={}) -> void:
+	if target==null: target=world; page_record=state()
+	if page_record.has("branches"):
+		for record: Dictionary in page_record["branches"]:
+			if not page_record["removed"].has(record["id"]): target.spawn_branch(record)
 		return
 	var records: Array = []
-	var parents: Array = world.objects.values()
+	var parents: Array = target.objects.values()
 	# Fallen trees get first choice of nearby patches; standing trees are sparse.
 	parents.sort_custom(func(a: Node3D,b: Node3D):
 		if a.has_meta("fallen_source")!=b.has_meta("fallen_source"): return a.has_meta("fallen_source")
@@ -511,7 +570,7 @@ func populate_branches() -> void:
 					var delta := Vector2i(dx,dz)
 					if delta.length_squared()<1 or delta.length_squared()>5: continue
 					var q := base+delta
-					if q.length()<3.5 or not world.inside(q) or options.has(q): continue
+					if q.length()<3.5 or not target.inside(q) or options.has(q): continue
 					options.append(q)
 		options.sort_custom(func(a: Vector2i,b: Vector2i):
 			var da := 1000
@@ -526,19 +585,30 @@ func populate_branches() -> void:
 			return a.x<b.x if a.x!=b.x else a.y<b.y)
 		var count := 0
 		for q: Vector2i in options:
-			if not world.branch_site(q): continue
+			if not target.branch_site(q): continue
 			var style := posmod(q.x*19+q.y*31,2)
 			var record := {"id":"surface:branch:%d:%d" % [q.x,q.y],"x":q.x,"z":q.y,"family":family,"style":style,"turn":posmod(q.x*23+q.y*41,8),"parent":parent}
-			if world.spawn_branch(record)==null: continue
+			if target.spawn_branch(record)==null: continue
 			records.append(record)
 			count+=1
 			if count>=(3 if fallen else 1): break
-	state()["branches"]=records
+	page_record["branches"]=records
 
 func spawn_resource(p: Vector2i, kind: String, family_override: String = "") -> void:
-	var id := "%s:%s:%d:%d" % [region,kind,p.x,p.y]
-	if not state()["removed"].has(id) and not world.occupied.has(p) and world.inside(p) and world.dry(p):
-		world.spawn_object(id,kind,p,true,family_override)
+	spawn_resource_in(world,state(),region,p,kind,family_override)
+
+func spawn_resource_in(target: World,page_record: Dictionary,layer: String,p: Vector2i,kind: String,family_override: String="") -> void:
+	var id := "%s:%s:%d:%d"%[layer,kind,p.x,p.y]
+	if not page_record["removed"].has(id) and not target.occupied.has(p) and target.inside(p) and target.dry(p):
+		target.spawn_object(id,kind,p,true,family_override)
+
+func hold_saved_branches(target: World,page_record: Dictionary) -> Array[Vector2i]:
+	var held: Array[Vector2i]=[]
+	for record: Dictionary in page_record.get("branches",[]):
+		var p := Vector2i(int(record["x"]),int(record["z"]))
+		if not page_record["removed"].has(record["id"]) and not target.reserved.has(p):
+			target.reserved[p]=record["id"]; held.append(p)
+	return held
 
 # Reset only on spawn/load/region changes, not when the impostor bake completes.
 func region_camera_offset() -> Vector3:
@@ -1289,7 +1359,7 @@ func award_xp(amount: int) -> void:
 	stat_points += floori(float(xp) / 25.0) - int(old)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not ready_world or paused_game or death:
+	if not ready_world or paused_game or death or seam_direction!=Vector2i.ZERO:
 		return
 	var screen := Vector2.ZERO
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -1404,7 +1474,7 @@ func _physics_process(delta: float) -> void:
 			current_edge.append(route[0])
 		cancel_player_path()
 		route=current_edge
-	if input!=Vector2i.ZERO and queued_cross!=Vector2i.ZERO:
+	if input!=Vector2i.ZERO and queued_cross!=Vector2i.ZERO and seam_direction==Vector2i.ZERO:
 		queued_cross=Vector2i.ZERO; cross_target=Vector2i(999,999)
 	accept_player_path()
 	advance_player(delta,input)
@@ -1449,6 +1519,9 @@ func _physics_process(delta: float) -> void:
 # Consume time, including the remainder after each waypoint, so cell borders
 # do not insert a one-tick pause. Navigation and terrain contact stay authoritative.
 func advance_player(delta: float, input: Vector2i) -> void:
+	if seam_direction!=Vector2i.ZERO:
+		advance_seam(delta)
+		return
 	var remaining := delta
 	var old_cell := world.player_cell
 	while remaining > 0.000001:
@@ -1459,10 +1532,14 @@ func advance_player(delta: float, input: Vector2i) -> void:
 				harvest.clear()
 			elif not legacy_generation and not S.valid_nav(to):
 				var d := boundary_direction(to)
-				if d!=Vector2i.ZERO and try_cross_sector(d): return
+				if d!=Vector2i.ZERO and try_cross_sector(d):
+					advance_seam(remaining)
+					return
 		if route.is_empty():
 			if queued_cross!=Vector2i.ZERO and player_path_token<0:
-				if try_cross_sector(queued_cross): return
+				if try_cross_sector(queued_cross):
+					advance_seam(remaining)
+					return
 			break
 		var next := Vector2i(route[0])
 		if not world.can_travel(world.player_cell,next):
@@ -1498,9 +1575,10 @@ func boundary_direction(p: Vector2i) -> Vector2i:
 	return Vector2i.ZERO
 
 func nearest_sector_direction() -> Vector2i:
+	if seam_direction!=Vector2i.ZERO: return seam_direction
 	if queued_cross!=Vector2i.ZERO: return queued_cross
 	var p := world.player_cell
-	var best := 17
+	var best := 29
 	var result := Vector2i.ZERO
 	for d: Vector2i in MobConfig.DIRECTIONS:
 		var gap := S.NAV_HALF-1-p.x if d.x>0 else (p.x+S.NAV_HALF if d.x<0 else (S.NAV_HALF-1-p.y if d.y>0 else p.y+S.NAV_HALF))
@@ -1539,11 +1617,64 @@ func pump_sector_stream() -> void:
 				sector_preview.setup(SEED+(71 if region=="cave" else 0),region=="cave",page_state(region,stream_worker_sector)["edits"],false,stream_worker_sector,prepared,true)
 				preview_sector=stream_worker_sector
 				world.neighbor=sector_preview; world.neighbor_direction=d
+				preview_build_record=page_state(region,preview_sector).duplicate(true)
+				preview_build_rng.seed=sector_preview.sector_seed
+				preview_build_stage=0; preview_build_cursor=0
 				stream_prepared_count+=1
+	if is_instance_valid(sector_preview) and not sector_preview.static_ready: advance_preview_static()
 	var direction := nearest_sector_direction()
 	if direction==Vector2i.ZERO:
 		if is_instance_valid(sector_preview): discard_preview()
 	else: request_sector_preview(direction)
+
+# Static objects are generated ahead of entry. No preview mobs or pick
+# collisions; the active provider registry is still the sole AI authority.
+func advance_preview_static() -> void:
+	var target := sector_preview
+	var began := Time.get_ticks_usec()
+	match preview_build_stage:
+		0:
+			target.batch_static=true
+			populate_start_resources(target,preview_build_record,region)
+			preview_build_stage=1; preview_build_cursor=0
+		1:
+			var count := 0
+			while preview_build_cursor<95 and count<8 and (count==0 or Time.get_ticks_usec()-began<2500):
+				populate_random_resource(target,preview_build_record,region,preview_build_rng,preview_build_cursor)
+				preview_build_cursor+=1; count+=1
+			if preview_build_cursor>=95: preview_build_stage=2; preview_build_cursor=0
+		2:
+			var placed: Array=preview_build_record["placed"]
+			if preview_build_cursor<placed.size():
+				var item: Dictionary=placed[preview_build_cursor]
+				target.add_structure(str(item["id"]),str(item["kind"]),Vector2i(int(item["x"]),int(item["z"])),int(item["rotation"]))
+				preview_build_cursor+=1
+			else:
+				target.batch_static=false
+				preview_held=hold_saved_branches(target,preview_build_record)
+				preview_build_stage=3; preview_build_cursor=0
+		3:
+			if region=="surface" and preview_build_cursor<4:
+				populate_fallen(Vector2i(999,999),target,preview_build_record,preview_build_cursor,preview_build_cursor+1)
+				preview_build_cursor+=1
+			else:
+				for p: Vector2i in preview_held: target.reserved.erase(p)
+				preview_held.clear()
+				preview_build_stage=4
+		4:
+			if region=="surface": populate_branches(target,preview_build_record)
+			target.prepared_branches=preview_build_record.get("branches",[]).duplicate(true)
+			if VoxelTrees.baked.size()==VoxelTrees.BAKE_FAMILIES.size(): target.refresh_tree_impostors()
+			preview_build_stage=5
+		5:
+			target.rebuild_decor(Vector2i(999,999),0,true)
+			preview_build_stage=6
+		6:
+			if target.advance_decor_build():
+				target.set_pick_enabled(false)
+				target.static_ready=true
+				preview_build_stage=7
+	preview_peak_slice_usec=maxi(preview_peak_slice_usec,Time.get_ticks_usec()-began)
 
 func request_sector_path(outside: Vector2i) -> void:
 	var d := boundary_direction(outside)
@@ -1569,7 +1700,7 @@ func sector_entry_clear(record: Dictionary,p: Vector2i) -> bool:
 	return true
 
 func legal_sector_edge(d: Vector2i) -> bool:
-	if not is_instance_valid(sector_preview) or preview_sector!=active_sector+d: return false
+	if not is_instance_valid(sector_preview) or preview_sector!=active_sector+d or not sector_preview.static_ready: return false
 	var from := world.player_cell
 	var to := from+d-S.SECTOR_WIDTH*d
 	if S.valid_nav(from+d) or not S.valid_nav(to) or not world.passable(from) or not sector_preview.passable(to): return false
@@ -1589,21 +1720,50 @@ func legal_sector_edge(d: Vector2i) -> bool:
 
 func try_cross_sector(d: Vector2i) -> bool:
 	if legacy_generation or not ready_world or absi(d.x)+absi(d.y)!=1 or S.valid_nav(world.player_cell+d) or not S.valid_sector(active_sector+d): return false
-	if not is_instance_valid(sector_preview) or preview_sector!=active_sector+d:
+	if not is_instance_valid(sector_preview) or preview_sector!=active_sector+d or not sector_preview.static_ready:
 		request_sector_preview(d)
 		return false
 	if not legal_sector_edge(d):
 		queued_cross=Vector2i.ZERO; cross_target=Vector2i(999,999)
 		return false
+	seam_direction=d
+	seam_after=cross_target
+	queued_cross=Vector2i.ZERO
+	cross_target=Vector2i(999,999)
+	harvest.clear()
+	return true
+
+# Walk the ordinary 0.8 m edge in real time, including the neighbor's
+# fine terrain support. Rebase only after reaching the next cell center.
+func advance_seam(delta: float) -> void:
+	var d := seam_direction
+	if d==Vector2i.ZERO or not is_instance_valid(sector_preview): return
 	var destination := world.player_cell+d-d*S.SECTOR_WIDTH
-	var after := cross_target
+	var offset := Vector3(d.x,0,d.y)*S.SECTOR_METRES
+	var target := sector_preview.center(destination)+offset
+	var distance := Vector2(player.position.x,player.position.z).distance_to(Vector2(target.x,target.z))
+	var speed := 4.5 if sector_preview.dry(destination) else 2.475
+	if world.swim_profile(player.position).y>=SWIM_DEPTH: speed=SWIM_SPEED
+	var travel := minf(distance,delta*speed)
+	player.position=world.move_on_surface(player.position,target,travel)
+	world.viewer.position=player.position
+	if distance-travel>0.000001: return
+	player.position=target
+	var after := seam_after
 	var page := active_sector+d
 	var next_world := sector_preview
+	var old_camera := camera.position-offset
+	var old_focus := camera_focus-offset
+	var old_motion := motion_previous-offset
+	var old_visual_height := visual_height
 	var started := Time.get_ticks_usec()
 	switch_region(region,destination,true,page,next_world)
 	stream_last_activation_usec=Time.get_ticks_usec()-started
+	camera.position=old_camera
+	camera_focus=old_focus
+	motion_previous=old_motion
+	visual_height=old_visual_height
 	if S.valid_nav(after) and after!=destination: request_player_path([after])
-	return true
 
 func _exit_tree() -> void:
 	if stream_worker!=null:
@@ -1623,6 +1783,7 @@ func apply_lighting() -> void:
 			env.environment.ambient_light_energy=0.32
 	if is_instance_valid(world):
 		world.update_tree_light(daylight,sun.basis)
+	if is_instance_valid(sector_preview): sector_preview.update_tree_light(daylight,sun.basis)
 
 func refresh() -> void:
 	hud.text = "%s | Gün %d %02d:00\nCan %d   Açlık %d   Su %d\nOdun %d  Tahta %d  Taş %d  Meyve %d\nTezgâh %d  | Sv %d XP %d" % ["Mağara" if region=="cave" else "TAMU",clock.day,int(clock.time_of_day*24),hp,needs.hunger,needs.thirst,inventory.count(inventory.bag),inventory.count_item(inventory.bag,&"core:wood_plank"),inventory.count_item(inventory.bag,&"core:stone"),inventory.count_item(inventory.bag,&"tamu:berry"),inventory.count_item(inventory.bag,&"core:workbench"),1+int(xp/25),xp]
@@ -1805,7 +1966,7 @@ func snapshot() -> Dictionary:
 
 func save_game(slot: int = -1) -> Error:
 	if slot<0: slot=3 if legacy_generation else 4
-	if crafting.is_active() or not harvest.is_empty() or not route.is_empty() or player_path_token>=0 or queued_cross!=Vector2i.ZERO:
+	if crafting.is_active() or not harvest.is_empty() or not route.is_empty() or player_path_token>=0 or queued_cross!=Vector2i.ZERO or seam_direction!=Vector2i.ZERO:
 		return ERR_BUSY
 	return SaveManager.save_slot(slot,snapshot(),"TAMU Voxel")
 

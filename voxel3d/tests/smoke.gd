@@ -622,18 +622,25 @@ func verify_sector_stream(game) -> void:
 	var original_base: PackedByteArray=game.world.generator.base_levels
 	var original_id := "surface:tree:2:0"
 	game.state()["removed"][original_id]=true
+	game.world.remove_object(original_id)
+	await process_frame
+	var original_world: World=game.world
 	var edge := Vector2i(39,0)
 	game.world.player_cell=edge; game.player.position=game.world.center(edge)
 	game.request_sector_preview(Vector2i.RIGHT)
 	var deadline := Time.get_ticks_msec()+120000
-	while not is_instance_valid(game.sector_preview) and Time.get_ticks_msec()<deadline:
+	while (not is_instance_valid(game.sector_preview) or not game.sector_preview.static_ready) and Time.get_ticks_msec()<deadline:
 		game.pump_sector_stream()
 		await process_frame
 	check(is_instance_valid(game.sector_preview) and game.preview_sector==Vector2i.RIGHT and game.stream_peak_workers==1,"one asynchronous adjacent terrain worker publishes native preview")
 	if not is_instance_valid(game.sector_preview): return
 	var preview: World=game.sector_preview
 	check(preview.generator.voxel_origin==Vector2i(S.SECTOR_VOXELS,0) and preview.generator.base_levels!=original_base,"neighbor uses distinct global terrain")
-	check(preview.viewer==null and preview.objects.is_empty(),"preview has no gameplay objects or simulation")
+	var preview_only := preview.viewer==null and preview.static_ready
+	for id: String in preview.objects:
+		var body: Node3D=preview.objects[id]
+		if not load("res://voxel3d/mob_config.gd").instance_species(id,"surface").is_empty() or int(body.collision_layer)!=0: preview_only=false
+	check(preview_only,"preview has static resources, no AI or pick collisions")
 	var found := false
 	for z: int in range(-39,40):
 		edge=Vector2i(39,z)
@@ -643,11 +650,25 @@ func verify_sector_stream(game) -> void:
 	if not found: return
 	var destination := Vector2i(-40,edge.y)
 	var global_before: Vector2i=S.global_nav(game.active_sector,edge)
-	check(game.try_cross_sector(Vector2i.RIGHT),"actual game crosses legal sector seam")
+	check(game.try_cross_sector(Vector2i.RIGHT),"actual game begins legal sector seam movement")
+	var travelled := 0.0
+	var previous: Vector2=Vector2(game.player.position.x,game.player.position.z)+Vector2(game.active_sector)*S.SECTOR_METRES
+	var frames := 0
+	var continuous := true
+	while game.active_sector==Vector2i.ZERO and frames<180:
+		game.motion_previous=game.player.position
+		game.advance_player(1.0/60.0,Vector2i.ZERO)
+		var current: Vector2=Vector2(game.player.position.x,game.player.position.z)+Vector2(game.active_sector)*S.SECTOR_METRES
+		var step := previous.distance_to(current)
+		if step>4.5/60.0+0.001: continuous=false
+		travelled+=step; previous=current; frames+=1
+	check(continuous and frames>1 and absf(travelled-S.NAV_M)<0.001,"sector seam is walked at real speed without teleporting")
 	check(game.active_sector==Vector2i.RIGHT and game.world.player_cell==destination and S.global_nav(game.active_sector,destination)==global_before+Vector2i.RIGHT,"global player moves exactly one navigation cell")
+	check(game.sector_preview==original_world and original_world.viewer==null and not original_world.pick_enabled,"previous static world retained behind seam without second AI")
 	check(not game.state()["removed"].has(original_id) and game.regions.surface.removed.has(original_id),"same local IDs isolated by sector")
 	var page_save: Dictionary=JSON.parse_string(JSON.stringify(game.snapshot()))
-	check(page_save["sector"]==[1,0] and page_save["streamed_regions"].has("surface:1:0") and page_save.regions.surface.removed.has(original_id),"snapshot contains active and inactive page state")
+	check(Vector2i(int(page_save["sector"][0]),int(page_save["sector"][1]))==Vector2i.RIGHT,"JSON sector coordinates")
+	check(page_save["streamed_regions"].has("surface:1:0") and page_save["streamed_regions"]["surface:1:0"].has("mob_state") and page_save.regions.surface.removed.has(original_id),"snapshot contains active and inactive page state")
 	var invalid: Dictionary=page_save.duplicate(true)
 	invalid["streamed_regions"]["surface:0001:0"]=invalid["streamed_regions"]["surface:1:0"].duplicate(true)
 	check(game.restore(invalid)==ERR_INVALID_DATA and game.active_sector==Vector2i.RIGHT,"invalid sector key rejected before mutation")
@@ -655,13 +676,18 @@ func verify_sector_stream(game) -> void:
 	game.set_process(false); game.set_physics_process(false); game.paused_game=true
 	game.request_sector_preview(Vector2i.LEFT)
 	deadline=Time.get_ticks_msec()+120000
-	while not is_instance_valid(game.sector_preview) and Time.get_ticks_msec()<deadline:
+	while (not is_instance_valid(game.sector_preview) or not game.sector_preview.static_ready) and Time.get_ticks_msec()<deadline:
 		game.pump_sector_stream()
 		await process_frame
 	check(is_instance_valid(game.sector_preview) and game.preview_sector==Vector2i.ZERO,"return terrain prepared asynchronously")
 	if is_instance_valid(game.sector_preview):
 		game.world.player_cell=destination; game.player.position=game.world.center(destination)
-		check(game.try_cross_sector(Vector2i.LEFT) and game.active_sector==Vector2i.ZERO and game.world.player_cell==edge,"return through same real terrain edge")
+		check(game.try_cross_sector(Vector2i.LEFT),"return starts through same real terrain edge")
+		for frame: int in range(180):
+			if game.active_sector==Vector2i.ZERO: break
+			game.motion_previous=game.player.position
+			game.advance_player(1.0/60.0,Vector2i.ZERO)
+		check(game.active_sector==Vector2i.ZERO and game.world.player_cell==edge,"return completes through same real terrain edge")
 		check(game.state()["removed"].has(original_id) and game.world.generator.base_levels==original_base,"return preserves origin harvest and deterministic terrain")
 		check(game.world.nav_snapshot.is_empty() or game.world.nav_snapshot["base"].size()==S.SECTOR_VOXELS*S.SECTOR_VOXELS,"navigation allocation remains page bounded")
-		print("TAMU_STREAM_PAGE activation_usec=",game.stream_last_activation_usec," prepared=",game.stream_prepared_count," workers=",game.stream_peak_workers)
+		print("TAMU_STREAM_PAGE activation_usec=",game.stream_last_activation_usec," peak_static_slice_usec=",game.preview_peak_slice_usec," prepared=",game.stream_prepared_count," workers=",game.stream_peak_workers)

@@ -51,6 +51,11 @@ var sector := Vector2i.ZERO
 var sector_seed := 20261205
 var neighbor: Node3D
 var neighbor_direction := Vector2i.ZERO
+var static_ready := false
+var prepared_branches: Array=[]
+var pick_enabled := true
+var batch_static := false
+var decoration_base_count := 0
 var water: MeshInstance3D
 var grass_material: ShaderMaterial
 var tree_batch_root: Node3D
@@ -67,6 +72,7 @@ var decoration_count: int = 0
 func setup(seed_number: int, is_cave: bool, delta: Dictionary, legacy: bool = false, page: Vector2i=Vector2i.ZERO, prepared: Dictionary={}, preview_only: bool=false) -> void:
 	seed_value = seed_number
 	sector=page
+	pick_enabled=not preview_only
 	sector_seed=S.sector_seed(seed_number,page)
 	cave = is_cave
 	heights = delta.duplicate(true)
@@ -135,6 +141,15 @@ func enable_viewer() -> void:
 	add_child(viewer)
 	viewer.position = Vector3(0,2,0)
 
+func disable_viewer() -> void:
+	if is_instance_valid(viewer): viewer.free()
+	viewer=null
+
+func set_pick_enabled(enabled: bool) -> void:
+	pick_enabled=enabled
+	for body: Variant in objects.values():
+		if is_instance_valid(body) and body is CollisionObject3D: body.collision_layer=2 if enabled else 0
+
 # Worker prepares immutable generator arrays and water mesh inputs, no Nodes.
 static func prepare_sector(seed_number: int,is_cave: bool,delta: Dictionary,page: Vector2i) -> Dictionary:
 	var gen := Generator.new()
@@ -145,6 +160,9 @@ var wet_columns: int = 0
 var water_quads: int = 0
 
 func fluid_level(p: Vector2i) -> int:
+	if not S.valid_voxel(p) and is_instance_valid(neighbor):
+		var q := p-neighbor_direction*S.SECTOR_VOXELS
+		if S.valid_voxel(q): return int(neighbor.fluid_level(q))
 	return generator.fluid_at(p,voxel_height(p))
 
 # Actual rendered water plane; lava/dry columns never qualify.
@@ -536,7 +554,7 @@ func solid_box(parent: Node3D, size: Vector3, offset: Vector3, color: Color) -> 
 
 func spawn_object(id: String, kind: String, p: Vector2i, block: bool = true, family_override: String = "") -> StaticBody3D:
 	var root := StaticBody3D.new()
-	root.collision_layer = 2
+	root.collision_layer = 2 if pick_enabled else 0
 	root.collision_mask = 0
 	root.set_meta("id", id)
 	root.set_meta("kind", kind)
@@ -621,7 +639,7 @@ func fallen_layout(p: Vector2i, columns: Dictionary, protected: Vector2i) -> Dic
 func spawn_fallen(id: String, p: Vector2i, family: String, turn: int, layout: Dictionary) -> StaticBody3D:
 	if layout.is_empty() or objects.has(id): return null
 	var root := StaticBody3D.new()
-	root.collision_layer=2
+	root.collision_layer=2 if pick_enabled else 0
 	root.collision_mask=0
 	root.set_meta("id",id)
 	root.set_meta("kind","fallen_tree")
@@ -669,7 +687,7 @@ func spawn_branch(record: Dictionary) -> StaticBody3D:
 	var bounds := pose*mesh.get_aabb()
 	if bounds.size.x>S.NAV_M-0.04 or bounds.size.z>S.NAV_M-0.04: return null
 	var root := StaticBody3D.new()
-	root.collision_layer=2
+	root.collision_layer=2 if pick_enabled else 0
 	root.collision_mask=0
 	root.set_meta("id",id)
 	root.set_meta("kind","branch")
@@ -786,11 +804,12 @@ func add_structure(id: String, kind: String, p: Vector2i, rotation_steps: int) -
 					local = Vector2i(local.y, -local.x)
 				occupied[p + local] = id
 				solid_box(root, Vector3(S.NAV_M*0.9, 2.0, S.NAV_M*0.9), Vector3(x*S.NAV_M, 1.0, z*S.NAV_M), Color("#a57a4e"))
-	rebuild_decor(p,1 if kind=="cabin" else 0)
-	rebuild_navigation()
+	if not batch_static:
+		rebuild_decor(p,1 if kind=="cabin" else 0)
+		rebuild_navigation()
 
 ## Noninteractive ground detail is grouped into spatial batches. No physics or per-frame nodes.
-func rebuild_decor(changed: Vector2i = Vector2i(999,999), extent: int = 0) -> void:
+func rebuild_decor(changed: Vector2i = Vector2i(999,999), extent: int = 0, incremental: bool=false) -> void:
 	if cave: return
 	if is_instance_valid(decor_root): decor_root.free()
 	decor_root=Node3D.new()
@@ -826,16 +845,23 @@ func rebuild_decor(changed: Vector2i = Vector2i(999,999), extent: int = 0) -> vo
 		node.multimesh=mm
 		node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		decor_root.add_child(node)
+	decoration_base_count=decoration_count
 	if not generator.legacy:
 		if changed==Vector2i(999,999) or not is_instance_valid(vegetation):
 			if is_instance_valid(vegetation): vegetation.free()
 			vegetation=Vegetation.new()
 			vegetation.name="VegetationB01B02B03"
 			add_child(vegetation)
-			vegetation.build(self)
+			vegetation.build(self,incremental)
 		else:
 			vegetation.rebuild_near(changed,extent)
 		decoration_count+=vegetation.plant_count
+
+func advance_decor_build() -> bool:
+	if not is_instance_valid(vegetation): return true
+	var done := vegetation.advance_build()
+	decoration_count=decoration_base_count+vegetation.plant_count
+	return done
 
 func update_roofs(p: Vector2i) -> void:
 	for value: Variant in roofs.values():

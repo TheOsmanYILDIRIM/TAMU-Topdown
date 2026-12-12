@@ -28,6 +28,7 @@ var tick_accum := 0.0
 var patches := FastNoiseLite.new()
 var palettes := FastNoiseLite.new()
 var world_ref: Variant
+var build_cursor := 100
 
 static func card_mesh(segments: int) -> ArrayMesh:
 	var st := SurfaceTool.new()
@@ -44,7 +45,7 @@ static func card_mesh(segments: int) -> ArrayMesh:
 				st.add_vertex(across*(uv.x-0.5)+Vector3.UP*(1.0-uv.y))
 	return st.commit()
 
-func build(world: Variant) -> void:
+func build(world: Variant,incremental: bool=false) -> void:
 	world_ref = world
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://voxel3d/vegetation.gdshader")
@@ -68,9 +69,24 @@ func build(world: Variant) -> void:
 	patches.frequency=0.19
 	palettes.seed=world.seed_value+272
 	palettes.frequency=0.075
-	for z: int in range(-5,5):
-		for x: int in range(-5,5):
-			build_region(Vector2i(x,z))
+	build_cursor=0
+	if not incremental:
+		while not advance_build(100,1000000000): pass
+
+# Spatial batches are published under a small per-frame budget. A single
+# region is the minimum work unit and no expensive loop is run on activation.
+func advance_build(max_regions: int=3,budget_usec: int=2500) -> bool:
+	var began := Time.get_ticks_usec()
+	var built := 0
+	while build_cursor<100 and built<max_regions and (built==0 or Time.get_ticks_usec()-began<budget_usec):
+		var p := Vector2i(build_cursor%10-5,int(build_cursor/10)-5)
+		build_region(p)
+		build_cursor+=1; built+=1
+	return build_cursor>=100
+
+func reset_contacts() -> void:
+	for key: Vector2i in active_keys.duplicate(): release(key)
+	previous.clear()
 
 func make_batch(mesh: Mesh, count: int, custom: bool) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
