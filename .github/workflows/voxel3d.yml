@@ -71,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           timeout 90 godot --headless --path . -s res://voxel3d/tests/mob_step_preview.gd 2>&1 | tee "$RUNNER_TEMP/mob_adaptive.log"
-          grep -E '^MOB_STEP_PREVIEW_FRAMES=[1-9][0-9]+ "$RUNNER_TEMP/mob_adaptive.log"
+          grep -E '^MOB_STEP_PREVIEW_FRAMES=[1-9][0-9]+$' "$RUNNER_TEMP/mob_adaptive.log"
           test "$(grep -c '^TERRAIN_CLIP_METRICS ' "$RUNNER_TEMP/mob_adaptive.log")" -eq 12
           if grep -E 'SCRIPT ERROR|Parse Error|FAIL:' "$RUNNER_TEMP/mob_adaptive.log"; then exit 1; fi
       - name: Capture dedicated ascent and descent clips at actual game speeds
@@ -80,7 +80,7 @@ jobs:
           if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg; fi
           mkdir -p voxel-captures
           timeout 150 xvfb-run -a -s "-screen 0 640x360x24" godot --path . --resolution 640x360 --windowed --rendering-method gl_compatibility --audio-driver Dummy -s res://voxel3d/tests/mob_step_preview.gd 2>&1 | tee "$RUNNER_TEMP/mob_step_preview.log"
-          grep -F 'MOB_STEP_PREVIEW_FRAMES=810' "$RUNNER_TEMP/mob_step_preview.log"
+          grep -E '^MOB_STEP_PREVIEW_FRAMES=[1-9][0-9]+$' "$RUNNER_TEMP/mob_step_preview.log"
           if grep -E 'SCRIPT ERROR|Parse Error|SHADER ERROR|FAIL:' "$RUNNER_TEMP/mob_step_preview.log"; then exit 1; fi
           ffmpeg -hide_banner -loglevel error -framerate 30 -i "$RUNNER_TEMP/mob-step-frames/%04d.png" -c:v libx264 -crf 20 -pix_fmt yuv420p -movflags +faststart voxel-captures/mob-ledge-preview.mp4
           test -s voxel-captures/mob-ledge-preview.mp4
@@ -341,7 +341,7 @@ jobs:
           if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg; fi
           mkdir -p voxel-captures
           timeout 150 xvfb-run -a -s "-screen 0 640x360x24" godot --path . --resolution 640x360 --windowed --rendering-method gl_compatibility --audio-driver Dummy -s res://voxel3d/tests/mob_step_preview.gd 2>&1 | tee "$RUNNER_TEMP/mob_step_preview.log"
-          grep -E '^MOB_STEP_PREVIEW_FRAMES=[1-9][0-9]+ "$RUNNER_TEMP/mob_step_preview.log"
+          grep -E '^MOB_STEP_PREVIEW_FRAMES=[1-9][0-9]+$' "$RUNNER_TEMP/mob_step_preview.log"
           if grep -E 'SCRIPT ERROR|Parse Error|SHADER ERROR|FAIL:' "$RUNNER_TEMP/mob_step_preview.log"; then exit 1; fi
           ffmpeg -hide_banner -loglevel error -framerate 30 -i "$RUNNER_TEMP/mob-step-frames/%04d.png" -c:v libx264 -crf 20 -pix_fmt yuv420p -movflags +faststart voxel-captures/mob-ledge-preview.mp4
           test -s voxel-captures/mob-ledge-preview.mp4

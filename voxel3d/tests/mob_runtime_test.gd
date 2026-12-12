@@ -65,6 +65,7 @@ func run() -> void:
 		check(constants.get("TERRAIN_CLIPS",[])==["step_up","step_down"],"required ascent/descent contract "+species)
 		var model: Variant=script.new()
 		check(model.has_method("terrain_pose"),"distance-keyed terrain clip sampler "+species)
+		root.add_child(model)
 		model.free()
 	check(C.initial_id("core:woodland_deer",1)=="surface:woodland_deer:1","stable deer ID")
 	check(C.initial_id("core:kabuk_sirti",4)=="surface:kabuk_sirti:4","stable armored ID")
