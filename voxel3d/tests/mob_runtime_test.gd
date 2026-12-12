@@ -161,6 +161,11 @@ func run() -> void:
 	check(not R.terrain_edge(terrain,origin,east,"core:woodland_deer",terrain_runtime),"unapproved 20cm step remains gated")
 	terrain.heights.clear(); terrain.nav_revision+=1
 	check(R.terrain_edge(terrain,origin,east,"core:woodland_deer",terrain_runtime),"terrain revision restores legal edge")
+	var diagonal := Vector2i(1,1)
+	terrain.wet[east]=true; terrain.nav_revision+=1
+	check(not R.terrain_edge(terrain,origin,diagonal,"core:iz_avcisi",terrain_runtime),"HPA diagonal cannot cut a wet corner")
+	terrain.wet.clear(); terrain.nav_revision+=1
+	check(R.terrain_edge(terrain,origin,diagonal,"core:iz_avcisi",terrain_runtime),"legal dry diagonal restored")
 	var reservation_actor := actor(Vector3(1,0,0),east)
 	reservation_actor["body"].set_meta("species_id",&"core:kabuk_sirti")
 	reservation_actor["target"]=Vector2i(2,0)
@@ -171,6 +176,8 @@ func run() -> void:
 	check(terrain_runtime.mob_occupied(terrain,Vector2i(3,1),"core:iz_avcisi","") and not terrain_runtime.mob_occupied(terrain,Vector2i(3,1),"core:iz_avcisi","wide"),"shared route clearance and self exclusion")
 	reservation_actor["route"].clear(); reservation_actor["target"]=east
 	check(not terrain_runtime.mob_occupied(terrain,Vector2i(3,1),"core:iz_avcisi",""),"reservation changes visible in same tick")
+	check(terrain_runtime.mob_occupied(terrain,Vector2i(3,0),"core:kabuk_sirti",""),"two wide footprints reserve summed clearance")
+	check(not terrain_runtime.mob_edge_clear(terrain,Vector2i(3,-1),Vector2i(2,0),"core:iz_avcisi",""),"moving diagonal rejects live footprint")
 	reservation_actor["body"].queue_free()
 	terrain.objects.clear(); terrain_runtime=R.new()
 	terrain_runtime.begin_step(0.0,Vector3.ZERO)

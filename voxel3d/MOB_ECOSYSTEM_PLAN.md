@@ -128,6 +128,8 @@ Kabul: eski gameplay/save korunur; kayıt ve nüfus işlemleri merkezi; sabit t�
 
 **A3 yakın arazi prototipi:** `725979d` [48982193357](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48982193357) gerçek Godot import/headless kapısı başarılı. Geyiğin mevcut analitik bacak IK'si ve onaylı mesh'i kullanılarak dört gerçek toynak örnekli yumuşak görsel gövde desteği eklendi; fiziksel hücre ve mesh geometri değişmedi. 20 cm çıkış/iniş, 30/60 Hz, gerçek kemik dönüşümleri ve toynak köşe ölçümü (reach error, penetration, root speed) loglanır. Yalnız sonlu değer/gövde hızı/son konum kontrolü bu prototip kapısıdır; pati kalitesi metrikleri görülmeden kabul edilmez. Canlı profil henüz düz; Kabuk Sırtı baked mesh ve İz Avcısı ayrı IK doğrulaması açık. HPA commit ve bu commit CI ayrı doğrulanacak.
 
+**A3 devam — çapraz güvenlik ve rig ölçümü:** `b170632` [48982448864](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48982448864) ve `3aac8ee` [48982576933](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48982576933) gerçek Godot import/headless adımları başarılı. HPA'nın çapraz kenarları iki yan hücrenin tür/su/basamak ve canlı rezervasyon kapısından geçer; iki geniş footprint toplam yarıçapı kullanır. Yeni C05 30/60 Hz çıkış/iniş teşhisi gerçek skin pati vertex'lerini, reach ve anchor sapmasını ölçer. Kabuk Sırtı baked shader örneklenmiş destek ayaklarının basamağı iki yükseklikte tuttuğu kareleri ölçer; bu gerçek bağımsız bacak IK değildir. Yeni testler ve tüm ölçüm değerlerinin logdan geri okunması açık. Canlı düz profil korunur.
+
 Kabul: mevcut animasyon ve düz zemin kalitesi gerilemez; geçersiz hücreye giriş olmaz; kullanıcı onaylı yeni arazi hareketi.
 
 ## 4. Doğal ekosistem ve yaşam döngüsü

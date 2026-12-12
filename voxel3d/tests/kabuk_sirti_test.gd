@@ -30,6 +30,26 @@ func run() -> void:
 	for name: String in ["turn_left","turn_right"]:
 		for i: int in range(90): a.advance(1.0/60.0,name,1.0)
 		check(a.clip==name and a.current.x>=479.0 and a.current.y<525.0,"turn clip "+name)
+	# Baked shader has no independent leg correction. Measure the mismatch
+	# when its exact sampled support feet straddle a one-voxel ledge.
+	var step_visual := Visual.new(); root.add_child(step_visual)
+	var split_frames := 0; var peak_relief := 0.0
+	var at := Vector3(0,0,-1.1)
+	for frame: int in range(360):
+		var distance := 0.45/60.0
+		at.z+=distance
+		step_visual.advance_motion(1.0/60.0,"walk",distance,0.0)
+		var low := INF; var high := -INF; var supports := 0
+		for leg: int in range(4):
+			if not step_visual.foot_supported(leg): continue
+			var p := at+step_visual.foot_centre(leg)
+			var ground := 0.2 if p.z>=0.0 else 0.0
+			low=minf(low,ground); high=maxf(high,ground); supports+=1
+		if supports>=2 and high>low:
+			split_frames+=1; peak_relief=maxf(peak_relief,high-low)
+	print("KABUK_STEP_METRICS ",JSON.stringify({"split_support_frames":split_frames,"peak_ground_relief":peak_relief}))
+	check(split_frames>0 and is_equal_approx(peak_relief,0.2),"baked support feet straddle a 20cm ledge; flat-only gate required")
+	step_visual.queue_free()
 	a.detach_plate(3); check(a.broken_mask==8,"individual plate mask")
 	var world := World.new(); root.add_child(world); world.setup(20261205,false,{},false)
 	var population := Population.new(); population.name="KabukSirtiPopulation"; world.add_child(population); var removed := {}; population.setup(world,removed,Vector2i.ZERO,20261205)

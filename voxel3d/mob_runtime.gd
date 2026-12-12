@@ -561,9 +561,20 @@ static func probe_terrain_site(world: Node,p: Vector2i,profile: Dictionary,runti
 
 static func terrain_edge(world: Node,a: Vector2i,b: Vector2i,species: String,runtime: RefCounted=null) -> bool:
 	var profile := C.movement_profile(species)
-	if a==b or maxi(absi(a.x-b.x),absi(a.y-b.y))!=1: return false
+	var delta := b-a
+	if a==b or maxi(absi(delta.x),absi(delta.y))!=1: return false
 	if not terrain_site(world,b,species,runtime): return false
-	if absi(int(world.height_at(a))-int(world.height_at(b)))>int(profile["max_step"]): return false
+	var step := int(profile["max_step"])
+	var start_height: int=world.height_at(a)
+	var end_height: int=world.height_at(b)
+	if absi(start_height-end_height)>step: return false
+	# HPA can return diagonals. Both side corridors must also satisfy the
+	# species footprint, dryness and step profile, not just player nav.
+	if delta.x!=0 and delta.y!=0:
+		for side: Vector2i in [a+Vector2i(delta.x,0),a+Vector2i(0,delta.y)]:
+			if not terrain_site(world,side,species,runtime): return false
+			var h: int=world.height_at(side)
+			if absi(h-start_height)>step or absi(h-end_height)>step: return false
 	# Existing navigation validates the fine columns along the edge. The
 	# approved flat-ground profiles additionally require the destination
 	# footprint to be level. Keep player HPA and its cache independent.
@@ -591,7 +602,7 @@ func mob_occupied(world: Node,p: Vector2i,species: String,except: String) -> boo
 				var body: Variant=actor.get("body")
 				if not is_instance_valid(body): continue
 				var other_species := str(body.get_meta("species_id",""))
-				var clearance := maxi(radius,int(C.movement_profile(other_species)["radius"]))
+				var clearance := radius+int(C.movement_profile(other_species)["radius"])
 				if within_cells(p,body.get_meta("cell",Vector2i(999,999)),clearance): return true
 				var target: Variant=actor.get("target")
 				if target is Vector2i and within_cells(p,target,clearance): return true
@@ -602,6 +613,15 @@ func mob_occupied(world: Node,p: Vector2i,species: String,except: String) -> boo
 					for q: Vector2i in actor["route"]:
 						if within_cells(p,q,clearance): return true
 	return false
+
+# Dynamic corners must remain clear even when a path worker returned a
+# valid static diagonal earlier. Check immediately before entering an edge.
+func mob_edge_clear(world: Node,a: Vector2i,b: Vector2i,species: String,id: String) -> bool:
+	if not terrain_edge(world,a,b,species,self) or mob_occupied(world,b,species,id): return false
+	var delta := b-a
+	if delta.x!=0 and delta.y!=0:
+		return not mob_occupied(world,a+Vector2i(delta.x,0),species,id) and not mob_occupied(world,a+Vector2i(0,delta.y),species,id)
+	return true
 
 # A rare detour uses the existing async HPA worker pool and global request
 # budget. It supplies only a short, species-validated prefix; never a second
@@ -632,7 +652,7 @@ func detour_next(world: Node,id: String,a: Dictionary,species: String,goal: Vect
 			cancel_detour(world,id,a)
 			return cell
 		var next: Vector2i=route[0]
-		if not terrain_edge(world,cell,next,species,self) or mob_occupied(world,next,species,id):
+		if not mob_edge_clear(world,cell,next,species,id):
 			cancel_detour(world,id,a)
 			return cell
 		route.pop_front()

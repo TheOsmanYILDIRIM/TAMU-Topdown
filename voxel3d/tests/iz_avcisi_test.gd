@@ -10,6 +10,45 @@ func check(ok: bool,label: String) -> void:
 	else: failures+=1; push_error("FAIL: "+label)
 func _initialize() -> void: call_deferred("run")
 func floor_at(_p: Vector3) -> float: return 0.0
+
+func step_floor(p: Vector3) -> float:
+	return 0.2 if p.z>=0.0 else 0.0
+
+# Compare actual paw vertices against the candidate 20 cm ledge, not merely
+# bone origins. This is diagnostic: never enable a stepped profile from a
+# finite-value test alone.
+func step_probe(hz: int,descending: bool) -> Dictionary:
+	var v := Visual.new(); root.add_child(v)
+	var yaw := PI if descending else 0.0
+	var at := Vector3(0,0,0.8 if descending else -0.8)
+	at.y=step_floor(at)
+	v.reset_motion(at,yaw)
+	var dt := 1.0/float(hz)
+	var speed: float=Visual.data["clips"]["walk"]["speed"]
+	var peak := 0.0; var penetration := 0.0; var support_error := 0.0
+	var paw_vertices: Array[int]=[]
+	var paw_bones: Array[int]=[]
+	for leg: Dictionary in Visual.data["legs"]: paw_bones.append(int(leg["bones"][-1]))
+	for i: int in range(Visual.data["vertices"].size()):
+		if int(Visual.data["bones"][i]) in paw_bones: paw_vertices.append(i)
+	var basis := Basis(Vector3.UP,yaw)
+	for frame: int in range(hz*4):
+		at.z+=speed*dt*(-1.0 if descending else 1.0)
+		at.y=step_floor(at)
+		v.advance(at,yaw,dt,"walk",0,Callable(self,"step_floor"))
+		peak=maxf(peak,v.reach_error)
+		for i: int in paw_vertices:
+			var bone := int(Visual.data["bones"][i])
+			var p := at+basis*(v.pose[bone]*Visual.vec(Visual.data["vertices"][i]))
+			penetration=maxf(penetration,step_floor(p)-p.y)
+		for leg: int in range(4):
+			if not v.planted[leg]: continue
+			var definition: Dictionary=Visual.data["legs"][leg]
+			var p := at+basis*(v.pose[int(definition["bones"][-1])]*Visual.vec(definition["paw"]))
+			support_error=maxf(support_error,p.distance_to(v.anchors[leg]))
+	var result := {"hz":hz,"descending":descending,"reach_error":peak,"penetration":penetration,"support_error":support_error,"paw_vertices":paw_vertices.size()}
+	v.queue_free()
+	return result
 func run() -> void:
 	if not Visual.load_source(): check(false,"source bake loaded"); quit(1); return
 	check(Visual.data["clips"].size()==34 and int(Visual.data["source_cells"])==3641 and int(Visual.data["source_quads"])==982,"all approved clips and source UV geometry")
@@ -29,6 +68,11 @@ func run() -> void:
 		max_reach=maxf(max_reach,visual.reach_error)
 	check(is_finite(max_reach) and visual.pose[0].origin.is_finite(),"flat anchor IK stays finite")
 	print("C05_FLAT_IK_PEAK_M=",max_reach)
+	for descending: bool in [false,true]:
+		for hz: int in [30,60]:
+			var metrics := step_probe(hz,descending)
+			print("C05_STEP_METRICS ",JSON.stringify(metrics))
+			check(int(metrics["paw_vertices"])>0 and is_finite(float(metrics["reach_error"])) and is_finite(float(metrics["penetration"])) and is_finite(float(metrics["support_error"])),"native C05 step diagnostic finite (%d Hz, down=%s)"%[hz,str(descending)])
 	# Pure policy fixture, with real Node positions. No external sensing or nav.
 	var adult := Node3D.new(); var calf := Node3D.new(); var old := Node3D.new()
 	root.add_child(adult); root.add_child(calf); root.add_child(old)

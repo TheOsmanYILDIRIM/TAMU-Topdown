@@ -639,7 +639,13 @@ func c05_move(a: Dictionary,dt: float) -> void:
 	if edge==cell: return
 	if int(a["edge_revision"])!=world.nav_revision and not Runtime.terrain_edge(world,cell,edge,"core:iz_avcisi",runtime if runtime!=null and runtime.initialized else null):
 		body.position=world.center(cell); a["edge"]=cell; body.set_meta("hunt_edge",cell); a["velocity"]=0.0; return
-	if centered and not c05_open(edge,body): a["edge"]=cell; body.set_meta("hunt_edge",cell); a["next_edge_at"]=elapsed+DECISION; return
+	if centered:
+		var clear := c05_open(edge,body)
+		if clear and runtime!=null and runtime.initialized:
+			clear=runtime.mob_edge_clear(world,cell,edge,"core:iz_avcisi",str(body.get_meta("id","")))
+		if not clear:
+			a["edge"]=cell; body.set_meta("hunt_edge",cell); a["next_edge_at"]=elapsed+DECISION
+			return
 	var point := world.center(edge); var angle := c05_face(a,point,dt)
 	var speed := C.C05_RUN if a["mode"] in ["chase","drive"] else (C.C05_TROT if a["mode"] in ["withdraw","contest","scavenge"] else (C.C05_STALK if a["mode"]=="stalk" else C.C05_WALK))
 	if angle>0.32: speed*=clampf(1.0-angle/1.0,0.0,1.0)
