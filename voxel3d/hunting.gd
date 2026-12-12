@@ -252,7 +252,7 @@ func plan(id: String,live: Dictionary,pack_targets: Dictionary,player_at: Vector
 		if at.distance_to(pos)<=REACH: stop(a,"eat",corpse)
 		else: order(a,"scavenge",corpse,pos)
 		return
-	if bool(a.get("c05",false)) and not bool(a["scavenger"]) and c05_plan(id,a,live): return
+	if bool(a.get("c05",false)) and not bool(a["scavenger"]) and float(a.get("hunger",C.HUNT_INITIAL_HUNGER))>=C.HUNT_BREED_HUNGER and c05_plan(id,a,live): return
 	if not bool(a["scavenger"]) and not bool(a.get("c05",false)):
 		var pack: String=a["pack"]
 		var target: String=pack_targets.get(pack,"") if not pack.is_empty() else ""
@@ -345,15 +345,31 @@ func eat(id: String,corpse: String) -> bool:
 		if int(remains["portions"])==0:
 			var body: Node3D=remains["body"]
 			if is_instance_valid(body): body.queue_free()
-		a["sated_until"]=elapsed+MEAL
+		feed_reserve(a)
 		stop(a,"sated")
 		return true
 	for population: Node in populations:
 		if population.consume_carcass(corpse):
-			a["sated_until"]=elapsed+MEAL
+			feed_reserve(a)
 			stop(a,"sated")
 			return true
 	return false
+
+func feed_reserve(a: Dictionary) -> void:
+	a["sated_until"]=elapsed+MEAL
+	if bool(a.get("c05",false)):
+		a["hunger"]=maxf(0.0,float(a.get("hunger",C.HUNT_INITIAL_HUNGER))-C.HUNT_MEAL_RELIEF)
+		a.erase("hunt_window_until"); a.erase("hunt_rest_until")
+
+func advance_hunter_need(id: String,a: Dictionary,dt: float) -> void:
+	if not bool(a.get("c05",false)) or float(a["health"])<=0.0: return
+	var hunger := minf(1.0,float(a.get("hunger",C.HUNT_INITIAL_HUNGER))+dt*C.HUNT_HUNGER_RATE)
+	a["hunger"]=hunger
+	if hunger>=1.0:
+		a["health"]=maxf(0.0,float(a["health"])-dt*C.HUNT_STARVE_DAMAGE)
+		if float(a["health"])<=0.0:
+			a["death_cause"]="starvation"
+			expire_life(id)
 
 # Asynchronous existing navigation; no synchronous whole-map searches.
 func move_agent(id: String,a: Dictionary,dt: float) -> void:
@@ -465,6 +481,8 @@ func tick(dt: float,player_at: Vector3,player_health: float) -> float:
 			if not is_instance_valid(a["body"]): continue
 			a["previous"]=a["body"].position; a["previous_yaw"]=a["yaw"]
 			if float(a["health"])>0.0:
+				advance_hunter_need(id,a,dt)
+				if float(a["health"])<=0.0: continue
 				damage+=c05_apply_event(id,a,player_at)
 				c05_move(a,dt)
 		elif float(a["health"])>0.0: move_agent(id,a,dt)
@@ -472,8 +490,9 @@ func tick(dt: float,player_at: Vector3,player_health: float) -> float:
 
 # All C05 instances share one bounded local planner and hunting authority.
 # The original slot zero remains the default for older worlds.
-func spawn_c05(removed: Dictionary,protected: Vector2i,slot: int=0,live_record: Dictionary={}) -> bool:
-	var id := C.instance_id("core:iz_avcisi",slot)
+func spawn_c05(removed: Dictionary,protected: Vector2i,slot: int=0,live_record: Dictionary={},birth: String="") -> bool:
+	var id := C.instance_id("core:iz_avcisi",slot) if birth.is_empty() else birth
+	if not birth.is_empty() and (not C.is_birth_id(birth) or C.instance_species(birth,"surface")!="core:iz_avcisi" or (live_record.is_empty() and not carcasses.has(birth))): return false
 	if id.is_empty() or hunters.has(id) or world.objects.has(id): return false
 	c05_removed=removed
 	if not C05Visual.load_source(): return false
@@ -523,7 +542,9 @@ func spawn_c05(removed: Dictionary,protected: Vector2i,slot: int=0,live_record: 
 	elif not live_record.is_empty():
 		a["health"]=float(live_record["health"])
 		a["sated_until"]=elapsed+float(live_record["satiety"])
+		if live_record.has("hunger"): a["hunger"]=float(live_record["hunger"])
 		C.restore_life(id,a,live_record)
+	else: a["hunger"]=C.HUNT_INITIAL_HUNGER
 	return true
 
 # One shared hunter source. New native hunters register a constructor
@@ -537,6 +558,8 @@ func spawn_catalog(species: String,removed: Dictionary,protected: Vector2i,slot:
 
 func restore_live(id: String,record: Dictionary) -> bool:
 	var species := C.instance_species(id,"surface")
+	if C.is_birth_id(id):
+		return species=="core:iz_avcisi" and spawn_c05(c05_removed,world.player_cell,0,record,id)
 	return spawn_catalog(species,c05_removed,world.player_cell,int(id.get_slice(":",2)),record)
 
 func capture_live_record(id: String) -> Dictionary:
@@ -593,7 +616,7 @@ func c05_plan(_id: String,a: Dictionary,live: Dictionary) -> bool:
 	var victim_at: Vector3=live[target]["body"].position
 	if not a.has("hunt_window_until"): a["hunt_window_until"]=elapsed+C.C05_HUNT_WINDOW
 	if elapsed>=float(a["hunt_window_until"]):
-		a.erase("hunt_window_until"); a["hunt_rest_until"]=elapsed+C.C05_HUNT_REST
+		a.erase("hunt_window_until"); a["hunt_rest_until"]=elapsed+lerpf(C.C05_HUNT_REST,12.0,clampf((float(a.get("hunger",C.HUNT_INITIAL_HUNGER))-0.65)/0.35,0.0,1.0))
 		a["locked"]=""; a["pressure_since"]=-1.0; a.erase("pursuit_since")
 		a["event_at"]=INF
 		c05_order(a,"withdraw","",away(at,victim_at,C.C05_ARMOR_RETREAT)); return true

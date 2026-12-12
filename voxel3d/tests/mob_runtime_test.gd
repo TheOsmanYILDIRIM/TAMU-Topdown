@@ -227,6 +227,11 @@ func run() -> void:
 	var age_a := C.life_initial_days(deer_life,"adult","surface:woodland_deer:0")
 	var age_b := C.life_initial_days(deer_life,"adult","surface:woodland_deer:1")
 	check(age_a!=age_b and C.life_stage(deer_life,age_a)=="adult" and C.life_stage(deer_life,age_b)=="adult","initial deer ages staggered within approved adult stage")
+	var predator_child := C.birth_id("core:iz_avcisi",0,7)
+	var predator_record := C.newborn_record("core:iz_avcisi",Vector2i.ZERO,[],7)
+	check(C.valid_live_record(predator_child,predator_record,"surface",{}) and C.birth_id("core:iz_avcisi",1,7).is_empty(),"hunter birth identity and juvenile record validate")
+	predator_record["hunger"]=1.1
+	check(not C.valid_live_record(predator_child,predator_record,"surface",{}),"invalid hunger rejected")
 	var newborn_id := C.birth_id("core:woodland_deer",0,3)
 	var newborn := C.newborn_record("core:woodland_deer",Vector2i(2,3),[0,0],3)
 	check(newborn_id=="surface:woodland_deer:b:0:3" and C.instance_group(newborn_id)=="surface:woodland_deer:herd:0" and C.valid_live_record(newborn_id,newborn,"surface",{}),"newborn stable ID and save schema")

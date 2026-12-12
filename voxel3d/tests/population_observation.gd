@@ -82,7 +82,7 @@ func event_sample(game: Node3D,measure_modes: bool=false) -> void:
 			if deaths.has(id):
 				failures+=1
 				push_error("FAIL: duplicate death "+id)
-			deaths[id]={"day":game.clock.day,"cause":"natural" if natural.has(id) else "combat"}
+			deaths[id]={"day":game.clock.day,"cause":"natural" if natural.has(id) else str(last_live[id].get("death_cause","combat"))}
 	last_live=actors
 
 func portions(game: Node3D) -> int:
@@ -186,7 +186,7 @@ func run() -> void:
 	event_sample(game)
 	var produced := 0
 	var event_totals: Dictionary={}
-	for sp: String in SPECIES: event_totals[sp]={"births":0,"natural":0,"combat":0}
+	for sp: String in SPECIES: event_totals[sp]={"births":0,"natural":0,"combat":0,"starvation":0}
 	for id: String in born:
 		var sp := C.instance_species(id,"surface")
 		if event_totals.has(sp): event_totals[sp]["births"]+=1

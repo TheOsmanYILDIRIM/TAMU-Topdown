@@ -29,6 +29,12 @@ const HUNT_HEARING := 18.0
 const HUNT_SIGHT := 10.0
 const HUNT_REACH := 1.8
 const HUNT_MEAL := 120.0
+# Provisional ecological tuning at the normal 480-second game day.
+const HUNT_INITIAL_HUNGER := 0.65
+const HUNT_HUNGER_RATE := 1.0/3360.0
+const HUNT_MEAL_RELIEF := 0.60
+const HUNT_STARVE_DAMAGE := 0.15
+const HUNT_BREED_HUNGER := 0.40
 const GUARD_RADIUS := 4.0
 const PRESSURE_TIME := 6.0
 const RECOVERY := 3.0
@@ -125,7 +131,7 @@ const PRIORITY_STATES := ["alert","flee","retreat","defend","hit","chase","inter
 const SPECIES := {
 	"core:woodland_deer": {"key":"woodland_deer","life":{"mature":6,"elder":30,"death":42,"birth_interval":3,"birth_extra":2},"movement":{"step_lead":2,"step_span":0.95,"radius":0,"max_step":0,"max_relief":0,"dry_only":true},"label":"Orman Geyiği","provider_script":"res://voxel3d/woodland_deer_population.gd","provider_name":"WoodlandDeerPopulation","seed_offset":202,"hunt_priority":1,"xp":15,"diet":"herbivore","temperament":"timid","social":true,"bravery":0.18,"speeds":{"walk":DEER_WALK,"trot":DEER_TROT,"run":DEER_RUN},"escape_speeds":{"adult":DEER_ESCAPE_ADULT,"juvenile":DEER_ESCAPE_YOUNG,"old":DEER_ESCAPE_OLD},"alert":DEER_ALERT,"panic":DEER_PANIC,"memory":DEER_MEMORY,"visual_script":"res://voxel3d/woodland_deer.gd","region":"surface","initial_slots":DEER_COUNT,"slot_limit":DEER_COUNT*2,"group_size":DEER_COUNT,"corpse_portions":2,"profile":"herbivore","category":"prey","health":DEER_HEALTH,"save_profile":"grazer","policy":"core:herd_herbivore"},
 	"core:kabuk_sirti": {"key":"kabuk_sirti","life":{"mature":10,"elder":45,"death":60,"birth_interval":5,"birth_extra":2},"movement":{"step_lead":2,"step_span":1.15,"radius":1,"max_step":0,"max_relief":0,"dry_only":true},"label":"Kabuk Sırtı","provider_script":"res://voxel3d/kabuk_sirti_population.gd","provider_name":"KabukSirtiPopulation","seed_offset":203,"hunt_priority":0,"xp":25,"diet":"herbivore","temperament":"defensive","social":true,"bravery":0.75,"habitat":"streamside","speeds":KABUK_SPEEDS,"alert":KABUK_ALERT,"panic":KABUK_PANIC,"memory":KABUK_MEMORY,"visual_script":"res://voxel3d/kabuk_sirti.gd","region":"surface","initial_slots":KABUK_COUNT,"slot_limit":KABUK_COUNT*2,"group_size":KABUK_COUNT,"corpse_portions":3,"profile":"herbivore","category":"prey","health":KABUK_HEALTH,"save_profile":"armored","age_cycle":KABUK_AGES,"age_health":KABUK_AGE_HEALTH,"plate_count":14,"plate_health":KABUK_PLATE_HEALTH,"shared_home":true,"policy":"core:defensive_herbivore"},
-	"core:iz_avcisi": {"key":"iz_avcisi","life":{"mature":8,"elder":36,"death":48},"movement":{"step_lead":3,"step_span":1.5,"radius":0,"max_step":0,"max_relief":0,"dry_only":true},"label":"İz Avcısı","diet":"carnivore","habitat":"deep_forest","speeds":{"walk":C05_WALK,"stalk":C05_STALK,"trot":C05_TROT,"run":C05_RUN},"sight":HUNT_SIGHT,"hearing":HUNT_HEARING,"smell":HUNT_SMELL,"visual_script":"res://voxel3d/iz_avcisi.gd","region":"surface","initial_slots":1,"slot_limit":2,"corpse_portions":2,"profile":"hunter","category":"hunter","health":C05_HEALTH,"save_profile":"hunter","satiety_cap":HUNT_MEAL,"spawn_method":"spawn_c05"},
+	"core:iz_avcisi": {"key":"iz_avcisi","life":{"mature":8,"elder":36,"death":48,"birth_interval":7,"birth_extra":2},"movement":{"step_lead":3,"step_span":1.5,"radius":0,"max_step":0,"max_relief":0,"dry_only":true},"label":"İz Avcısı","diet":"carnivore","habitat":"deep_forest","speeds":{"walk":C05_WALK,"stalk":C05_STALK,"trot":C05_TROT,"run":C05_RUN},"sight":HUNT_SIGHT,"hearing":HUNT_HEARING,"smell":HUNT_SMELL,"visual_script":"res://voxel3d/iz_avcisi.gd","region":"surface","initial_slots":1,"slot_limit":2,"corpse_portions":2,"profile":"hunter","category":"hunter","health":C05_HEALTH,"save_profile":"hunter","satiety_cap":HUNT_MEAL,"spawn_method":"spawn_c05"},
 	"core:legacy_enemy": {"key":"enemy","region":"","initial_slots":1,"corpse_portions":0,"profile":"enemy","category":"enemy","health":ENEMY_HEALTH,"save_profile":"legacy"}
 }
 
@@ -146,7 +152,10 @@ static func instance_id(species: String,slot: int,region: String="surface") -> S
 # aliases an original slot or a previously consumed corpse.
 static func birth_id(species: String,group: int,day: int,region: String="surface") -> String:
 	var entry: Dictionary=SPECIES.get(species,{})
-	if int(entry.get("life",{}).get("birth_extra",0))<=0 or day<1 or day>2147483647 or group_id(species,group,region).is_empty(): return ""
+	if int(entry.get("life",{}).get("birth_extra",0))<=0 or day<1 or day>2147483647 or entry.get("region")!=region: return ""
+	if entry.get("category")=="hunter":
+		if group!=0: return ""
+	elif group_id(species,group,region).is_empty(): return ""
 	return "%s:%s:b:%d:%d"%[region,entry["key"],group,day]
 
 static func is_birth_id(id: String) -> bool:
@@ -253,7 +262,9 @@ static func valid_live_id(id: String,region: String,counts: Dictionary) -> bool:
 	var species := instance_species(id,region)
 	if species.is_empty(): return false
 	if species=="core:legacy_enemy": return true
-	if is_birth_id(id): return int(id.get_slice(":",3))<configured_groups(species,counts)
+	if is_birth_id(id):
+		if SPECIES[species]["category"]=="hunter": return int(id.get_slice(":",3))==0
+		return int(id.get_slice(":",3))<configured_groups(species,counts)
 	return int(id.get_slice(":",2))<configured_slots(species,counts)
 
 # Provisional calendar life policy, no individual timers.
@@ -263,6 +274,8 @@ static func population_capacity(region: String,counts: Dictionary,include_legacy
 	var total := configured_actor_capacity(region,counts) if include_legacy else configured_corpse_capacity(region,counts)
 	for species: String in prey_species(region):
 		total+=configured_groups(species,counts)*int(SPECIES[species].get("life",{}).get("birth_extra",0))
+	for species: String in hunter_species(region):
+		total+=int(SPECIES[species].get("life",{}).get("birth_extra",0))
 	return total
 
 static func population_key(id: String,region: String) -> String:
@@ -273,7 +286,7 @@ static func population_limit(species: String,counts: Dictionary) -> int:
 	var entry: Dictionary=SPECIES[species]
 	if entry.has("group_size"):
 		return int(entry["group_size"])+int(entry.get("life",{}).get("birth_extra",0))
-	return configured_slots(species,counts)
+	return configured_slots(species,counts)+int(entry.get("life",{}).get("birth_extra",0))
 
 static func valid_population_records(actors: Dictionary,corpses: Dictionary,region: String,counts: Dictionary) -> bool:
 	var used: Dictionary={}
@@ -300,6 +313,9 @@ static func newborn_record(species: String,p: Vector2i,home: Array,day: int) -> 
 		"armored":
 			var plates: Array=[]; plates.resize(int(entry["plate_count"])); plates.fill(float(entry["plate_health"]))
 			record.merge({"age":"juvenile","plates":plates})
+		"hunter":
+			record.erase("home")
+			record.merge({"satiety":0.0,"hunger":0.65})
 		_: return {}
 	return record
 
@@ -365,6 +381,7 @@ static func capture_actor(id: String,a: Dictionary,region: String,shared_home: V
 			result.merge({"home":cell_data(shared_home),"age":str(a["age"]),"plates":Array(a["plates"])})
 		"hunter":
 			result["satiety"]=clampf(float(a.get("sated_until",0.0))-elapsed,0.0,float(entry["satiety_cap"]))
+			if a.has("hunger"): result["hunger"]=float(a["hunger"])
 	return result
 
 static func valid_live_record(id: String,record: Variant,region: String,counts: Dictionary) -> bool:
@@ -400,7 +417,8 @@ static func valid_profile_record(entry: Dictionary,slot: int,record: Dictionary)
 			for value: Variant in plates:
 				if not finite_between(value,0.0,float(entry["plate_health"])): return false
 		"hunter":
-			if record.size()!=3+extra or not finite_between(record.get("satiety"),0.0,float(entry["satiety_cap"])): return false
+			if record.size()!=3+extra+int(record.has("hunger")) or not finite_between(record.get("satiety"),0.0,float(entry["satiety_cap"])): return false
+			if record.has("hunger") and not finite_between(record["hunger"],0.0,1.0): return false
 		"legacy":
 			if record.size()!=2 or not finite_between(record.get("health"),1.0,maximum) or floorf(float(record["health"]))!=float(record["health"]): return false
 		_: return false
