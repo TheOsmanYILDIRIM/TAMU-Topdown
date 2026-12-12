@@ -593,14 +593,14 @@ func run() -> void:
 	game.world.cancel_path("player")
 	# Actual daily regional regulation. Park outside the initial herds, so
 	# legal births/arrivals can happen beyond the real camera frustum.
-	var parking := game.world.player_cell
+	var parking: Vector2i=game.world.player_cell
 	var farthest := -1.0
 	for x: int in range(-39,40):
 		for z: int in range(-39,40):
 			if maxi(absi(x),absi(z))<35: continue
 			var site := Vector2i(x,z)
 			if not game.world.passable(site) or not game.world.dry(site) or game.world.reserved.has(site): continue
-			var distance := game.world.center(site).distance_squared_to(Vector3.ZERO)
+			var distance: float=game.world.center(site).distance_squared_to(Vector3.ZERO)
 			if distance>farthest: farthest=distance; parking=site
 	game.player.position=game.world.center(parking); game.world.player_cell=parking; game.camera_follow()
 	check(not game.population_hidden(game.player.position),"visible player location cannot receive new population")
