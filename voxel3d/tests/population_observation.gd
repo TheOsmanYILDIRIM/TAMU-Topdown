@@ -9,6 +9,7 @@ var seen: Dictionary={}
 var last_live: Dictionary={}
 var natural: Dictionary={}
 var born: Dictionary={}
+var migrants: Dictionary={}
 var deaths: Dictionary={}
 var modes: Dictionary={}
 var daily: Array=[]
@@ -58,12 +59,14 @@ func event_sample(game: Node3D,measure_modes: bool=false) -> void:
 		var a: Dictionary=actors[id]
 		if not seen.has(id):
 			seen[id]=true
-			if not first_live.has(id): born[id]=game.clock.day
+			if not first_live.has(id):
+				if C.is_migration_id(id): migrants[id]=game.clock.day
+				else: born[id]=game.clock.day
 		if measure_modes:
 			var sp := C.instance_species(id,"surface")
 			var mode := str(a.get("state",a.get("mode","idle")))
 			if sp=="core:iz_avcisi":
-				hunter_bites[id]={"attempts":int(a.get("bite_attempts",0)),"hits":int(a.get("successful_bites",0)),"hunger":float(a.get("hunger",0.0))}
+				hunter_bites[id]={"attempts":int(a.get("bite_attempts",0)),"hits":int(a.get("successful_bites",0)),"satiety_remaining":maxf(0.0,float(a.get("sated_until",0.0))-game.hunting.elapsed)}
 			if sp=="core:woodland_deer":
 				var hp := float(a["health"])
 				var gap := INF
@@ -98,7 +101,7 @@ func tally(game: Node3D,day: int) -> Dictionary:
 	var save: Dictionary=game.capture_mob_state()
 	var counts: Dictionary=game.state().get("mob_counts",{})
 	var corpses: Dictionary=game.hunting.carcasses
-	var row := {"day":day,"seconds":float(ticks)*DT,"population":species_counts(actors),"dormant":game.dormant_mobs.size(),"corpses":corpses.size(),"portions":portions(game),"births":born.size(),"deaths":deaths.size(),"natural":natural.size(),"decisions":game.mob_runtime.total_decisions,"paths":game.mob_runtime.total_paths}
+	var row := {"day":day,"seconds":float(ticks)*DT,"population":species_counts(actors),"dormant":game.dormant_mobs.size(),"corpses":corpses.size(),"portions":portions(game),"births":born.size(),"migrations":migrants.size(),"deaths":deaths.size(),"natural":natural.size(),"decisions":game.mob_runtime.total_decisions,"paths":game.mob_runtime.total_paths}
 	if not C.valid_mob_state(save,"surface",counts,game.state()["removed"]) or not C.valid_population_records(save["actors"],corpses,"surface",counts):
 		failures+=1; push_error("FAIL: invalid population save day "+str(day))
 	for id: String in actors:
@@ -189,13 +192,16 @@ func run() -> void:
 	for sp: String in SPECIES: event_totals[sp]={"births":0,"migration":0,"natural":0,"combat":0,"starvation":0}
 	for id: String in born:
 		var sp := C.instance_species(id,"surface")
-		if event_totals.has(sp): event_totals[sp]["migration" if C.is_migration_id(id) else "births"]+=1
+		if event_totals.has(sp): event_totals[sp]["births"]+=1
+	for id: String in migrants:
+		var sp := C.instance_species(id,"surface")
+		if event_totals.has(sp): event_totals[sp]["migration"]+=1
 	for id: String in deaths:
 		var sp := C.instance_species(id,"surface")
 		produced+=C.corpse_limit(id,"surface")
 		if event_totals.has(sp): event_totals[sp][deaths[id]["cause"]]+=1
 	var consumed: int=initial_portions+produced-portions(game)-int(game.hunting.decayed_portions)
-	var result := {"label":label,"planned_days":days,"actual_days":float(ticks)*DT/day_seconds,"day_seconds":day_seconds,"physics_hz":60,"ticks":ticks,"initial":initial_count,"final":species_counts(live(game)),"births":born,"deaths":deaths,"events":event_totals,"birth_outcomes":game.birth_outcomes,"population_passes":game.population_passes,"population_site_checks":game.population_site_checks,"hunter_bites":hunter_bites,"modes_actor_seconds":modes,"corpse_portions_produced":produced,"corpse_portions_consumed":consumed,"corpse_portions_decayed":game.hunting.decayed_portions,"water_field_work":game.mob_runtime.water_work,"water_peak_usec":game.mob_runtime.water_peak_usec,"deer_escape_samples":deer_escape_samples,"deer_escape_blocked":deer_escape_blocked,"deer_peak_speed":deer_peak_speed,"deer_escape_min_gap":deer_escape_min_gap if is_finite(deer_escape_min_gap) else -1.0,"deer_hit_trace":deer_hit_trace,"remaining_portions":portions(game),"remaining_corpses":game.hunting.carcasses.size(),"dormant":game.dormant_mobs.size(),"wall_ms":float(Time.get_ticks_usec()-start_usec)/1000.0,"peak_decisions":game.mob_runtime.peak_decisions,"peak_workers":game.world.nav_peak_mob_workers,"total_decisions":game.mob_runtime.total_decisions,"total_paths":game.mob_runtime.total_paths,"failures":failures,"extinct":last_live.is_empty() and game.dormant_mobs.is_empty(),"daily":daily}
+	var result := {"label":label,"planned_days":days,"actual_days":float(ticks)*DT/day_seconds,"day_seconds":day_seconds,"physics_hz":60,"ticks":ticks,"initial":initial_count,"final":species_counts(live(game)),"births":born,"migrations":migrants,"deaths":deaths,"events":event_totals,"birth_outcomes":game.birth_outcomes,"population_passes":game.population_passes,"population_site_checks":game.population_site_checks,"hunter_bites":hunter_bites,"modes_actor_seconds":modes,"corpse_portions_produced":produced,"corpse_portions_consumed":consumed,"corpse_portions_decayed":game.hunting.decayed_portions,"water_field_work":game.mob_runtime.water_work,"water_peak_usec":game.mob_runtime.water_peak_usec,"deer_escape_samples":deer_escape_samples,"deer_escape_blocked":deer_escape_blocked,"deer_peak_speed":deer_peak_speed,"deer_escape_min_gap":deer_escape_min_gap if is_finite(deer_escape_min_gap) else -1.0,"deer_hit_trace":deer_hit_trace,"remaining_portions":portions(game),"remaining_corpses":game.hunting.carcasses.size(),"dormant":game.dormant_mobs.size(),"wall_ms":float(Time.get_ticks_usec()-start_usec)/1000.0,"peak_decisions":game.mob_runtime.peak_decisions,"peak_workers":game.world.nav_peak_mob_workers,"total_decisions":game.mob_runtime.total_decisions,"total_paths":game.mob_runtime.total_paths,"failures":failures,"extinct":last_live.is_empty() and game.dormant_mobs.is_empty(),"daily":daily}
 	if consumed<0 or game.mob_runtime.peak_decisions>C.DECISIONS_PER_TICK or game.world.nav_peak_mob_workers>C.MAX_MOB_NAV_WORKERS:
 		failures+=1; push_error("FAIL: invariant budget or corpse accounting")
 	result["failures"]=failures

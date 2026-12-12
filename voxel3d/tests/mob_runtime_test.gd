@@ -605,13 +605,15 @@ func run() -> void:
 	game.player.position=game.world.center(parking); game.world.player_cell=parking; game.camera_follow()
 	check(not game.population_hidden(game.player.position),"visible player location cannot receive new population")
 	game.clock.day=3
+	var before_passes: int=game.population_passes
+	var before_checks: int=game.population_site_checks
 	game.mob_runtime.begin_step(0.0,game.player.position)
 	for step: int in range(4):
 		if game.population_due(3): game.tick_population(3)
-	check(not game.population_due(3) and game.population_passes==1 and game.population_site_checks<=3*C.POPULATION_SITE_BUDGET,"one bounded daily census and site budget")
+	check(not game.population_due(3) and game.population_passes==before_passes+1 and game.population_site_checks-before_checks<=3*C.POPULATION_SITE_BUDGET,"one bounded daily census and site budget")
 	var prior_checks: int=game.population_site_checks
 	for step: int in range(20): game.tick_population(3)
-	check(game.population_passes==1 and game.population_site_checks==prior_checks,"no same-day repeated search")
+	check(game.population_passes==before_passes+1 and game.population_site_checks==prior_checks,"no same-day repeated search")
 	# Deliberately remove the last hunter through the actual combat path.
 	# Adequate prey permits a new adult migrant on the next day, not a
 	# resurrection of the original ID or a fake background kill.
