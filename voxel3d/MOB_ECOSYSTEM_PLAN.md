@@ -126,6 +126,8 @@ Kabul: eski gameplay/save korunur; kayıt ve nüfus işlemleri merkezi; sabit t�
 
 **A3 HPA desteği:** İz Avcısı önce dört komşu yerel seçim; üç ilerlemeyen seçimden sonra en fazla bir ortak kota isteğiyle mevcut asenkron HPA işçisi. En fazla dört kenarlık prefix, gerçek tür/rezervasyon doğrulaması, değişen revision/hedef ve iki saniyelik süre sınırında iptal, üç saniyelik yeniden istek aralığı. Oyuncunun ayrı kanalı ve iki mob worker sınırı korunuyor. Sentetik fixture istek kotası, ilk kenar ve engel revision iptali; gerçek HPA altyapısı mevcut oyun regresyonlarından doğrulanacak. Otobur yerel seçimleri değişmedi. Yeni CI açık.
 
+**A3 yakın arazi prototipi:** `725979d` [48982193357](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48982193357) gerçek Godot import/headless kapısı başarılı. Geyiğin mevcut analitik bacak IK'si ve onaylı mesh'i kullanılarak dört gerçek toynak örnekli yumuşak görsel gövde desteği eklendi; fiziksel hücre ve mesh geometri değişmedi. 20 cm çıkış/iniş, 30/60 Hz, gerçek kemik dönüşümleri ve toynak köşe ölçümü (reach error, penetration, root speed) loglanır. Yalnız sonlu değer/gövde hızı/son konum kontrolü bu prototip kapısıdır; pati kalitesi metrikleri görülmeden kabul edilmez. Canlı profil henüz düz; Kabuk Sırtı baked mesh ve İz Avcısı ayrı IK doğrulaması açık. HPA commit ve bu commit CI ayrı doğrulanacak.
+
 Kabul: mevcut animasyon ve düz zemin kalitesi gerilemez; geçersiz hücreye giriş olmaz; kullanıcı onaylı yeni arazi hareketi.
 
 ## 4. Doğal ekosistem ve yaşam döngüsü

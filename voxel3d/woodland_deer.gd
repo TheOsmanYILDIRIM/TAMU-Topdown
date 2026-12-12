@@ -152,6 +152,18 @@ func ground_at(point: Vector3,floor_at: Callable) -> float:
 			value=maxf(value,float(floor_at.call(point+Basis(Vector3.UP,heading)*Vector3(x,0,z))))
 	return value
 
+# Render-only body support for a candidate one-voxel step. Four hoof
+# footprints share the vertical displacement; physics keeps its exact cell.
+func terrain_support_y(at: Vector3,floor_at: Callable) -> float:
+	var basis := Basis(Vector3.UP,heading)
+	var total := 0.0
+	for i: int in range(4):
+		total+=ground_at(at+basis*(rest_foot(i)*UNIT),floor_at)
+	return clampf(total*0.25,at.y-0.12,at.y+0.12)
+
+func terrain_root_y(at: Vector3,previous_y: float,dt: float,floor_at: Callable) -> float:
+	return move_toward(previous_y,terrain_support_y(at,floor_at),maxf(dt,0.0)*0.75)
+
 func settling() -> bool:
 	for value: float in settle_u:
 		if value>=0.0: return true

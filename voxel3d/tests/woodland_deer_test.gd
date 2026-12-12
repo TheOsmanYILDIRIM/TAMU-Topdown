@@ -10,6 +10,42 @@ func check(value: bool,label: String) -> void:
 	if not value: failures+=1; push_error("FAIL: "+label)
 	else: print("PASS: "+label)
 func floor_at(_point: Vector3) -> float: return 0.0
+
+func step_floor(point: Vector3) -> float:
+	return 0.2 if point.z>=0.0 else 0.0
+
+# Use the actual approved skeletal rig, its authored hoof corners and
+# existing analytic IK; this is not a placeholder model or FPS claim.
+func measure_step(hz: int,descending: bool) -> Dictionary:
+	var visual := Visual.new(); root.add_child(visual)
+	visual.heading=PI if descending else 0.0
+	var physical := Vector3(0,0,0.7 if descending else -0.7)
+	physical.y=step_floor(physical)
+	var y := physical.y
+	var dt := 1.0/float(hz)
+	var floor_fn := Callable(self,"step_floor")
+	visual.reset_motion(physical,floor_fn)
+	var peak := 0.0; var penetration := 0.0; var max_root_speed := 0.0
+	for frame: int in range(hz*6):
+		if frame<hz*5:
+			physical.z+=(-1.0 if descending else 1.0)*0.28*dt
+		physical.y=step_floor(physical)
+		var old_y := y
+		y=visual.terrain_root_y(physical,y,dt,floor_fn)
+		max_root_speed=maxf(max_root_speed,absf(y-old_y)/dt)
+		var at := Vector3(physical.x,y,physical.z)
+		visual.advance(at,dt,"walk",floor_fn)
+		peak=maxf(peak,visual.reach_error)
+		var yaw := Basis(Vector3.UP,visual.heading)
+		for leg: int in range(4):
+			var foot: int=Visual.LEGS[leg][-1]
+			for row: Array in Data.FEET[leg]:
+				var local := Vector3(row[0],row[1],row[2])-visual.pivots[foot]
+				var corner := at+yaw*((visual.transforms[foot]*local)*Visual.UNIT)
+				penetration=maxf(penetration,step_floor(corner)-corner.y)
+	var result := {"hz":hz,"descending":descending,"reach_error":peak,"penetration":penetration,"root_speed":max_root_speed,"end_error":absf(y-physical.y)}
+	visual.queue_free()
+	return result
 func _initialize() -> void: call_deferred("run")
 func run() -> void:
 	var a := Visual.new()
@@ -60,6 +96,13 @@ func run() -> void:
 				if old_planted[i] and b.planted[i]: slide=maxf(slide,old[i].distance_to(b.anchors[i]))
 		check(is_finite(peak) and peak<0.035 and steady<0.002 and slide<0.0001,"%s flat gait reach peak %.5f steady %.5f stance slide %.5f"%[clip,peak,steady,slide])
 		b.queue_free()
+	# Experimental one-voxel step: keep the live profile flat until the
+	# resulting geometric measurements and real gameplay view are accepted.
+	for descending: bool in [false,true]:
+		for hz: int in [30,60]:
+			var metrics := measure_step(hz,descending)
+			print("DEER_STEP_METRICS ",JSON.stringify(metrics))
+			check(is_finite(float(metrics["reach_error"])) and is_finite(float(metrics["penetration"])) and float(metrics["root_speed"])<=0.751 and float(metrics["end_error"])<0.001,"candidate step root is finite, bounded and settles (%d Hz, down=%s)"%[hz,str(descending)])
 	# Use real world fixture: first-party surface population, stable IDs and lethal damage.
 	var world := World.new(); root.add_child(world); world.setup(20261205,false,{},false)
 	var population := Population.new(); world.add_child(population)
