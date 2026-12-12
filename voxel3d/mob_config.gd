@@ -110,8 +110,8 @@ const PRIORITY_STATES := ["alert","flee","retreat","defend","hit","chase","inter
 # canonical biological lifespan. Initial slots are not
 # ecological carrying capacities. Preserve existing V3/V4 save IDs.
 const SPECIES := {
-	"core:woodland_deer": {"key":"woodland_deer","life":{"mature":6,"elder":30,"death":42},"movement":{"step_lead":2,"step_span":0.95,"radius":0,"max_step":0,"max_relief":0,"dry_only":true},"label":"Orman Geyiği","provider_script":"res://voxel3d/woodland_deer_population.gd","provider_name":"WoodlandDeerPopulation","seed_offset":202,"hunt_priority":1,"xp":15,"diet":"herbivore","temperament":"timid","social":true,"bravery":0.18,"speeds":{"walk":DEER_WALK,"trot":DEER_TROT,"run":DEER_RUN},"alert":DEER_ALERT,"panic":DEER_PANIC,"memory":DEER_MEMORY,"visual_script":"res://voxel3d/woodland_deer.gd","region":"surface","initial_slots":DEER_COUNT,"slot_limit":DEER_COUNT*2,"group_size":DEER_COUNT,"corpse_portions":2,"profile":"herbivore","category":"prey","health":DEER_HEALTH,"save_profile":"grazer","policy":"core:herd_herbivore"},
-	"core:kabuk_sirti": {"key":"kabuk_sirti","life":{"mature":10,"elder":45,"death":60},"movement":{"step_lead":2,"step_span":1.15,"radius":1,"max_step":0,"max_relief":0,"dry_only":true},"label":"Kabuk Sırtı","provider_script":"res://voxel3d/kabuk_sirti_population.gd","provider_name":"KabukSirtiPopulation","seed_offset":203,"hunt_priority":0,"xp":25,"diet":"herbivore","temperament":"defensive","social":true,"bravery":0.75,"habitat":"streamside","speeds":KABUK_SPEEDS,"alert":KABUK_ALERT,"panic":KABUK_PANIC,"memory":KABUK_MEMORY,"visual_script":"res://voxel3d/kabuk_sirti.gd","region":"surface","initial_slots":KABUK_COUNT,"slot_limit":KABUK_COUNT*2,"group_size":KABUK_COUNT,"corpse_portions":3,"profile":"herbivore","category":"prey","health":KABUK_HEALTH,"save_profile":"armored","age_cycle":KABUK_AGES,"age_health":KABUK_AGE_HEALTH,"plate_count":14,"plate_health":KABUK_PLATE_HEALTH,"shared_home":true,"policy":"core:defensive_herbivore"},
+	"core:woodland_deer": {"key":"woodland_deer","life":{"mature":6,"elder":30,"death":42,"birth_interval":3,"birth_extra":1},"movement":{"step_lead":2,"step_span":0.95,"radius":0,"max_step":0,"max_relief":0,"dry_only":true},"label":"Orman Geyiği","provider_script":"res://voxel3d/woodland_deer_population.gd","provider_name":"WoodlandDeerPopulation","seed_offset":202,"hunt_priority":1,"xp":15,"diet":"herbivore","temperament":"timid","social":true,"bravery":0.18,"speeds":{"walk":DEER_WALK,"trot":DEER_TROT,"run":DEER_RUN},"alert":DEER_ALERT,"panic":DEER_PANIC,"memory":DEER_MEMORY,"visual_script":"res://voxel3d/woodland_deer.gd","region":"surface","initial_slots":DEER_COUNT,"slot_limit":DEER_COUNT*2,"group_size":DEER_COUNT,"corpse_portions":2,"profile":"herbivore","category":"prey","health":DEER_HEALTH,"save_profile":"grazer","policy":"core:herd_herbivore"},
+	"core:kabuk_sirti": {"key":"kabuk_sirti","life":{"mature":10,"elder":45,"death":60,"birth_interval":5,"birth_extra":1},"movement":{"step_lead":2,"step_span":1.15,"radius":1,"max_step":0,"max_relief":0,"dry_only":true},"label":"Kabuk Sırtı","provider_script":"res://voxel3d/kabuk_sirti_population.gd","provider_name":"KabukSirtiPopulation","seed_offset":203,"hunt_priority":0,"xp":25,"diet":"herbivore","temperament":"defensive","social":true,"bravery":0.75,"habitat":"streamside","speeds":KABUK_SPEEDS,"alert":KABUK_ALERT,"panic":KABUK_PANIC,"memory":KABUK_MEMORY,"visual_script":"res://voxel3d/kabuk_sirti.gd","region":"surface","initial_slots":KABUK_COUNT,"slot_limit":KABUK_COUNT*2,"group_size":KABUK_COUNT,"corpse_portions":3,"profile":"herbivore","category":"prey","health":KABUK_HEALTH,"save_profile":"armored","age_cycle":KABUK_AGES,"age_health":KABUK_AGE_HEALTH,"plate_count":14,"plate_health":KABUK_PLATE_HEALTH,"shared_home":true,"policy":"core:defensive_herbivore"},
 	"core:iz_avcisi": {"key":"iz_avcisi","life":{"mature":8,"elder":36,"death":48},"movement":{"step_lead":3,"step_span":1.5,"radius":0,"max_step":0,"max_relief":0,"dry_only":true},"label":"İz Avcısı","diet":"carnivore","habitat":"deep_forest","speeds":{"walk":C05_WALK,"stalk":C05_STALK,"trot":C05_TROT,"run":C05_RUN},"sight":HUNT_SIGHT,"hearing":HUNT_HEARING,"smell":HUNT_SMELL,"visual_script":"res://voxel3d/iz_avcisi.gd","region":"surface","initial_slots":1,"slot_limit":2,"corpse_portions":2,"profile":"hunter","category":"hunter","health":C05_HEALTH,"save_profile":"hunter","satiety_cap":HUNT_MEAL,"spawn_method":"spawn_c05"},
 	"core:legacy_enemy": {"key":"enemy","region":"","initial_slots":1,"corpse_portions":0,"profile":"enemy","category":"enemy","health":ENEMY_HEALTH,"save_profile":"legacy"}
 }
@@ -129,9 +129,23 @@ static func instance_id(species: String,slot: int,region: String="surface") -> S
 	if entry["region"]!=region: return ""
 	return "%s:%s:%d"%[region,entry["key"],slot]
 
+# Birth identity is deterministic per herd and calendar day. It never
+# aliases an original slot or a previously consumed corpse.
+static func birth_id(species: String,group: int,day: int,region: String="surface") -> String:
+	var entry: Dictionary=SPECIES.get(species,{})
+	if int(entry.get("life",{}).get("birth_extra",0))<=0 or day<1 or day>2147483647 or group_id(species,group,region).is_empty(): return ""
+	return "%s:%s:b:%d:%d"%[region,entry["key"],group,day]
+
+static func is_birth_id(id: String) -> bool:
+	return id.get_slice_count(":")==5 and id.get_slice(":",2)=="b"
+
 static func instance_species(id: String,region: String) -> String:
 	var parts := id.split(":")
 	if parts.size()==2 and id==initial_id("core:legacy_enemy",0,region): return "core:legacy_enemy"
+	if parts.size()==5 and parts[0]==region and parts[2]=="b" and parts[3].is_valid_int() and parts[4].is_valid_int():
+		var born_species := "core:"+parts[1]
+		var born := birth_id(born_species,int(parts[3]),int(parts[4]),region)
+		return born_species if not born.is_empty() and born==id else ""
 	if parts.size()!=3 or parts[0]!=region or not parts[2].is_valid_int(): return ""
 	var species := "core:"+parts[1]
 	var canonical := instance_id(species,int(parts[2]),region)
@@ -170,7 +184,7 @@ static func valid_counts(value: Variant,region: String) -> bool:
 static func configured_corpse_limit(id: String,region: String,counts: Dictionary) -> int:
 	var species := instance_species(id,region)
 	if species.is_empty() or species=="core:legacy_enemy": return 0
-	if int(id.get_slice(":",2))>=configured_slots(species,counts): return 0
+	if not valid_live_id(id,region,counts): return 0
 	return corpse_limit(id,region)
 
 static func configured_corpse_capacity(region: String,counts: Dictionary) -> int:
@@ -197,6 +211,7 @@ static func group_member_id(species: String,group: int,member: int,region: Strin
 static func instance_group(id: String,region: String="surface") -> String:
 	var species := instance_species(id,region)
 	if species.is_empty() or not SPECIES[species].has("group_size"): return ""
+	if is_birth_id(id): return group_id(species,int(id.get_slice(":",3)),region)
 	return group_id(species,floori(float(int(id.get_slice(":",2)))/float(SPECIES[species]["group_size"])),region)
 
 static func configured_groups(species: String,counts: Dictionary) -> int:
@@ -225,9 +240,56 @@ static func valid_live_id(id: String,region: String,counts: Dictionary) -> bool:
 	var species := instance_species(id,region)
 	if species.is_empty(): return false
 	if species=="core:legacy_enemy": return true
+	if is_birth_id(id): return int(id.get_slice(":",3))<configured_groups(species,counts)
 	return int(id.get_slice(":",2))<configured_slots(species,counts)
 
 # Provisional calendar life policy, no individual timers.
+# Initial configured slots remain backward-compatible. Biological capacity
+# separately allows one new offspring per configured herd.
+static func population_capacity(region: String,counts: Dictionary,include_legacy: bool) -> int:
+	var total := configured_actor_capacity(region,counts) if include_legacy else configured_corpse_capacity(region,counts)
+	for species: String in prey_species(region):
+		total+=configured_groups(species,counts)*int(SPECIES[species].get("life",{}).get("birth_extra",0))
+	return total
+
+static func population_key(id: String,region: String) -> String:
+	var group := instance_group(id,region)
+	return group if not group.is_empty() else instance_species(id,region)
+
+static func population_limit(species: String,counts: Dictionary) -> int:
+	var entry: Dictionary=SPECIES[species]
+	if entry.has("group_size"):
+		return int(entry["group_size"])+int(entry.get("life",{}).get("birth_extra",0))
+	return configured_slots(species,counts)
+
+static func valid_population_records(actors: Dictionary,corpses: Dictionary,region: String,counts: Dictionary) -> bool:
+	var used: Dictionary={}
+	for id: Variant in corpses:
+		if actors.has(id): return false
+	for records: Dictionary in [actors,corpses]:
+		for value: Variant in records:
+			if not value is String or not valid_live_id(value,region,counts): return false
+			var id: String=value
+			var species := instance_species(id,region)
+			var key := population_key(id,region)
+			used[key]=int(used.get(key,0))+1
+			if int(used[key])>population_limit(species,counts): return false
+	return true
+
+static func birth_ready(entry: Dictionary,a: Dictionary) -> bool:
+	return a.get("age","adult")=="adult" and float(a.get("health",0.0))>=float(entry["health"])*0.65 and not a.has("terrain_motion") and str(a.get("state","idle")) not in PRIORITY_STATES and float(a.get("threat_memory",0.0))<=0.0 and float(a.get("hunger",0.0))<=0.65 and float(a.get("thirst",0.0))<=0.65 and float(a.get("energy",1.0))>=0.25
+
+static func newborn_record(species: String,p: Vector2i,home: Array,day: int) -> Dictionary:
+	var entry: Dictionary=SPECIES[species]
+	var record := {"cell":cell_data(p),"home":home.duplicate(),"health":life_health(entry,"juvenile"),"life":{"days":0,"day":day}}
+	match entry["save_profile"]:
+		"grazer": record.merge({"hunger":0.3,"thirst":0.2,"energy":1.0})
+		"armored":
+			var plates: Array=[]; plates.resize(int(entry["plate_count"])); plates.fill(float(entry["plate_health"]))
+			record.merge({"age":"juvenile","plates":plates})
+		_: return {}
+	return record
+
 static func life_stage(entry: Dictionary,days: int) -> String:
 	var limits: Dictionary=entry["life"]
 	if days<int(limits["mature"]): return "juvenile"
@@ -286,6 +348,9 @@ static func capture_actor(id: String,a: Dictionary,region: String,shared_home: V
 static func valid_live_record(id: String,record: Variant,region: String,counts: Dictionary) -> bool:
 	if not valid_live_id(id,region,counts) or not record is Dictionary or not valid_saved_cell(record.get("cell")): return false
 	var species := instance_species(id,region)
+	if is_birth_id(id):
+		if not valid_life(SPECIES[species],record.get("life")): return false
+		if int(record["life"]["day"])-int(record["life"]["days"])!=int(id.get_slice(":",4)): return false
 	return valid_profile_record(SPECIES[species],int(id.get_slice(":",2)),record)
 
 # Profile validation uses catalog parameters, not concrete species names.
@@ -322,7 +387,7 @@ static func valid_profile_record(entry: Dictionary,slot: int,record: Dictionary)
 static func valid_mob_state(value: Variant,region: String,counts: Dictionary,removed: Dictionary) -> bool:
 	if not value is Dictionary or value.size()!=2 or value.get("version")!=1 or not value.get("actors") is Dictionary: return false
 	var actors: Dictionary=value["actors"]
-	if actors.size()>configured_actor_capacity(region,counts): return false
+	if actors.size()>population_capacity(region,counts,true) or not valid_population_records(actors,{},region,counts): return false
 	var homes: Dictionary={}
 	for id: Variant in actors:
 		if not id is String or removed.has(id) or not valid_live_record(id,actors[id],region,counts): return false

@@ -496,6 +496,12 @@ func activate_record(id: String,record: Dictionary,region: String,counts: Dictio
 	var source := source_for(id,region)
 	var owner: Variant=source.get("owner")
 	if not is_instance_valid(owner) or not owner.has_method("restore_live"): return false
+	var species := C.instance_species(id,region)
+	var key := C.population_key(id,region)
+	var used := 0
+	for member: String in source["actors"]:
+		if float(source["actors"][member].get("health",0.0))>0.0 and C.population_key(member,region)==key: used+=1
+	if used>=C.population_limit(species,counts): return false
 	if not owner.restore_live(id,record): return false
 	return source["actors"].has(id)
 

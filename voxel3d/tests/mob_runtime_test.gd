@@ -184,6 +184,15 @@ func run() -> void:
 	check(C.valid_live_record("surface:kabuk_sirti:1",old_record,"surface",{}),"juvenile slot may mature and age without changing identity")
 	var bad_life := old_record.duplicate(true); bad_life["life"]["days"]=60
 	check(not C.valid_live_record("surface:kabuk_sirti:1",bad_life,"surface",{}),"expired live record rejected")
+	# Deterministic new birth IDs, never reusing original slots, and bounded
+	# combined live/corpse capacity (corpses consume capacity until eaten).
+	var newborn_id := C.birth_id("core:woodland_deer",0,3)
+	var newborn := C.newborn_record("core:woodland_deer",Vector2i(2,3),[0,0],3)
+	check(newborn_id=="surface:woodland_deer:b:0:3" and C.instance_group(newborn_id)=="surface:woodland_deer:herd:0" and C.valid_live_record(newborn_id,newborn,"surface",{}),"newborn stable ID and save schema")
+	check(not C.valid_live_record(C.birth_id("core:woodland_deer",1,3),newborn,"surface",{}) and not C.valid_live_record(C.birth_id("core:woodland_deer",0,6),newborn,"surface",{}),"unconfigured herd and mismatched birth day rejected")
+	var birth_actors := {"surface:woodland_deer:0":newborn,"surface:woodland_deer:1":newborn,newborn_id:newborn}
+	var birth_corpse := {C.birth_id("core:woodland_deer",0,6):{"cell":[0,0],"portions":2}}
+	check(C.valid_population_records(birth_actors,{},"surface",{}) and not C.valid_population_records(birth_actors,birth_corpse,"surface",{}),"birth cap includes uneaten remains")
 	# New land creature admission: both directions must exist on its actual
 	# visual implementation. Legacy placeholder is the only existing exception.
 	for species: String in C.SPECIES:
@@ -519,6 +528,38 @@ func run() -> void:
 	check(player_token>=0 and (game.world.nav_jobs.has("player") or game.world.nav_results.has("player")),"player route not blocked by mob queue")
 	for i: int in range(12): game.world.cancel_path("mob_fixture_%d"%i)
 	game.world.cancel_path("player")
+	# Real provider birth on genuine generated habitat. Move the two existing
+	# parents only within legal fixture cells; no extra spawn/test bypass.
+	var deer_ids: Array=game.wildlife.animals.keys()
+	check(deer_ids.size()==2,"real deer pair for birth")
+	if deer_ids.size()==2:
+		var parent_a: Dictionary=game.wildlife.animals[deer_ids[0]]
+		var parent_b: Dictionary=game.wildlife.animals[deer_ids[1]]
+		var found := false
+		for x: int in range(-18,19):
+			if found: break
+			for z: int in range(-18,19):
+				var p := Vector2i(x,z); var q := p+Vector2i.RIGHT; var child_cell := p+Vector2i.DOWN
+				if game.world.center(p).distance_to(game.player.position)<9.0: continue
+				if not game.wildlife.site_ok(p,deer_ids[0]) or not game.wildlife.site_ok(q,deer_ids[1]) or not game.wildlife.site_ok(child_cell,"") or not game.wildlife.food_at(child_cell): continue
+				for i: int in range(2):
+					var parent: Dictionary=parent_a if i==0 else parent_b
+					var cell := p if i==0 else q
+					game.mob_runtime.release_traversal(game.world,parent,deer_ids[i])
+					parent["cell"]=cell; parent["target"]=cell; parent["body"].position=game.world.center(cell); parent["body"].set_meta("cell",cell)
+					parent["state"]="idle"; parent["clip"]="idle"; parent["age"]="adult"; parent["health"]=C.DEER_HEALTH
+					parent["life"]={"days":6,"day":3}; parent["threat_memory"]=0.0; parent["hunger"]=0.2; parent["thirst"]=0.2; parent["energy"]=1.0
+				found=true; break
+		check(found,"actual flat food-bearing birth site")
+		if found:
+			game.clock.day=3
+			game.mob_runtime.begin_step(0.0,game.player.position)
+			var born: String=game.try_birth(game.wildlife,3)
+			check(born==newborn_id and game.wildlife.animals.has(born),"actual herd creates a new juvenile")
+			if not born.is_empty():
+				check(game.wildlife.animals[born]["age"]=="juvenile" and game.try_birth(game.wildlife,3).is_empty(),"one birth per herd/day")
+				var birth_save: Dictionary=JSON.parse_string(JSON.stringify(game.snapshot()))
+				check(game.restore(birth_save)==OK and game.wildlife.animals.has(born) and game.wildlife.animals[born]["age"]=="juvenile","newborn identity and age survive actual JSON save load")
 	# Real native life advancement: initialize, mature a wounded juvenile,
 	# expire once with the same persistent corpse path, no artificial damage.
 	var life_id := "surface:kabuk_sirti:1"

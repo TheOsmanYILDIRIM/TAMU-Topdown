@@ -185,6 +185,8 @@ Kabul: mevcut animasyon ve düz zemin kalitesi gerilemez; geçersiz hücreye gir
 
 **CI düzeltmesi:** `c88ee44` [48993090432](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48993090432) import hatası: life helper fonksiyonları uzak mob_config dosyasında eksik kaldı. Fonksiyonlar capture/validation önüne açıkça eklendi. Yeniden gerçek Godot doğrulaması gerekli. A3 son entegrasyon `80b7db1` [48991441686](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48991441686) masaüstü ve Android workflow tam başarılı. A4 ortak ekoloji `c3b5dd4` [48992654865](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48992654865) headless başarılı.
 
+**A4 doğum (ilk iki otobur):** Geyik 3, Kabuk 5 oyun gününde en fazla 1 doğum denemesi/sürü (geçici tuning). İki yakın, sağlıklı, sakin yetişkin; yavru güvenli, kuru, düz, besin bulunan ve oyuncudan uzak hücreye doğar. Başlangıç ID'leri değişmez: yeni ID `surface:<species>:b:<group>:<birth_day>`, doğum günü/yaş invariantı ve configured group doğrulaması. Her sürü başlangıç kapasitesi +1; canlı/dormant/yenmemiş leş birlikte kapasiteyi tüketir, aynı gün yeniden doğum yok. Yeni ID hiçbir eski slotu diriltmez; tüketilmiş eski doğum tombstone'ları sonraki gün temizlenir. Mevcut V4 `mob_state` ve leş sözleşmesi dışında ikinci sağlık veya nüfus otoritesi yok. Günlük yaş kuyruğu bitince en fazla bir sürü denemesi/tick; diğer karelerde tarama yok. Yavru mevcut onaylı modelle gösterilir, yeni yavru geometrisi ve etçil üremesi açık. Testler dinamik ID, kombine kapasite, gerçek doğum, JSON save/load ve tek günlük doğum. CI açık.
+
 Kabul: oyuncuya bağlı olmayan doğal yaşam; ölçülebilir düşük karar maliyeti; mevcut avlanma/leş kayıtlarında regresyon yok.
 
 ## 5. Bölgesel simülasyon
