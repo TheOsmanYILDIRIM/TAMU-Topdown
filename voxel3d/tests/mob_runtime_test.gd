@@ -112,8 +112,10 @@ func run() -> void:
 	check(game.mob_runtime.total_decisions>0 and game.mob_runtime.peak_decisions<=C.DECISIONS_PER_TICK and game.mob_runtime.peak_poses<=C.POSES_PER_FRAME,"actual main scene consumes shared budget")
 	# Deliberately saturate the real existing async dispatcher. Mob workers
 	# remain bounded and the player channel can still start immediately.
-	for i: int in range(12): game.world.request_path("mob_fixture_%d"%i,Vector2i.ZERO,[Vector2i(39,39)])
-	var player_token: int=game.world.request_path("player",Vector2i.ZERO,[Vector2i(1,0)])
+	var mob_targets: Array[Vector2i]=[Vector2i(39,39)]
+	var player_targets: Array[Vector2i]=[Vector2i(1,0)]
+	for i: int in range(12): game.world.request_path("mob_fixture_%d"%i,Vector2i.ZERO,mob_targets)
+	var player_token: int=game.world.request_path("player",Vector2i.ZERO,player_targets)
 	check(game.world.nav_peak_mob_workers<=C.MAX_MOB_NAV_WORKERS and game.world.nav_peak_mob_workers>0,"real async worker cap")
 	check(player_token>=0 and (game.world.nav_jobs.has("player") or game.world.nav_results.has("player")),"player route not blocked by mob queue")
 	for i: int in range(12): game.world.cancel_path("mob_fixture_%d"%i)
