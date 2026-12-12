@@ -103,6 +103,26 @@ func choose_prey(at: Vector3,live: Dictionary) -> String:
 		if score>best: best=score; result=id
 	return result
 
+# Calendar sweep once per day. Corpses decay after three days even if
+# no scavenger finds them, and the permanent removed ID is preserved.
+var decayed_portions := 0
+func decay_carcasses(day: int) -> void:
+	for id: String in carcasses.keys():
+		var record: Dictionary=carcasses[id]
+		if not record.has("decay_day"): record["decay_day"]=mini(2147483647,day+3)
+		if day<int(record["decay_day"]): continue
+		decayed_portions+=int(record["portions"])
+		for population: Node in populations:
+			if not population.animals.has(id): continue
+			var a: Dictionary=population.animals[id]
+			if float(a["health"])>0.0: continue
+			if is_instance_valid(a["body"]): a["body"].queue_free()
+			population.animals.erase(id)
+		if hunters.has(id) and float(hunters[id]["health"])<=0.0:
+			if is_instance_valid(hunters[id]["body"]): hunters[id]["body"].queue_free()
+			hunters.erase(id)
+		carcasses.erase(id)
+
 func nearest_carcass(at: Vector3) -> String:
 	var best := INF
 	var result := ""
@@ -244,6 +264,18 @@ func plan(id: String,live: Dictionary,pack_targets: Dictionary,player_at: Vector
 			return
 	var heard := nearest_noise(at)
 	if heard.distance_to(at)>0.5: order(a,"investigate","",heard)
+	elif bool(a.get("c05",false)):
+		# Search instead of remaining stationary forever. Keep a short patrol
+		# goal until reached; the normal four-edge planner owns movement.
+		if a["mode"]=="patrol" and a["goal"]!=a["cell"] and elapsed<float(a.get("patrol_until",0.0)): return
+		var cell: Vector2i=a["cell"]
+		var offset := posmod(int(elapsed/12.0)+int(a["decision_count"]),4)
+		for j: int in range(4):
+			var d: Vector2i=C.DIRECTIONS[posmod(offset+j,4)]
+			var q := cell+d*4
+			if not world.inside(q) or not c05_open(cell+d,a["body"]): continue
+			c05_order(a,"patrol","",world.center(q)); a["patrol_until"]=elapsed+12.0; return
+		stop(a,"idle")
 	else: stop(a,"idle")
 
 func hurt(id: String,damage: float,attacker: Vector3) -> bool:
@@ -538,7 +570,8 @@ func c05_plan(_id: String,a: Dictionary,live: Dictionary) -> bool:
 	if elapsed<float(a["recover_until"]):
 		if a["mode"]!="withdraw": stop(a,"withdraw")
 		return true
-	var target := C05Tactics.select(at,live,str(a["locked"]))
+	var avoided := str(a.get("avoid_target",""))
+	var target := C05Tactics.select(at,live,str(a["locked"]),avoided if elapsed<float(a.get("avoid_until",0.0)) else "")
 	if target.is_empty(): a["locked"]=""; a["pressure_since"]=-1.0; return false
 	a["locked"]=target
 	var victim: Node3D=live[target]["body"]; var pos := victim.position
@@ -549,6 +582,7 @@ func c05_plan(_id: String,a: Dictionary,live: Dictionary) -> bool:
 		var duration := elapsed-float(a["pressure_since"])
 		if duration>=C05Tactics.PRESSURE_TIME:
 			a["recover_until"]=elapsed+C05Tactics.RECOVERY; a["pressure_since"]=-1.0; a["locked"]=""
+			a["avoid_target"]=target; a["avoid_until"]=elapsed+45.0
 			c05_order(a,"withdraw","",away(at,adult.position,3.0)); return true
 		var side := 1.0 if int(duration/2.0)%2==0 else -1.0
 		var flank := C05Tactics.flank(at,adult.position,pos,side)

@@ -135,7 +135,9 @@ func choose_neighbor(id: String,a: Dictionary,mode: String,player_at: Vector3) -
 		match mode:
 			"flee": value+=target.distance_to(player_at)*2.0
 			"food": value+=3.0 if food_at(q) else 0.0
-			"water": value+=4.0 if water_at(q) else 0.0
+			"water":
+				value+=4.0 if water_at(q) else 0.0
+				if runtime!=null and runtime.water_distance(q)>=0: value-=float(runtime.water_distance(q))*0.8
 			"home": value-=target.distance_to(world.center(a["home"]))
 			"herd":
 				if runtime!=null:
@@ -173,6 +175,14 @@ func decide(id: String,a: Dictionary,player_at: Vector3) -> void:
 	if a["hunger"]>0.45 and food_at(p): change(a,"graze","graze"); return
 	if a["energy"]<0.25: change(a,"rest","idle"); return
 	var mode := C.grazer_need(a)
+	# If water is distant or trapped behind a locally impassable shoreline,
+	# prefer moist forage. Do not spend the whole day wandering thirsty.
+	if mode=="water" and runtime!=null and runtime.water_ready():
+		var d := runtime.water_distance(p)
+		var candidate := choose_neighbor(id,a,"water",player_at)
+		if d<0 or d>8 or candidate==p or runtime.water_distance(candidate)>=d:
+			if food_at(p): change(a,"graze","graze"); return
+			mode="food"
 	if body.position.distance_to(world.center(a["home"]))>definition.home_radius: mode="home"
 	elif mode=="wander":
 		if runtime!=null:

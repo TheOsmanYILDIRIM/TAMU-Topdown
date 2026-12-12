@@ -28,7 +28,7 @@ const HUNT_SMELL := 12.0
 const HUNT_HEARING := 18.0
 const HUNT_SIGHT := 10.0
 const HUNT_REACH := 1.8
-const HUNT_MEAL := 30.0
+const HUNT_MEAL := 120.0
 const GUARD_RADIUS := 4.0
 const PRESSURE_TIME := 6.0
 const RECOVERY := 3.0
@@ -76,7 +76,7 @@ const DEER_MEMORY := 7.0
 const DEER_HOME := 27.5
 const DEER_HERD_DISTANCE := 5.5
 const DEER_HUNGER := 0.0015
-const DEER_THIRST := 0.0022
+const DEER_THIRST := 0.0012
 const DEER_COUNT := 2
 # Existing non-biological enemy.
 const ENEMY_HEALTH := 30
@@ -110,8 +110,8 @@ const PRIORITY_STATES := ["alert","flee","retreat","defend","hit","chase","inter
 # canonical biological lifespan. Initial slots are not
 # ecological carrying capacities. Preserve existing V3/V4 save IDs.
 const SPECIES := {
-	"core:woodland_deer": {"key":"woodland_deer","life":{"mature":6,"elder":30,"death":42,"birth_interval":3,"birth_extra":1},"movement":{"step_lead":2,"step_span":0.95,"radius":0,"max_step":0,"max_relief":0,"dry_only":true},"label":"Orman Geyiği","provider_script":"res://voxel3d/woodland_deer_population.gd","provider_name":"WoodlandDeerPopulation","seed_offset":202,"hunt_priority":1,"xp":15,"diet":"herbivore","temperament":"timid","social":true,"bravery":0.18,"speeds":{"walk":DEER_WALK,"trot":DEER_TROT,"run":DEER_RUN},"alert":DEER_ALERT,"panic":DEER_PANIC,"memory":DEER_MEMORY,"visual_script":"res://voxel3d/woodland_deer.gd","region":"surface","initial_slots":DEER_COUNT,"slot_limit":DEER_COUNT*2,"group_size":DEER_COUNT,"corpse_portions":2,"profile":"herbivore","category":"prey","health":DEER_HEALTH,"save_profile":"grazer","policy":"core:herd_herbivore"},
-	"core:kabuk_sirti": {"key":"kabuk_sirti","life":{"mature":10,"elder":45,"death":60,"birth_interval":5,"birth_extra":1},"movement":{"step_lead":2,"step_span":1.15,"radius":1,"max_step":0,"max_relief":0,"dry_only":true},"label":"Kabuk Sırtı","provider_script":"res://voxel3d/kabuk_sirti_population.gd","provider_name":"KabukSirtiPopulation","seed_offset":203,"hunt_priority":0,"xp":25,"diet":"herbivore","temperament":"defensive","social":true,"bravery":0.75,"habitat":"streamside","speeds":KABUK_SPEEDS,"alert":KABUK_ALERT,"panic":KABUK_PANIC,"memory":KABUK_MEMORY,"visual_script":"res://voxel3d/kabuk_sirti.gd","region":"surface","initial_slots":KABUK_COUNT,"slot_limit":KABUK_COUNT*2,"group_size":KABUK_COUNT,"corpse_portions":3,"profile":"herbivore","category":"prey","health":KABUK_HEALTH,"save_profile":"armored","age_cycle":KABUK_AGES,"age_health":KABUK_AGE_HEALTH,"plate_count":14,"plate_health":KABUK_PLATE_HEALTH,"shared_home":true,"policy":"core:defensive_herbivore"},
+	"core:woodland_deer": {"key":"woodland_deer","life":{"mature":6,"elder":30,"death":42,"birth_interval":3,"birth_extra":2},"movement":{"step_lead":2,"step_span":0.95,"radius":0,"max_step":0,"max_relief":0,"dry_only":true},"label":"Orman Geyiği","provider_script":"res://voxel3d/woodland_deer_population.gd","provider_name":"WoodlandDeerPopulation","seed_offset":202,"hunt_priority":1,"xp":15,"diet":"herbivore","temperament":"timid","social":true,"bravery":0.18,"speeds":{"walk":DEER_WALK,"trot":DEER_TROT,"run":DEER_RUN},"alert":DEER_ALERT,"panic":DEER_PANIC,"memory":DEER_MEMORY,"visual_script":"res://voxel3d/woodland_deer.gd","region":"surface","initial_slots":DEER_COUNT,"slot_limit":DEER_COUNT*2,"group_size":DEER_COUNT,"corpse_portions":2,"profile":"herbivore","category":"prey","health":DEER_HEALTH,"save_profile":"grazer","policy":"core:herd_herbivore"},
+	"core:kabuk_sirti": {"key":"kabuk_sirti","life":{"mature":10,"elder":45,"death":60,"birth_interval":5,"birth_extra":2},"movement":{"step_lead":2,"step_span":1.15,"radius":1,"max_step":0,"max_relief":0,"dry_only":true},"label":"Kabuk Sırtı","provider_script":"res://voxel3d/kabuk_sirti_population.gd","provider_name":"KabukSirtiPopulation","seed_offset":203,"hunt_priority":0,"xp":25,"diet":"herbivore","temperament":"defensive","social":true,"bravery":0.75,"habitat":"streamside","speeds":KABUK_SPEEDS,"alert":KABUK_ALERT,"panic":KABUK_PANIC,"memory":KABUK_MEMORY,"visual_script":"res://voxel3d/kabuk_sirti.gd","region":"surface","initial_slots":KABUK_COUNT,"slot_limit":KABUK_COUNT*2,"group_size":KABUK_COUNT,"corpse_portions":3,"profile":"herbivore","category":"prey","health":KABUK_HEALTH,"save_profile":"armored","age_cycle":KABUK_AGES,"age_health":KABUK_AGE_HEALTH,"plate_count":14,"plate_health":KABUK_PLATE_HEALTH,"shared_home":true,"policy":"core:defensive_herbivore"},
 	"core:iz_avcisi": {"key":"iz_avcisi","life":{"mature":8,"elder":36,"death":48},"movement":{"step_lead":3,"step_span":1.5,"radius":0,"max_step":0,"max_relief":0,"dry_only":true},"label":"İz Avcısı","diet":"carnivore","habitat":"deep_forest","speeds":{"walk":C05_WALK,"stalk":C05_STALK,"trot":C05_TROT,"run":C05_RUN},"sight":HUNT_SIGHT,"hearing":HUNT_HEARING,"smell":HUNT_SMELL,"visual_script":"res://voxel3d/iz_avcisi.gd","region":"surface","initial_slots":1,"slot_limit":2,"corpse_portions":2,"profile":"hunter","category":"hunter","health":C05_HEALTH,"save_profile":"hunter","satiety_cap":HUNT_MEAL,"spawn_method":"spawn_c05"},
 	"core:legacy_enemy": {"key":"enemy","region":"","initial_slots":1,"corpse_portions":0,"profile":"enemy","category":"enemy","health":ENEMY_HEALTH,"save_profile":"legacy"}
 }
@@ -437,7 +437,10 @@ static func grazer_need(a: Dictionary) -> String:
 static func advance_grazer_needs(a: Dictionary,dt: float,hunger_rate: float,thirst_rate: float) -> void:
 	a["hunger"]=clampf(float(a["hunger"])+hunger_rate*dt,0.0,1.0)
 	a["thirst"]=clampf(float(a["thirst"])+thirst_rate*dt,0.0,1.0)
-	if a["state"]=="graze": a["hunger"]=maxf(0.0,float(a["hunger"])-0.10*dt)
+	if a["state"]=="graze":
+		a["hunger"]=maxf(0.0,float(a["hunger"])-0.10*dt)
+		# Moist fresh forage supplies some hydration, not an infinite drink.
+		a["thirst"]=maxf(0.0,float(a["thirst"])-0.035*dt)
 	if a["state"]=="drink": a["thirst"]=maxf(0.0,float(a["thirst"])-0.14*dt)
 	a["energy"]=clampf(float(a["energy"])+(-0.018 if a["state"]=="flee" else 0.008)*dt,0.0,1.0)
 

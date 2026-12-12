@@ -192,6 +192,7 @@ func run() -> void:
 	check(not C.valid_live_record(C.birth_id("core:woodland_deer",1,3),newborn,"surface",{}) and not C.valid_live_record(C.birth_id("core:woodland_deer",0,6),newborn,"surface",{}),"unconfigured herd and mismatched birth day rejected")
 	var birth_actors := {"surface:woodland_deer:0":newborn,"surface:woodland_deer:1":newborn}
 	birth_actors[newborn_id]=newborn
+	birth_actors[C.birth_id("core:woodland_deer",0,9)]=C.newborn_record("core:woodland_deer",Vector2i(3,3),[0,0],9)
 	var birth_corpse: Dictionary={}
 	birth_corpse[C.birth_id("core:woodland_deer",0,6)]={"cell":[0,0],"portions":2}
 	check(C.valid_population_records(birth_actors,{},"surface",{}) and not C.valid_population_records(birth_actors,birth_corpse,"surface",{}),"birth cap includes uneaten remains")

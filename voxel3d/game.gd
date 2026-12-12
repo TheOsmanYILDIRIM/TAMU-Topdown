@@ -36,6 +36,7 @@ var prey_groups: Array[Node] = []
 var dormant_mobs: Dictionary = {}
 var birth_day := -1
 var birth_cursor := 0
+var birth_retry_at := 0.0
 var hunting: Hunting
 # V3 remains an explicit regression mode only; new games use isolated V4 saves.
 var legacy_generation := false
@@ -197,7 +198,7 @@ func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true)
 	wildlife = null
 	armored_wildlife = null
 	prey_groups.clear()
-	birth_day=-1; birth_cursor=0
+	birth_day=-1; birth_cursor=0; birth_retry_at=0.0
 	hunting = null
 	mob_runtime = null
 	enemy_records.clear()
@@ -1358,7 +1359,7 @@ func _physics_process(delta: float) -> void:
 	if mob_runtime!=null and not legacy_generation:
 		if mob_runtime.life_day!=clock.day or mob_runtime.life_cursor<mob_runtime.life_queue.size():
 			mob_runtime.tick_life(clock.day,region)
-		elif region=="surface" and (birth_day!=clock.day or birth_cursor<prey_groups.size()):
+		elif region=="surface" and birth_due(clock.day):
 			tick_births(clock.day)
 	needs.tick(delta)
 	if needs.hunger<=0 or needs.thirst<=0:
@@ -1475,9 +1476,15 @@ func spawn_mob(species: String,record: Dictionary) -> String:
 	return ""
 
 # One herd per tick only after the day-age queue finishes. No new AI loop.
+func birth_due(day: int) -> bool:
+	return birth_day!=day or birth_cursor<prey_groups.size() or mob_runtime.now>=birth_retry_at
+
 func tick_births(day: int) -> void:
 	if day!=birth_day:
-		birth_day=day; birth_cursor=0
+		birth_day=day; birth_cursor=0; birth_retry_at=mob_runtime.now
+		# Canonical corpse decay: expiry is persisted with the existing
+		# carcass record; no second corpse authority or respawn of old IDs.
+		if is_instance_valid(hunting): hunting.decay_carcasses(day)
 		# Old born IDs never recur because their birth day is part of the ID.
 		# Retain today's tombstones and all remaining edible corpses.
 		var removed: Dictionary=state()["removed"]
@@ -1485,9 +1492,13 @@ func tick_births(day: int) -> void:
 		for key: Variant in removed.keys():
 			if key is String and MobConfig.is_birth_id(key) and MobConfig.instance_species(key,region)!="" and int(String(key).get_slice(":",4))<day and not corpses.has(key):
 				removed.erase(key)
-	if birth_cursor>=prey_groups.size(): return
+	if birth_cursor>=prey_groups.size():
+		if mob_runtime.now<birth_retry_at: return
+		birth_cursor=0
+	if birth_cursor>=prey_groups.size(): birth_retry_at=mob_runtime.now+30.0; return
 	var provider: Node=prey_groups[birth_cursor]; birth_cursor+=1
 	try_birth(provider,day)
+	if birth_cursor>=prey_groups.size(): birth_retry_at=mob_runtime.now+30.0
 
 func try_birth(provider: Node,day: int) -> String:
 	if not ready_world or legacy_generation or region!="surface" or day!=clock.day or not is_instance_valid(provider) or not prey_groups.has(provider): return ""
@@ -1591,6 +1602,7 @@ func restore(data: Dictionary) -> Error:
 				if MobConfig.is_birth_id(id) and not MobConfig.finite_between(data.clock.get("day"),float(int(String(id).get_slice(":",4))),2147483647.0): return ERR_INVALID_DATA
 				var corpse: Variant=record.carcasses[id]
 				if not corpse is Dictionary or not valid_cell(corpse.get("cell")) or not exact_int(corpse.get("portions"),1,limit): return ERR_INVALID_DATA
+				if corpse.has("decay_day") and not exact_int(corpse["decay_day"],1,2147483647): return ERR_INVALID_DATA
 		if not MobConfig.valid_population_records(record.get("mob_state",{}).get("actors",{}),record.get("carcasses",{}),r,counts): return ERR_INVALID_DATA
 		if record.has("branches"):
 			if not record.branches is Array or record.branches.size()>128 or (r=="cave" and not record.branches.is_empty()): return ERR_INVALID_DATA

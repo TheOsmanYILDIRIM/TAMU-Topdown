@@ -73,6 +73,50 @@ var life_day := -1
 var life_queue: Array[String]=[]
 var life_cursor := 0
 var life_updates := 0
+var water_revision := -1
+var water_scan := 0
+var water_cursor := 0
+var water_cells := PackedInt32Array()
+var water_queue: Array[Vector2i]=[]
+var water_work := 0
+var water_peak_usec := 0
+
+func water_index(p: Vector2i) -> int:
+	return (p.y+C.S.NAV_HALF)*C.S.NAV_HALF*2+p.x+C.S.NAV_HALF
+
+func water_distance(p: Vector2i) -> int:
+	if water_cells.is_empty() or not C.S.valid_nav(p): return -1
+	return water_cells[water_index(p)]
+
+func water_ready() -> bool:
+	return water_scan>=C.S.NAV_HALF*C.S.NAV_HALF*4 and water_cursor>=water_queue.size()
+
+func advance_water_field(world: Node) -> void:
+	if water_revision!=int(world.nav_revision):
+		water_revision=world.nav_revision; water_scan=0; water_cursor=0
+		water_cells.resize(C.S.NAV_HALF*C.S.NAV_HALF*4); water_cells.fill(-1)
+		water_queue.clear()
+	if water_ready(): return
+	var started := Time.get_ticks_usec()
+	var width := C.S.NAV_HALF*2
+	for work: int in range(24):
+		if Time.get_ticks_usec()-started>=180: break
+		if water_scan<water_cells.size():
+			var p := Vector2i(water_scan%width-C.S.NAV_HALF,water_scan/width-C.S.NAV_HALF)
+			if not world.dry(p) and not world.lava_voxel(C.S.nav_sample(p)):
+				water_cells[water_scan]=0; water_queue.append(p)
+			water_scan+=1
+		elif water_cursor<water_queue.size():
+			var p: Vector2i=water_queue[water_cursor]; water_cursor+=1
+			var distance := water_distance(p)+1
+			for d: Vector2i in C.DIRECTIONS:
+				var q := p+d
+				if not C.S.valid_nav(q) or water_distance(q)>=0: continue
+				water_cells[water_index(q)]=distance; water_queue.append(q)
+		else: break
+		water_work+=1
+	water_peak_usec=maxi(water_peak_usec,Time.get_ticks_usec()-started)
+
 
 func register_source(actors: Dictionary,profile: String,category: String,pose_managed: bool=true,tick: Callable=Callable(),draw: Callable=Callable(),threats: Callable=Callable(),hurt: Callable=Callable(),species: String="",owner: Node=null,group: String="") -> void:
 	sources.append({"actors":actors,"profile":profile,"category":category,"pose":pose_managed,"tick":tick,"draw":draw,"threats":threats,"hurt":hurt,"species":species,"owner":owner,"group":group})
@@ -104,6 +148,14 @@ func simulate(dt: float,at: Vector3,health: float) -> float:
 	for id: Variant in threat_cells.keys():
 		if not threats.has(id): threat_cells.erase(id)
 	lifecycle_locked=false
+	# A single region-owned index, not a per-creature search. Only native
+	# surface providers expose a World with these methods.
+	for source: Dictionary in sources:
+		if source["category"]!="prey": continue
+		var owner: Variant=source.get("owner")
+		if is_instance_valid(owner) and is_instance_valid(owner.get("world")):
+			advance_water_field(owner.world)
+			break
 	return remaining
 
 func render(dt: float,alpha: float,paused: bool) -> void:

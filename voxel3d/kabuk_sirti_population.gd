@@ -328,7 +328,9 @@ func choose_neighbor(id: String,a: Dictionary,player_at: Vector3,mode: String) -
 			value-=pos.distance_to(anchor)*0.35
 		elif mode=="herd": value-=absf(pos.distance_to(anchor)-2.6)*2.0
 		elif mode=="food": value+=3.0 if food_at(q) else 0.0
-		elif mode=="water": value+=3.0 if water_near(q) else 0.0
+		elif mode=="water":
+			value+=3.0 if water_near(q) else 0.0
+			if runtime!=null and runtime.water_distance(q)>=0: value-=float(runtime.water_distance(q))*0.5
 		elif mode=="home": value-=pos.distance_to(world.center(herd_home))
 		if mode not in ["retreat","herd"]:
 			value-=maxf(0.0,pos.distance_to(anchor)-HERD_DISTANCE)*0.65
@@ -379,6 +381,9 @@ func decide(id: String,a: Dictionary,player_at: Vector3) -> void:
 	elif mode=="rest": change(a,"rest","idle"); return
 	elif mode=="food" and food_at(p): change(a,"graze","graze"); return
 	elif mode=="water" and water_near(p): change(a,"drink","graze"); return
+	elif mode=="water" and runtime!=null and runtime.water_ready() and runtime.water_distance(p)>8:
+		if food_at(p): change(a,"graze","graze"); return
+		mode="food"
 	if mode=="wander" and a["state"]=="idle" and a["time"]<2.0: return
 	a["target"]=choose_neighbor(id,a,player_at,mode)
 	if a["target"]==p: change(a,"idle","idle"); a["time"]=0.0

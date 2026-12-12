@@ -22,9 +22,9 @@ jobs:
             days: 65
             seconds: 480
             density: default
-          - label: compressed-dense
+          - label: normal-dense
             days: 65
-            seconds: 30
+            seconds: 480
             density: dense
     runs-on: ubuntu-latest
     timeout-minutes: 25
