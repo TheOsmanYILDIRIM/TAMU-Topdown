@@ -24,6 +24,22 @@ func actor(at: Vector3,cell: Vector2i) -> Dictionary:
 	var body := Node3D.new(); root.add_child(body); body.position=at; body.set_meta("cell",cell)
 	return {"body":body,"health":100.0,"cell":cell,"target":cell,"state":"idle","route":[]}
 func run() -> void:
+	check(C.initial_id("core:woodland_deer",1)=="surface:woodland_deer:1","stable deer ID")
+	check(C.initial_id("core:kabuk_sirti",4)=="surface:kabuk_sirti:4","stable armored ID")
+	check(C.initial_id("core:iz_avcisi",0)=="surface:iz_avcisi:0","stable hunter ID")
+	check(C.initial_id("core:legacy_enemy",0,"cave")=="cave:enemy","stable legacy enemy ID")
+	check(C.initial_id("core:woodland_deer",2).is_empty() and C.initial_id("core:woodland_deer",0,"cave").is_empty(),"initial slot and region bounds")
+	check(C.instance_species("surface:kabuk_sirti:04","surface").is_empty() and C.instance_species("surface:kabuk_sirti:-1","surface").is_empty() and C.instance_species("surface:unknown:0","surface").is_empty(),"noncanonical and unknown IDs rejected")
+	check(C.initial_corpse_capacity("surface")==8 and C.initial_corpse_capacity("cave")==0,"existing save capacity unchanged")
+	check(C.corpse_limit("surface:kabuk_sirti:4","surface")==3 and C.corpse_limit("surface:woodland_deer:1","surface")==2 and C.corpse_limit("surface:iz_avcisi:0","surface")==2 and C.corpse_limit("surface:enemy","surface")==0,"catalog corpse limits match legacy save")
+	var registry := R.new()
+	var members := {"surface:woodland_deer:0":actor(Vector3.ZERO,Vector2i.ZERO),"surface:woodland_deer:1":actor(Vector3.ONE,Vector2i.ONE)}
+	registry.register_source(members,"herbivore","prey",true,Callable(),Callable(),Callable(),Callable(),"core:woodland_deer")
+	registry.begin_step(0.0,Vector3.ZERO)
+	check(registry.population_count("core:woodland_deer")==2,"shared population count")
+	members["surface:woodland_deer:0"]["health"]=0.0
+	check(registry.population_count("core:woodland_deer")==1 and registry.population_count("core:woodland_deer",false)==2,"population counts authoritative health without copy")
+	for member: Dictionary in members.values(): member["body"].queue_free()
 	var r := R.new(); var many: Dictionary={}
 	for i: int in range(128):
 		var cell := Vector2i(i%16,floori(float(i)/16.0))

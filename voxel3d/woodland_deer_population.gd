@@ -16,6 +16,9 @@ var animals: Dictionary = {}
 var carcasses: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 
+func mob_species() -> String:
+	return str(definition.id)
+
 func setup(target: World, consumed: Dictionary, protected: Vector2i, seed_value: int) -> void:
 	world=target; removed=consumed; rng.seed=seed_value
 	var candidates: Array[Vector2i] = []
@@ -27,7 +30,7 @@ func setup(target: World, consumed: Dictionary, protected: Vector2i, seed_value:
 				if site_ok(p) and flat(p) and food_at(p): candidates.append(p)
 		if candidates.size()>=definition.spawn_count*3: break
 	for i: int in range(mini(definition.spawn_count,candidates.size())):
-		var id := "surface:woodland_deer:%d"%i
+		var id := C.initial_id(str(definition.id),i)
 		if removed.has(id): continue
 		var p := candidates[i*2] if i*2<candidates.size() else candidates[i]
 		spawn(id,p)

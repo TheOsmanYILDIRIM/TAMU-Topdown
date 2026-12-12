@@ -28,10 +28,14 @@ func setup(target: World,sources: Array[Node],records: Dictionary) -> void:
 	world=target; populations=sources; carcasses=records
 	for population: Node in populations:
 		population.carcasses=records
+	var providers: Dictionary={}
+	for population: Node in populations:
+		if population.has_method("mob_species"):
+			providers[population.mob_species()]=population
 	for id: String in records:
-		for population: Node in populations:
-			if (id.begins_with("surface:kabuk_sirti:") and population.name=="KabukSirtiPopulation") or (id.begins_with("surface:woodland_deer:") and population.name=="WoodlandDeerPopulation"):
-				population.restore_carcass(id,records[id])
+		var species := C.instance_species(id,"surface")
+		if providers.has(species):
+			providers[species].restore_carcass(id,records[id])
 
 # Existing non-biological enemies are not eaters.
 func register(id: String,body: Node3D,pack: String,scavenger: bool,health: float,speed: float,damage: float) -> bool:
@@ -403,7 +407,7 @@ func tick(dt: float,player_at: Vector3,player_health: float) -> float:
 func spawn_c05(removed: Dictionary,protected: Vector2i) -> bool:
 	c05_removed=removed
 	if not C05Visual.load_source(): return false
-	var id := C05_ID
+	var id := C.initial_id("core:iz_avcisi",0)
 	if removed.has(id) and not carcasses.has(id): return false
 	var p := Vector2i(999,999)
 	if carcasses.has(id):

@@ -2,7 +2,7 @@
 
 - Dal: `experiment/voxel-3d`
 - Başlangıç: 2026-12-12
-- Durum: Aşama 1 — kaynak incelemesi ve yaklaşım seçimi tamamlandı; Godot/Android uygulama testleri ilgili aşamalarda.
+- Durum: Aşama 1 tamamlandı; Aşama 2 başladı (katalog/kimlik ve save ön adımı; CI ve tam nüfus kabulü açık).
 - Mevcut kanonik proje görevi: `tamu-topdown-bootstrap`. Bu dosya geliştirme kontrol listesi; ayrı Beyin görevi değildir.
 - Son güncelleme: 2026-12-12
 
@@ -79,16 +79,22 @@ Başlangıç HEAD `908f1ac0893e55447e6a3bd8bedefea33257fc08`. MobRuntime blob `7
 
 **Teslim sınırı:** Dış kod/asset/addon/bağımlılık eklenmedi. EUPL/LGPL/GPL/CC BY-SA yalnız fikir/mimari referansı, MIT/CC0 kaynak aktarılırsa ilgili lisans ve atıf korunacak. Sadece yaşayan plan değişti, runtime/test/APK yok, CI tetiklenmesi talep edilmedi. Aşama 1 araştırma ve yaklaşım seçimi tamamlandı; sıradaki aşama 2 provider/ID/save envanteri. Kanonik görev revizyon 39 okundu; tam vault snapshot/DirectSync write-back doğrulanmadığından Beyin güncellenmedi, yeni görev açılmadı.
 
+### Kullanıcı onayı — özgün, mobil odaklı uygulama (2026-12-12)
+
+Hazır projeler zorunlu bağımlılık değildir. Animalia/Creatura, TerraFirmaCraft ve Untamed Wilds yaklaşımını örnek alarak özgün ve daha dar TAMU GDScript sağlayıcıları yaz; Veloren/Cataclysm bölgesel simülasyon ve Lithium değişiklik tabanlı optimizasyon tekniklerini referans al. GECS veya genel amaçlı AI/ECS motoru kurma; mevcut ECS-Lite, Godot native araçları ve tek authoritative HP/save korunur. Quadruped IK yalnız matematiksel teknik referansıdır. Nesne havuzunda önce kendi küçük, sınırlı LIFO çözümümüz; dış paket ancak karşılaştırmalı ölçümde anlamlı üstünlük ve lisans uyumu gösterirse. Genel kapsamda upstream'den daha kaliteli olma garantisi yok; üstünlük aynı senaryo ve fiziksel Android ölçümüyle doğrulanır.
+
 ## 2. Merkezi tür ve nüfus kayıt sistemi
 
 Öncelik: çok yüksek. Bağımlılık: aşama 1 seçimi. Referans: Animalia, Creatura, GECS.
 
-- [ ] Mevcut türe özel sayıları, singleton İz Avcısı varsayımını ve save/leş ID sınırlarını envanterle.
+- [x] Mevcut türe özel sayıları, singleton İz Avcısı varsayımını ve save/leş ID sınırlarını envanterle.
 - [ ] Tek veri tanımı: stable species_id, yaşam süresi/büyüme/beslenme, boyut/ağırlık/hız/tırmanma, görme/koku/işitme, davranış profili, sosyal yapı, biyom/su/sıcaklık, model/animasyon, bölgesel kapasite/üreme koşulları. Özgün TAMU biyoloji kanonunu koru; bilinmeyen değerleri kanon ilan etme.
 - [ ] Merkezi registry, spawn/despawn ve kararlı birey/grup ID üretimi. Tür tanımı ile birey durumu ayrı; tek authoritative kayıt.
 - [ ] Genel save doğrulama ve eski kayıtlara uyum; yeni tür eklerken game.gd/save validator değiştirme zorunluluğu kaldır.
 - [ ] Mevcut üç biyolojik türü ve legacy düşmanı regresyonla taşı; birden fazla İz Avcısı ve ayrı sürüler.
 - [ ] Test: aynı kimliğin iki kez oluşmaması, tür bazlı limitler, eski kayıt açma, ölüm/leş, bölge geçişi, yeni test türü yalnız kayıt sağlayıcısıyla eklenmesi.
+
+**A2 başlangıç uygulaması (2026-12-12):** mob_config.gd mevcut 2 geyik/5 Kabuk Sırtı/1 İz Avcısı ile legacy düşmanı katalogda tanımlar; mevcut HP tuning sabitleri korunur. Stable ilk birey kimliği, bölge/slot doğrulaması ve leş limitleri tek yardımcıda; game.gd eski sabit tür whitelist'ini kaldırır ve mevcut V3/V4 formatını korur. Hunting leş restore yönlendirmesi sağlayıcının tür kimliğine bağlandı (node adından bağımsız). MobRuntime kaynakları tür etiketi ve isteğe bağlı canlı nüfus sayımı taşır; HP kopyalanmaz. GdScript testleri mevcut mob_runtime_test.gd içine eklendi; bu commit yazımında CI henüz doğrulanmadı. Envanter: singleton spawn/render C05_ID, Kabuk sürü ev merkezi ve alarmı, geyik group_snapshot, region removed/carcasses kayıtları; canlı yaş/HP/konum kalıcı değil. Yeni tür, çoklu avcı/sürü, genel spawn/despawn ve kalıcı birey şeması henüz açık. Bilinmeyen biyoloji ve kapasite değeri icat edilmedi. Beyin görev revizyon 39 okundu; tam kanonik snapshot doğrulanmadan yazma yapılmadı.
 
 Kabul: eski gameplay/save korunur; kayıt ve nüfus işlemleri merkezi; sabit tür/birey whitelist koduna bağımlılık kalmaz.
 
@@ -162,3 +168,5 @@ Bu dosya tek yaşayan uygulama planıdır. Her ilgili çalışma oturumunun baş
 | 2026-12-12 | ECS-Lite V2 başlangıç doğrulaması | Godot ve Android paket başarılı, b454675 / 48970371374; fiziksel cihaz açık | Hazır sistem incelemesi |
 | 2026-12-12 | Aşama 1 ön liste ve yol haritası | Adaylar kayıtlı; kod/lisans seçimi henüz açık | Aday repo ve kaynak dosyalarını doğrula, karşılaştır, seç |
 | 2026-12-12 | Aşama 1 kaynak/karar incelemesi | 11 sabit kaynak/lisans, 1 Godot API, 1 elenen aday; 5 sentetik yöntem kontrolü; dış kod yok | Aşama 2: provider/ID/save envanteri ve merkezi registry |
+
+| 2026-12-12 | Kullanıcı onayı + A2 başlangıç | Özgün mobil kod kararı; katalog/ilk ID/leş doğrulama ve nüfus sayımı, CI açık | Genel spawn/despawn, çoklu sürü/avcı, birey save ve gerçek regresyon |

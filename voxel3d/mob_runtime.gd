@@ -64,8 +64,8 @@ var cache_object_revision := -1
 var initialized := false
 var sense_due: Dictionary = {}
 
-func register_source(actors: Dictionary,profile: String,category: String,pose_managed: bool=true,tick: Callable=Callable(),draw: Callable=Callable(),threats: Callable=Callable(),hurt: Callable=Callable()) -> void:
-	sources.append({"actors":actors,"profile":profile,"category":category,"pose":pose_managed,"tick":tick,"draw":draw,"threats":threats,"hurt":hurt})
+func register_source(actors: Dictionary,profile: String,category: String,pose_managed: bool=true,tick: Callable=Callable(),draw: Callable=Callable(),threats: Callable=Callable(),hurt: Callable=Callable(),species: String="") -> void:
+	sources.append({"actors":actors,"profile":profile,"category":category,"pose":pose_managed,"tick":tick,"draw":draw,"threats":threats,"hurt":hurt,"species":species})
 	object_revision=-1
 
 # The same provider contract is used by all species. Tick returns player damage,
@@ -446,3 +446,12 @@ func signal_threat(at: Vector3,radius: float=C.INTERACTION_RADIUS) -> void:
 		var i: int=slots[id]
 		urgent_flags[i]=1; due[i]=minf(due[i],now)
 	sense_due.clear()
+
+# On-demand population counts; no additional per-frame loop or copied HP.
+func population_count(species: String,alive_only: bool=true) -> int:
+	var count := 0
+	for id: String in records:
+		if profiles[id].get("species","")!=species: continue
+		if alive_only and float(records[id].get("health",0.0))<=0.0: continue
+		count+=1
+	return count

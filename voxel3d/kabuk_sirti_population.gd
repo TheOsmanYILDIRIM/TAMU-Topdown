@@ -40,9 +40,12 @@ var animals: Dictionary = {}
 var carcasses: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 
+func mob_species() -> String:
+	return str(SPECIES)
+
 func setup(target: World,consumed: Dictionary,protected: Vector2i,seed_value: int) -> void:
 	world=target; removed=consumed; rng.seed=seed_value
-	var id := "surface:kabuk_sirti:0"
+	var id := C.initial_id(str(SPECIES),0)
 	var best := Vector2i(999,999); var best_score := -INF
 	# Prefer nearby vegetation and water, but don't put the two-metre body
 	# on a steep ledge, in water, or through an existing object.
@@ -84,7 +87,7 @@ func setup(target: World,consumed: Dictionary,protected: Vector2i,seed_value: in
 			if slots.size()>=HERD_SIZE: break
 		if slots.size()>=HERD_SIZE: break
 	for i: int in range(slots.size()):
-		var member_id := "surface:kabuk_sirti:%d"%i
+		var member_id := C.initial_id(str(SPECIES),i)
 		if not removed.has(member_id): spawn(member_id,slots[i])
 
 func site_ok(p: Vector2i,except: String) -> bool:

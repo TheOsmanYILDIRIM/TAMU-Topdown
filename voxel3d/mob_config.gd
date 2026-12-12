@@ -104,3 +104,41 @@ const INTERACTION_RADIUS := 15.0
 const PRIORITY_RADIUS := 10.0
 const FRUSTUM_MARGIN := 3.0
 const PRIORITY_STATES := ["alert","flee","retreat","defend","hit","chase","intercept","strike","contest","drive","aim","stalk","eat","scavenge","withdraw","investigate","windup"]
+
+# Stable species catalog. Only confirmed current gameplay tuning; no invented
+# lifespan, breeding, biome or population-growth data. Initial slots are not
+# ecological carrying capacities. Preserve existing V3/V4 save IDs.
+const SPECIES := {
+	"core:woodland_deer": {"key":"woodland_deer","region":"surface","initial_slots":DEER_COUNT,"corpse_portions":2,"profile":"herbivore","category":"prey","health":DEER_HEALTH,"policy":"core:herd_herbivore"},
+	"core:kabuk_sirti": {"key":"kabuk_sirti","region":"surface","initial_slots":KABUK_COUNT,"corpse_portions":3,"profile":"herbivore","category":"prey","health":KABUK_HEALTH,"policy":"core:defensive_herbivore"},
+	"core:iz_avcisi": {"key":"iz_avcisi","region":"surface","initial_slots":1,"corpse_portions":2,"profile":"hunter","category":"hunter","health":C05_HEALTH},
+	"core:legacy_enemy": {"key":"enemy","region":"","initial_slots":1,"corpse_portions":0,"profile":"enemy","category":"enemy","health":ENEMY_HEALTH}
+}
+
+static func initial_id(species: String,slot: int,region: String="surface") -> String:
+	var entry: Dictionary=SPECIES.get(species,{})
+	if entry.is_empty() or slot<0 or slot>=int(entry["initial_slots"]): return ""
+	if region not in ["surface","cave"]: return ""
+	if species=="core:legacy_enemy": return region+":enemy"
+	if entry["region"]!=region: return ""
+	return "%s:%s:%d"%[region,entry["key"],slot]
+
+static func instance_species(id: String,region: String) -> String:
+	var parts := id.split(":")
+	if parts.size()==2 and id==initial_id("core:legacy_enemy",0,region): return "core:legacy_enemy"
+	if parts.size()!=3 or parts[0]!=region or not parts[2].is_valid_int(): return ""
+	var species := "core:"+parts[1]
+	var canonical := initial_id(species,int(parts[2]),region)
+	return species if not canonical.is_empty() and canonical==id else ""
+
+static func corpse_limit(id: String,region: String) -> int:
+	var species := instance_species(id,region)
+	if species.is_empty(): return 0
+	return int(SPECIES[species]["corpse_portions"])
+
+static func initial_corpse_capacity(region: String) -> int:
+	var count := 0
+	for entry: Dictionary in SPECIES.values():
+		if entry["region"]==region and int(entry["corpse_portions"])>0:
+			count+=int(entry["initial_slots"])
+	return count

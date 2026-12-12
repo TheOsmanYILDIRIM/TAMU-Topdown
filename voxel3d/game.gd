@@ -329,7 +329,7 @@ func populate() -> void:
 		if not legacy_generation and kind!="stone" and not world.generator.surface_type(S.nav_sample(p),world.base_height_at(p)) in [1,6,8,22,24]: continue
 		if not legacy_generation and kind=="stone" and i%3!=0: continue
 		spawn_resource(p, kind)
-	var enemy_id := region + ":enemy"
+	var enemy_id := MobConfig.initial_id("core:legacy_enemy",0,region)
 	enemy_hp = MobConfig.ENEMY_HEALTH
 	enemy_mode = "roam"
 	enemy_timer = 0.0
@@ -1406,15 +1406,13 @@ func restore(data: Dictionary) -> Error:
 		if not record is Dictionary or not record.get("edits") is Dictionary or not record.get("removed") is Dictionary or not record.get("placed") is Array:
 			return ERR_INVALID_DATA
 		if record.has("carcasses"):
-			if not record.carcasses is Dictionary or record.carcasses.size()>8 or (r=="cave" and not record.carcasses.is_empty()): return ERR_INVALID_DATA
+			if not record.carcasses is Dictionary or record.carcasses.size()>MobConfig.initial_corpse_capacity(r): return ERR_INVALID_DATA
 			for id: Variant in record.carcasses:
 				if not id is String or not record.removed.has(id): return ERR_INVALID_DATA
-				var parts := String(id).split(":")
-				if parts.size()!=3 or parts[0]!="surface" or not parts[2].is_valid_int(): return ERR_INVALID_DATA
-				if not ((parts[1]=="kabuk_sirti" and exact_int(int(parts[2]),0,4)) or (parts[1]=="woodland_deer" and exact_int(int(parts[2]),0,1)) or (parts[1]=="iz_avcisi" and exact_int(int(parts[2]),0,0))): return ERR_INVALID_DATA
-				if String(id)!="surface:%s:%d"%[parts[1],int(parts[2])]: return ERR_INVALID_DATA
+				var limit := MobConfig.corpse_limit(String(id),r)
+				if limit<=0: return ERR_INVALID_DATA
 				var corpse: Variant=record.carcasses[id]
-				if not corpse is Dictionary or not valid_cell(corpse.get("cell")) or not exact_int(corpse.get("portions"),1,3 if parts[1]=="kabuk_sirti" else 2): return ERR_INVALID_DATA
+				if not corpse is Dictionary or not valid_cell(corpse.get("cell")) or not exact_int(corpse.get("portions"),1,limit): return ERR_INVALID_DATA
 		if record.has("branches"):
 			if not record.branches is Array or record.branches.size()>128 or (r=="cave" and not record.branches.is_empty()): return ERR_INVALID_DATA
 			var seen: Dictionary = {}
@@ -1482,16 +1480,16 @@ func setup_mob_runtime() -> void:
 	enemy_records.clear()
 	if is_instance_valid(enemy):
 		enemy_records[str(enemy.get_meta("id"))]={"body":enemy,"health":enemy_hp}
-	mob_runtime.register_source(enemy_records,"enemy","enemy",false,Callable(self,"mob_tick_enemy"))
+	mob_runtime.register_source(enemy_records,"enemy","enemy",false,Callable(self,"mob_tick_enemy"),Callable(),Callable(),Callable(),"core:legacy_enemy")
 	if is_instance_valid(hunting):
 		hunting.runtime=mob_runtime
-		mob_runtime.register_source(hunting.hunters,"hunter","hunter",true,Callable(hunting,"mob_tick"),Callable(hunting,"render_c05"),Callable(hunting,"threats"),Callable(hunting,"hurt"))
+		mob_runtime.register_source(hunting.hunters,"hunter","hunter",true,Callable(hunting,"mob_tick"),Callable(hunting,"render_c05"),Callable(hunting,"threats"),Callable(hunting,"hurt"),"core:iz_avcisi")
 	if is_instance_valid(wildlife):
 		wildlife.runtime=mob_runtime
-		mob_runtime.register_source(wildlife.animals,"herbivore","prey",true,Callable(wildlife,"mob_tick"),Callable(wildlife,"render"))
+		mob_runtime.register_source(wildlife.animals,"herbivore","prey",true,Callable(wildlife,"mob_tick"),Callable(wildlife,"render"),Callable(),Callable(),wildlife.mob_species())
 	if is_instance_valid(armored_wildlife):
 		armored_wildlife.runtime=mob_runtime
-		mob_runtime.register_source(armored_wildlife.animals,"herbivore","prey",true,Callable(armored_wildlife,"mob_tick"),Callable(armored_wildlife,"render"))
+		mob_runtime.register_source(armored_wildlife.animals,"herbivore","prey",true,Callable(armored_wildlife,"mob_tick"),Callable(armored_wildlife,"render"),Callable(),Callable(),armored_wildlife.mob_species())
 	mob_runtime.begin_step(0.0,player.position)
 
 # Legacy enemy keeps its existing combat authority and real-time windup.
