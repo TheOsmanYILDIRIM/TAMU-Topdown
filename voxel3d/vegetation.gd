@@ -91,7 +91,7 @@ static func custom_data(id: int, palette: int, direction: float = 0.0, amount: f
 func build_region(region: Vector2i) -> void:
 	var world: Variant=world_ref
 	var rng := RandomNumberGenerator.new()
-	rng.seed=world.seed_value+region.x*73856093+region.y*19349663+789
+	rng.seed=world.sector_seed+region.x*73856093+region.y*19349663+789
 	var keys: Array[Vector2i]=[]
 	var data: Array[Dictionary]=[]
 	for z: int in range(REGION_CELLS):
@@ -109,7 +109,8 @@ func build_region(region: Vector2i) -> void:
 			if not world.passable(nav) or world.reserved.has(nav) or world.wet_voxel(voxel): continue
 			var h: int=world.voxel_height(voxel)
 			if not world.generator.surface_type(voxel,h) in [1,6,8]: continue
-			var field := patches.get_noise_2d(xz.x,xz.y)
+			var global_xz: Vector2=xz+Vector2(world.sector)*S.SECTOR_METRES
+			var field := patches.get_noise_2d(global_xz.x,global_xz.y)
 			var family := 0
 			if field>0.14 and chance<clampf((field-0.10)*3.1,0.0,0.9): family=1
 			elif field< -0.10 and fern_chance<0.035: family=2
@@ -118,7 +119,7 @@ func build_region(region: Vector2i) -> void:
 			var height := float([0.33,1.06,0.76][family])*size
 			var width := height*float(ASPECTS[id])
 			p.y=float(h)*S.VOXEL_M+0.004
-			var palette := clampi(floori((palettes.get_noise_2d(xz.x,xz.y)*1.65+1.0)*2.5),0,4)
+			var palette := clampi(floori((palettes.get_noise_2d(global_xz.x,global_xz.y)*1.65+1.0)*2.5),0,4)
 			var basis := Basis(Vector3.UP,yaw)*Basis.from_scale(Vector3(width,height,width))
 			var tr := Transform3D(basis,p)
 			keys.append(key)

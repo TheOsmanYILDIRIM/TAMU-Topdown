@@ -36,3 +36,27 @@ static func valid_nav(p: Vector2i) -> bool:
 
 static func valid_voxel(p: Vector2i) -> bool:
 	return p.x>=-VOXEL_HALF and p.x<VOXEL_HALF and p.y>=-VOXEL_HALF and p.y<VOXEL_HALF
+
+# Fixed-size active pages, globally addressed; bound protects float sampling precision.
+const SECTOR_WIDTH := NAV_HALF*2
+const SECTOR_VOXELS := VOXEL_HALF*2
+const SECTOR_METRES := SECTOR_WIDTH*NAV_M
+const SECTOR_LIMIT := 8191
+
+static func valid_sector(p: Vector2i) -> bool:
+	return absi(p.x)<=SECTOR_LIMIT and absi(p.y)<=SECTOR_LIMIT
+
+static func sector_seed(seed_number: int,p: Vector2i) -> int:
+	return seed_number+p.x*73856093+p.y*19349663
+
+static func sector_key(layer: String,p: Vector2i) -> String:
+	return "%s:%d:%d"%[layer,p.x,p.y]
+
+static func global_nav(sector: Vector2i,p: Vector2i) -> Vector2i:
+	return sector*SECTOR_WIDTH+p
+
+static func sector_at(global_cell: Vector2i) -> Vector2i:
+	return Vector2i(floori(float(global_cell.x+NAV_HALF)/SECTOR_WIDTH),floori(float(global_cell.y+NAV_HALF)/SECTOR_WIDTH))
+
+static func sector_local(global_cell: Vector2i) -> Vector2i:
+	return global_cell-sector_at(global_cell)*SECTOR_WIDTH

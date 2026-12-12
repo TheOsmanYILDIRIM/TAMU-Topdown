@@ -11,6 +11,7 @@ var roof_levels := PackedByteArray()
 var rock_types := PackedByteArray()
 var fluid_levels := PackedInt32Array()
 var generation_ms: int = 0
+var voxel_origin := Vector2i.ZERO
 var edits: Dictionary = {}
 var hills := FastNoiseLite.new()
 var ridges := FastNoiseLite.new()
@@ -23,11 +24,12 @@ var river_widths := PackedFloat32Array()
 # Cached immutable arrays, constructed only on the main thread during configure.
 static var cached: Dictionary = {}
 
-func configure(seed_number: int, is_cave: bool, delta: Dictionary = {}, use_legacy: bool = false) -> void:
+func configure(seed_number: int, is_cave: bool, delta: Dictionary = {}, use_legacy: bool = false, sector: Vector2i=Vector2i.ZERO) -> void:
 	cave = is_cave
 	legacy = use_legacy
+	voxel_origin=Vector2i.ZERO if legacy else sector*S.SECTOR_VOXELS
 	edits = delta.duplicate(true)
-	var cache_key := "%d:%d:%d" % [seed_number,int(cave),int(legacy)]
+	var cache_key := "%d:%d:%d:%d:%d" % [seed_number,int(cave),int(legacy),voxel_origin.x,voxel_origin.y]
 	if cached.has(cache_key):
 		var record: Array = cached[cache_key]
 		base_levels=record[0]
@@ -101,6 +103,14 @@ func configure(seed_number: int, is_cave: bool, delta: Dictionary = {}, use_lega
 	if cached.size()>=6: cached.clear()
 	cached[cache_key]=[base_levels,land_types,river_centers,river_widths]
 
+# Worker-owned arrays; never mutate the static main-thread cache.
+func configure_uncached(seed_number: int,is_cave: bool,delta: Dictionary,sector: Vector2i) -> void:
+	cave=is_cave
+	legacy=false
+	edits=delta.duplicate(true)
+	voxel_origin=sector*S.SECTOR_VOXELS
+	configure_v4(seed_number)
+
 func inside(p: Vector2i) -> bool:
 	return S.valid_voxel(p)
 
@@ -166,8 +176,8 @@ func configure_v4(seed_number: int) -> void:
 		for z: int in range(SIDE):
 			for x: int in range(SIDE):
 				var i := z*SIDE+x
-				var mx := (float(x-S.VOXEL_HALF)+0.5)*S.VOXEL_M
-				var mz := (float(z-S.VOXEL_HALF)+0.5)*S.VOXEL_M
+				var mx := (float(x-S.VOXEL_HALF+voxel_origin.x)+0.5)*S.VOXEL_M
+				var mz := (float(z-S.VOXEL_HALF+voxel_origin.y)+0.5)*S.VOXEL_M
 				var c := rules.cave_column(mx,mz)
 				var open := c.y-c.x>=8
 				base_levels[i]=c.x if open else Rules.CAVE_CUT
@@ -185,13 +195,13 @@ func configure_v4(seed_number: int) -> void:
 		samples.resize(n*n)
 		for z: int in range(n):
 			for x: int in range(n):
-				samples[z*n+x]=rules.raw((x*2-S.VOXEL_HALF-2)*S.VOXEL_M,(z*2-S.VOXEL_HALF-2)*S.VOXEL_M)
-		rules.prepare_water(Rect2(Vector2(-S.VOXEL_HALF,-S.VOXEL_HALF)*S.VOXEL_M,Vector2.ONE*SIDE*S.VOXEL_M).grow(1.0))
+				samples[z*n+x]=rules.raw((x*2-S.VOXEL_HALF-2+voxel_origin.x)*S.VOXEL_M,(z*2-S.VOXEL_HALF-2+voxel_origin.y)*S.VOXEL_M)
+		rules.prepare_water(Rect2(Vector2(voxel_origin-Vector2i(S.VOXEL_HALF,S.VOXEL_HALF))*S.VOXEL_M,Vector2.ONE*SIDE*S.VOXEL_M).grow(1.0))
 		for z: int in range(SIDE):
 			for x: int in range(SIDE):
 				var i := z*SIDE+x
-				var mx := (float(x-S.VOXEL_HALF)+0.5)*S.VOXEL_M
-				var mz := (float(z-S.VOXEL_HALF)+0.5)*S.VOXEL_M
+				var mx := (float(x-S.VOXEL_HALF+voxel_origin.x)+0.5)*S.VOXEL_M
+				var mz := (float(z-S.VOXEL_HALF+voxel_origin.y)+0.5)*S.VOXEL_M
 				var ix := (x+2)>>1
 				var iz := (z+2)>>1
 				var tx := (float(x%2)+0.5)*0.5
@@ -246,7 +256,7 @@ func v4_type(p: Vector2i,y: int,h: int) -> int:
 	if cave:
 		# Ore bands follow height/depth instead of turning the entire wall into ore.
 		if rock>=17 and rock<=21:
-			return rock if posmod(y+floori(float(p.x+p.y)/12.0),9)<3 else 5
+			return rock if posmod(y+floori(float(p.x+p.y+voxel_origin.x+voxel_origin.y)/12.0),9)<3 else 5
 		return rock
 	if top in [1,6,7,8,22,24] and y>=h-4: return 24 if top in [22,24] else 2
 	if top in [4,9,10,11,23] and y>=h-4: return 9 if top==4 else (11 if top==23 else top)

@@ -450,6 +450,7 @@ func verify_v4(scene: PackedScene) -> void:
 			check(game.spawn_mob("core:iz_avcisi",second_record).is_empty(),"central spawn respects species capacity")
 			var extra_saved: Dictionary=game.snapshot()
 			check(game.restore(extra_saved)==OK and game.hunting.hunters.has(second) and game.hunting.capture_live_record(second)==second_record,"second predator survives actual save restore")
+	await verify_sector_stream(game)
 	game.free()
 
 func verify_async_navigation(game) -> void:
@@ -610,3 +611,57 @@ func verify_hpa_prefix(world: World, goal: Vector2i) -> void:
 			if partial[k]!=full[k]: prefix_ok=false
 		check(prefix_ok and solver.first_usec<=solver.elapsed_usec,"partial segment is exact prefix of final route")
 	print("TAMU_HPA_PREFIX first_usec=",solver.first_usec," total_usec=",solver.elapsed_usec," prefix=",partial.size()," full=",full.size())
+
+# Real native scene, two adjacent generated pages, worker publication,
+# legal edge transfer and persistent page-scoped state after JSON roundtrip.
+func verify_sector_stream(game) -> void:
+	game.switch_region("surface",Vector2i.ZERO)
+	game.set_process(false); game.set_physics_process(false)
+	game.paused_game=true
+	check(S.sector_at(Vector2i(40,0))==Vector2i.RIGHT and S.sector_local(Vector2i(40,0))==Vector2i(-40,0) and S.sector_at(Vector2i(-41,0))==Vector2i.LEFT,"signed global sector mapping")
+	var original_base: PackedByteArray=game.world.generator.base_levels
+	var original_id := "surface:tree:2:0"
+	game.state()["removed"][original_id]=true
+	var edge := Vector2i(39,0)
+	game.world.player_cell=edge; game.player.position=game.world.center(edge)
+	game.request_sector_preview(Vector2i.RIGHT)
+	var deadline := Time.get_ticks_msec()+120000
+	while not is_instance_valid(game.sector_preview) and Time.get_ticks_msec()<deadline:
+		game.pump_sector_stream()
+		await process_frame
+	check(is_instance_valid(game.sector_preview) and game.preview_sector==Vector2i.RIGHT and game.stream_peak_workers==1,"one asynchronous adjacent terrain worker publishes native preview")
+	if not is_instance_valid(game.sector_preview): return
+	var preview: World=game.sector_preview
+	check(preview.generator.voxel_origin==Vector2i(S.SECTOR_VOXELS,0) and preview.generator.base_levels!=original_base,"neighbor uses distinct global terrain")
+	check(preview.viewer==null and preview.objects.is_empty(),"preview has no gameplay objects or simulation")
+	var found := false
+	for z: int in range(-39,40):
+		edge=Vector2i(39,z)
+		game.world.player_cell=edge; game.player.position=game.world.center(edge)
+		if game.legal_sector_edge(Vector2i.RIGHT): found=true; break
+	check(found,"real adjacent fine-column seam is walkable")
+	if not found: return
+	var destination := Vector2i(-40,edge.y)
+	var global_before: Vector2i=S.global_nav(game.active_sector,edge)
+	check(game.try_cross_sector(Vector2i.RIGHT),"actual game crosses legal sector seam")
+	check(game.active_sector==Vector2i.RIGHT and game.world.player_cell==destination and S.global_nav(game.active_sector,destination)==global_before+Vector2i.RIGHT,"global player moves exactly one navigation cell")
+	check(not game.state()["removed"].has(original_id) and game.regions.surface.removed.has(original_id),"same local IDs isolated by sector")
+	var page_save: Dictionary=JSON.parse_string(JSON.stringify(game.snapshot()))
+	check(page_save["sector"]==[1,0] and page_save["streamed_regions"].has("surface:1:0") and page_save.regions.surface.removed.has(original_id),"snapshot contains active and inactive page state")
+	var invalid: Dictionary=page_save.duplicate(true)
+	invalid["streamed_regions"]["surface:0001:0"]=invalid["streamed_regions"]["surface:1:0"].duplicate(true)
+	check(game.restore(invalid)==ERR_INVALID_DATA and game.active_sector==Vector2i.RIGHT,"invalid sector key rejected before mutation")
+	check(game.restore(page_save)==OK and game.active_sector==Vector2i.RIGHT and game.world.player_cell==destination,"actual JSON save/load in non-origin sector")
+	game.set_process(false); game.set_physics_process(false); game.paused_game=true
+	game.request_sector_preview(Vector2i.LEFT)
+	deadline=Time.get_ticks_msec()+120000
+	while not is_instance_valid(game.sector_preview) and Time.get_ticks_msec()<deadline:
+		game.pump_sector_stream()
+		await process_frame
+	check(is_instance_valid(game.sector_preview) and game.preview_sector==Vector2i.ZERO,"return terrain prepared asynchronously")
+	if is_instance_valid(game.sector_preview):
+		game.world.player_cell=destination; game.player.position=game.world.center(destination)
+		check(game.try_cross_sector(Vector2i.LEFT) and game.active_sector==Vector2i.ZERO and game.world.player_cell==edge,"return through same real terrain edge")
+		check(game.state()["removed"].has(original_id) and game.world.generator.base_levels==original_base,"return preserves origin harvest and deterministic terrain")
+		check(game.world.nav_snapshot.is_empty() or game.world.nav_snapshot["base"].size()==S.SECTOR_VOXELS*S.SECTOR_VOXELS,"navigation allocation remains page bounded")
+		print("TAMU_STREAM_PAGE activation_usec=",game.stream_last_activation_usec," prepared=",game.stream_prepared_count," workers=",game.stream_peak_workers)

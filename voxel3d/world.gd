@@ -47,6 +47,10 @@ var objects_root: Node3D
 var player_cell := Vector2i.ZERO
 var cave := false
 var seed_value := 20261205
+var sector := Vector2i.ZERO
+var sector_seed := 20261205
+var neighbor: Node3D
+var neighbor_direction := Vector2i.ZERO
 var water: MeshInstance3D
 var grass_material: ShaderMaterial
 var tree_batch_root: Node3D
@@ -60,12 +64,16 @@ var decor_root: Node3D
 var vegetation: Vegetation
 var decoration_count: int = 0
 
-func setup(seed_number: int, is_cave: bool, delta: Dictionary, legacy: bool = false) -> void:
+func setup(seed_number: int, is_cave: bool, delta: Dictionary, legacy: bool = false, page: Vector2i=Vector2i.ZERO, prepared: Dictionary={}, preview_only: bool=false) -> void:
 	seed_value = seed_number
+	sector=page
+	sector_seed=S.sector_seed(seed_number,page)
 	cave = is_cave
 	heights = delta.duplicate(true)
-	generator = Generator.new()
-	generator.configure(seed_number, cave, heights, legacy)
+	if prepared.has("generator"): generator=prepared["generator"]
+	else:
+		generator = Generator.new()
+		generator.configure(seed_number, cave, heights, legacy,page)
 	# All terrain blocks are opaque cubes. Store the stable material ID in COLOR,
 	# so the native C++ mesher can merge equal coplanar faces and build colliders.
 	grass_material = ShaderMaterial.new()
@@ -107,10 +115,7 @@ func setup(seed_number: int, is_cave: bool, delta: Dictionary, legacy: bool = fa
 	add_child(terrain)
 	tool = terrain.get_voxel_tool()
 	tool.channel = Generator.CHANNEL
-	viewer = VoxelViewer.new()
-	viewer.view_distance = S.VIEW_M
-	add_child(viewer)
-	viewer.position = Vector3(0, 2, 0)
+	if not preview_only: enable_viewer()
 	objects_root = Node3D.new()
 	add_child(objects_root)
 	if not cave or not legacy:
@@ -120,7 +125,21 @@ func setup(seed_number: int, is_cave: bool, delta: Dictionary, legacy: bool = fa
 		water.material_override=mat
 		water.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(water)
-		rebuild_water()
+		if prepared.has("water"): apply_water_data(prepared["water"])
+		else: rebuild_water()
+
+func enable_viewer() -> void:
+	if is_instance_valid(viewer): return
+	viewer = VoxelViewer.new()
+	viewer.view_distance = S.VIEW_M
+	add_child(viewer)
+	viewer.position = Vector3(0,2,0)
+
+# Worker prepares immutable generator arrays and water mesh inputs, no Nodes.
+static func prepare_sector(seed_number: int,is_cave: bool,delta: Dictionary,page: Vector2i) -> Dictionary:
+	var gen := Generator.new()
+	gen.configure_uncached(seed_number,is_cave,delta,page)
+	return {"generator":gen,"water":water_data(gen,delta)}
 
 var wet_columns: int = 0
 var water_quads: int = 0
@@ -159,44 +178,77 @@ func river_style(p: Vector2i) -> Color:
 		if fluid_level(p+d)!=level: edge=true
 	return Color(depth,1.0 if edge else 0.0,1.0 if level<0 else 0.0)
 
-func rebuild_water() -> void:
-	if not is_instance_valid(water): return
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	wet_columns=0
-	water_quads=0
+static func sample_height(gen: Generator,delta: Dictionary,p: Vector2i) -> int:
+	return clampi(gen.base_height(p)+int(delta.get(S.key(S.nav_from_voxel(p)),0)),1,gen.height_limit())
+
+static func sample_fluid(gen: Generator,delta: Dictionary,p: Vector2i) -> int:
+	return gen.fluid_at(p,sample_height(gen,delta,p))
+
+static func sample_river_style(gen: Generator,delta: Dictionary,p: Vector2i) -> Color:
+	var level := sample_fluid(gen,delta,p)
+	var depth := clampf(float(absi(level)-sample_height(gen,delta,p)+1)/4.0,0.0,1.0)
+	var edge := false
+	for d: Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+		if sample_fluid(gen,delta,p+d)!=level: edge=true
+	return Color(depth,1.0 if edge else 0.0,1.0 if level<0 else 0.0)
+
+static func water_data(gen: Generator,delta: Dictionary) -> Dictionary:
+	var vertices := PackedVector3Array()
+	var colors := PackedColorArray()
+	var normals := PackedVector3Array()
+	var wet := 0
+	var quads := 0
 	for z: int in range(-S.VOXEL_HALF,S.VOXEL_HALF):
 		var x := -S.VOXEL_HALF
 		while x<S.VOXEL_HALF:
 			var p := Vector2i(x,z)
-			var level := fluid_level(p)
+			var level := sample_fluid(gen,delta,p)
 			if level==Rules.NO_FLUID:
 				x+=1
 				continue
 			var first := x
-			var style := river_style(p)
+			var style := sample_river_style(gen,delta,p)
 			x+=1
-			while x<S.VOXEL_HALF and fluid_level(Vector2i(x,z))==level and river_style(Vector2i(x,z))==style:
-				x+=1
+			while x<S.VOXEL_HALF and sample_fluid(gen,delta,Vector2i(x,z))==level and sample_river_style(gen,delta,Vector2i(x,z))==style: x+=1
 			var y := float(absi(level))*S.VOXEL_M+0.025
 			var a := Vector3(first*S.VOXEL_M,y,z*S.VOXEL_M)
 			var b := Vector3(x*S.VOXEL_M,y,z*S.VOXEL_M)
 			var c := Vector3(x*S.VOXEL_M,y,(z+1)*S.VOXEL_M)
 			var d := Vector3(first*S.VOXEL_M,y,(z+1)*S.VOXEL_M)
 			for point: Vector3 in [a,b,c,a,c,d]:
-				surface.set_color(style)
-				surface.set_normal(Vector3.UP)
-				surface.add_vertex(point)
-			wet_columns+=x-first
-			water_quads+=1
-	water.mesh=surface.commit() if water_quads>0 else null
+				vertices.append(point); colors.append(style); normals.append(Vector3.UP)
+			wet+=x-first
+			quads+=1
+	return {"vertices":vertices,"colors":colors,"normals":normals,"wet":wet,"quads":quads}
 
+func apply_water_data(data: Dictionary) -> void:
+	wet_columns=int(data["wet"]); water_quads=int(data["quads"])
+	if not is_instance_valid(water): return
+	if water_quads==0:
+		water.mesh=null
+		return
+	var arrays: Array=[]
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX]=data["vertices"]
+	arrays[Mesh.ARRAY_COLOR]=data["colors"]
+	arrays[Mesh.ARRAY_NORMAL]=data["normals"]
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	water.mesh=mesh
+
+func rebuild_water() -> void:
+	if is_instance_valid(water): apply_water_data(water_data(generator,heights))
 
 func base_height_at(p: Vector2i) -> int:
 	return generator.base_height(S.nav_sample(p))
 
 func voxel_height(p: Vector2i) -> int:
-	return clampi(generator.base_height(p)+int(heights.get(S.key(S.nav_from_voxel(p)),0)),1,generator.height_limit())
+	if not S.valid_voxel(p) and not generator.legacy:
+		if is_instance_valid(neighbor):
+			var q := p-neighbor_direction*S.SECTOR_VOXELS
+			if S.valid_voxel(q): return int(neighbor.voxel_height(q))
+		p=Vector2i(clampi(p.x,-S.VOXEL_HALF,S.VOXEL_HALF-1),clampi(p.y,-S.VOXEL_HALF,S.VOXEL_HALF-1))
+	return sample_height(generator,heights,p)
 
 func height_at(p: Vector2i) -> int:
 	if not height_cache.has(p):
@@ -747,7 +799,7 @@ func rebuild_decor(changed: Vector2i = Vector2i(999,999), extent: int = 0) -> vo
 	decoration_count=0
 	var batches: Dictionary={}
 	var rng:=RandomNumberGenerator.new()
-	rng.seed=seed_value+501
+	rng.seed=sector_seed+501
 	for attempt: int in range(1900):
 		var p:=Vector2i(rng.randi_range(-39,39),rng.randi_range(-39,39))
 		if p.length()<2.5 or not passable(p) or reserved.has(p) or not dry(p): continue

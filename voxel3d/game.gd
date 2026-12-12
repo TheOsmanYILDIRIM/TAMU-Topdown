@@ -117,7 +117,22 @@ var pending_valid := false
 var select_marker: MeshInstance3D
 var region := "surface"
 var regions: Dictionary = {"surface":{"edits":{},"removed":{},"placed":[]}, "cave":{"edits":{},"removed":{},"placed":[]}}
+# Origin saves keep their old schema. Other local IDs are qualified by page.
+var active_sector := Vector2i.ZERO
+var streamed_regions: Dictionary={}
 var surface_return := Vector2i.ZERO
+var return_sector := Vector2i.ZERO
+var sector_preview: World
+var preview_sector := Vector2i.ZERO
+var stream_worker: Thread
+var stream_worker_sector := Vector2i.ZERO
+var stream_worker_epoch := -1
+var stream_epoch := 0
+var queued_cross := Vector2i.ZERO
+var cross_target := Vector2i(999,999)
+var stream_peak_workers := 0
+var stream_prepared_count := 0
+var stream_last_activation_usec := 0
 var hp: float = 100.0
 var xp: int = 0
 var stat_points: int = 0
@@ -185,12 +200,31 @@ func _prepare_tree_impostors() -> void:
 		world.update_tree_visibility(camera.position,player_visual.global_position)
 		apply_lighting()
 
-func state() -> Dictionary:
-	return regions[region]
+func page_state(layer: String,page: Vector2i,create: bool=false) -> Dictionary:
+	if page==Vector2i.ZERO: return regions[layer]
+	var key := S.sector_key(layer,page)
+	if not streamed_regions.has(key) and create:
+		streamed_regions[key]={"edits":{},"removed":{},"placed":[]}
+	return streamed_regions.get(key,{"edits":{},"removed":{},"placed":[]})
 
-func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true) -> void:
+func state() -> Dictionary:
+	return page_state(region,active_sector,true)
+
+func discard_preview() -> void:
+	if is_instance_valid(world):
+		world.neighbor=null
+		world.neighbor_direction=Vector2i.ZERO
+	if is_instance_valid(sector_preview): sector_preview.free()
+	sector_preview=null
+
+func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true,page: Vector2i=Vector2i.ZERO,prepared_world: World=null) -> void:
 	if preserve_population and ready_world and not legacy_generation:
 		state()["mob_state"]=capture_mob_state()
+	stream_epoch+=1
+	if prepared_world==sector_preview: sector_preview=null
+	discard_preview()
+	queued_cross=Vector2i.ZERO
+	cross_target=Vector2i(999,999)
 	ready_world = false
 	player_path_token=-1
 	player_targets.clear()
@@ -217,11 +251,17 @@ func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true)
 	if is_instance_valid(world):
 		world.free()
 	region = next
+	active_sector=Vector2i.ZERO if legacy_generation else page
 	dormant_mobs=state().get("mob_state",{}).get("actors",{}).duplicate(true) if not legacy_generation else {}
 	var saved_actors: Variant=dormant_mobs if not legacy_generation and state().has("mob_state") else null
-	world = World.new()
-	add_child(world)
-	world.setup(SEED + (71 if next == "cave" else 0), next == "cave", state()["edits"], legacy_generation)
+	if is_instance_valid(prepared_world):
+		world=prepared_world
+		world.position=Vector3.ZERO
+		world.enable_viewer()
+	else:
+		world = World.new()
+		add_child(world)
+		world.setup(SEED + (71 if next == "cave" else 0), next == "cave", state()["edits"], legacy_generation,active_sector)
 	select_marker = make_marker(Color(1.0,0.8,0.18,0.7))
 	select_marker.hide()
 	for child: Node in player.get_children():
@@ -303,7 +343,8 @@ func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true)
 	world.player_cell = spawn
 	if saved_actors is Dictionary: restore_saved_enemy()
 	if next=="surface" and not legacy_generation:
-		create_prey_groups(spawn,saved_actors)
+		var population_anchor := spawn if active_sector==Vector2i.ZERO else Vector2i.ZERO
+		create_prey_groups(population_anchor,saved_actors)
 		hunting=Hunting.new(); hunting.name="Hunting"; world.add_child(hunting)
 		if not state().has("carcasses"): state()["carcasses"]={}
 		var hunt_groups: Array[Node]=prey_groups.duplicate()
@@ -318,14 +359,14 @@ func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true)
 				var id := MobConfig.instance_id(species,slot,region)
 				if saved_actors is Dictionary:
 					if not saved_actors.has(id) and not hunting.carcasses.has(id): continue
-					if hunting.spawn_catalog(species,state()["removed"],spawn,slot,saved_actors.get(id,{})): dormant_mobs.erase(id)
-				else: hunting.spawn_catalog(species,state()["removed"],spawn,slot)
+					if hunting.spawn_catalog(species,state()["removed"],population_anchor,slot,saved_actors.get(id,{})): dormant_mobs.erase(id)
+				else: hunting.spawn_catalog(species,state()["removed"],population_anchor,slot)
 		if saved_actors is Dictionary:
 			for id: String in saved_actors.keys():
 				if MobConfig.is_birth_id(id) and MobConfig.instance_species(id,region)=="core:iz_avcisi":
 					if hunting.restore_live(id,saved_actors[id]): dormant_mobs.erase(id)
 		for id: String in hunting.carcasses:
-			if MobConfig.is_birth_id(id) and MobConfig.instance_species(id,region)=="core:iz_avcisi": hunting.spawn_c05(state()["removed"],spawn,0,{},id)
+			if MobConfig.is_birth_id(id) and MobConfig.instance_species(id,region)=="core:iz_avcisi": hunting.spawn_c05(state()["removed"],population_anchor,0,{},id)
 	setup_mob_runtime()
 	world.rebuild_navigation()
 	world.rebuild_decor()
@@ -354,7 +395,7 @@ func create_prey_groups(spawn: Vector2i,saved_actors: Variant) -> void:
 			provider.name=str(entry["provider_name"]) if index==0 else "%s_%d"%[entry["provider_name"],index]
 			world.add_child(provider)
 			var anchor := spawn if index==0 else spawn+Vector2i(22 if spawn.x<0 else -22,0)
-			provider.setup(world,state()["removed"],anchor,SEED+int(entry["seed_offset"])+index*1009,index,saved_actors)
+			provider.setup(world,state()["removed"],anchor,world.sector_seed+int(entry["seed_offset"])+index*1009,index,saved_actors)
 			prey_groups.append(provider)
 			# Historical typed aliases for existing callers and regression tests.
 			if index==0:
@@ -363,14 +404,15 @@ func create_prey_groups(spawn: Vector2i,saved_actors: Variant) -> void:
 
 func populate() -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = SEED + (71 if region == "cave" else 0)
+	rng.seed = world.sector_seed
 	var fixed := [[Vector2i(2,0),"tree"],[Vector2i(0,3),"stone"],[Vector2i(-3,0),"berry"],[Vector2i(0,-3),"chest"],[Vector2i(5,0),"portal"]]
 	if region == "cave":
 		fixed = [[Vector2i(2,0),"stone"],[Vector2i(0,3),"stone"],[Vector2i(-3,0),"portal"]]
-	for entry: Array in fixed:
-		spawn_resource(entry[0], entry[1])
-	# Show the newly approved assets close to the starter area, using normal stable resource IDs.
-	if region == "surface":
+	if active_sector==Vector2i.ZERO:
+		for entry: Array in fixed:
+			spawn_resource(entry[0], entry[1])
+	# Starter resources and portal exist only in the original page.
+	if region == "surface" and active_sector==Vector2i.ZERO:
 		var candidates: Array[Vector2i] = [Vector2i(-2,-2),Vector2i(3,-2),Vector2i(-3,2),Vector2i(2,3),Vector2i(-4,1),Vector2i(4,-1),Vector2i(-4,-2),Vector2i(3,4),Vector2i(4,-3),Vector2i(-4,3)]
 		var starter: Array = [["tree","pine"],["tree","oak"],["stone","rock_v2_small"]]
 		if not legacy_generation: starter.append_array([["tree","pine"],["tree","oak"]])
@@ -382,7 +424,7 @@ func populate() -> void:
 				break
 	for i: int in range(95):
 		var p := Vector2i(rng.randi_range(-34,34),rng.randi_range(-34,34))
-		if p.length() < 7 or not world.passable(p) or not world.dry(p) or (not world.cave and world.generator.surface_type(S.nav_sample(p),world.base_height_at(p))==7):
+		if (active_sector==Vector2i.ZERO and p.length() < 7) or not world.passable(p) or not world.dry(p) or (not world.cave and world.generator.surface_type(S.nav_sample(p),world.base_height_at(p))==7):
 			continue
 		var kind := "stone" if region == "cave" or i % 4 == 0 else ("berry" if i % 5 == 0 else "tree")
 		if not legacy_generation and kind!="stone" and not world.generator.surface_type(S.nav_sample(p),world.base_height_at(p)) in [1,6,8,22,24]: continue
@@ -392,7 +434,7 @@ func populate() -> void:
 	enemy_hp = MobConfig.ENEMY_HEALTH
 	enemy_mode = "roam"
 	enemy_timer = 0.0
-	if (legacy_generation or not state().has("mob_state")) and not state()["removed"].has(enemy_id) and world.passable(Vector2i(4,3)):
+	if active_sector==Vector2i.ZERO and (legacy_generation or not state().has("mob_state")) and not state()["removed"].has(enemy_id) and world.passable(Vector2i(4,3)):
 		enemy = world.spawn_object(enemy_id, "enemy", Vector2i(4,3), false)
 		enemy_visual = enemy.get_node("EnemyVisual") as Node3D
 		enemy_nav_cell = world.cell_at(enemy.position)
@@ -959,7 +1001,7 @@ func show_quest() -> void:
 		show_quest())
 
 func show_map() -> void:
-	var box := panel("Harita: " + region)
+	var box := panel("Harita: %s · %d,%d"%[region,active_sector.x,active_sector.y])
 	var image := Image.create(S.NAV_HALF*2,S.NAV_HALF*2,false,Image.FORMAT_RGB8)
 	image.fill(Color.BLACK if world.cave and not legacy_generation else Color("#252e35"))
 	for z: int in range(-S.NAV_HALF,S.NAV_HALF):
@@ -989,7 +1031,7 @@ func show_map() -> void:
 	map.custom_minimum_size = Vector2(220,220)
 	box.add_child(map)
 	var label := Label.new()
-	label.text = "Beyaz: oyuncu | Mor: mağara | Kahverengi: yapı"
+	label.text = "Beyaz: oyuncu | Mor: mağara | Kahverengi: yapı\nDünya hücresi: %s"%str(S.global_nav(active_sector,world.player_cell))
 	box.add_child(label)
 
 func show_settings() -> void:
@@ -1088,9 +1130,10 @@ func interact() -> void:
 		"portal":
 			if region == "surface":
 				surface_return = world.player_cell
+				return_sector=active_sector
 				switch_region("cave",Vector2i.ZERO)
 			else:
-				switch_region("surface",surface_return)
+				switch_region("surface",surface_return,true,return_sector)
 		"enemy":
 			attack()
 		"hunter":
@@ -1272,6 +1315,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	request_player_path([cell])
 
 func cancel_player_path() -> void:
+	queued_cross=Vector2i.ZERO
+	cross_target=Vector2i(999,999)
 	world.cancel_path("player")
 	player_path_token=-1
 	player_prefix_count=0
@@ -1279,6 +1324,9 @@ func cancel_player_path() -> void:
 	route.clear()
 
 func request_player_path(targets: Array[Vector2i]) -> void:
+	if not legacy_generation and targets.size()==1 and not S.valid_nav(targets[0]):
+		request_sector_path(targets[0])
+		return
 	var requested := targets.duplicate()
 	var origin := world.player_cell
 	var mid_edge := Vector2(player.position.x,player.position.z).distance_to(S.nav_center(origin))>0.001
@@ -1330,7 +1378,10 @@ func accept_player_path() -> void:
 	if response.from!=world.player_cell: return
 	route=full
 	if not route.is_empty(): route.remove_at(0)
-	else: message("Bu hedefe yol yok.")
+	else:
+		queued_cross=Vector2i.ZERO
+		cross_target=Vector2i(999,999)
+		message("Bu hedefe yol yok.")
 
 func _physics_process(delta: float) -> void:
 	if not ready_world:
@@ -1341,6 +1392,7 @@ func _physics_process(delta: float) -> void:
 		enemy_previous = enemy.position
 	if paused_game or death:
 		return
+	pump_sector_stream()
 	var input := Vector2i.ZERO
 	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP): input.y -= 1
 	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): input.y += 1
@@ -1352,6 +1404,8 @@ func _physics_process(delta: float) -> void:
 			current_edge.append(route[0])
 		cancel_player_path()
 		route=current_edge
+	if input!=Vector2i.ZERO and queued_cross!=Vector2i.ZERO:
+		queued_cross=Vector2i.ZERO; cross_target=Vector2i(999,999)
 	accept_player_path()
 	advance_player(delta,input)
 	if not harvest.is_empty():
@@ -1403,7 +1457,12 @@ func advance_player(delta: float, input: Vector2i) -> void:
 			if world.can_travel(world.player_cell,to):
 				route.append(Vector2(to))
 				harvest.clear()
+			elif not legacy_generation and not S.valid_nav(to):
+				var d := boundary_direction(to)
+				if d!=Vector2i.ZERO and try_cross_sector(d): return
 		if route.is_empty():
+			if queued_cross!=Vector2i.ZERO and player_path_token<0:
+				if try_cross_sector(queued_cross): return
 			break
 		var next := Vector2i(route[0])
 		if not world.can_travel(world.player_cell,next):
@@ -1428,6 +1487,128 @@ func advance_player(delta: float, input: Vector2i) -> void:
 		world.viewer.position = stream_position
 	if world.player_cell != old_cell:
 		world.update_roofs(world.player_cell)
+
+# One active gameplay page, one adjacent terrain preview, one generation
+# worker. Page edges no longer represent a boundary of the global world.
+func boundary_direction(p: Vector2i) -> Vector2i:
+	if p.x>=S.NAV_HALF: return Vector2i.RIGHT
+	if p.x< -S.NAV_HALF: return Vector2i.LEFT
+	if p.y>=S.NAV_HALF: return Vector2i.DOWN
+	if p.y< -S.NAV_HALF: return Vector2i.UP
+	return Vector2i.ZERO
+
+func nearest_sector_direction() -> Vector2i:
+	if queued_cross!=Vector2i.ZERO: return queued_cross
+	var p := world.player_cell
+	var best := 17
+	var result := Vector2i.ZERO
+	for d: Vector2i in MobConfig.DIRECTIONS:
+		var gap := S.NAV_HALF-1-p.x if d.x>0 else (p.x+S.NAV_HALF if d.x<0 else (S.NAV_HALF-1-p.y if d.y>0 else p.y+S.NAV_HALF))
+		if gap<best:
+			best=gap; result=d
+	return result
+
+func request_sector_preview(d: Vector2i) -> void:
+	if legacy_generation or absi(d.x)+absi(d.y)!=1 or not S.valid_sector(active_sector+d): return
+	if is_instance_valid(sector_preview) and preview_sector==active_sector+d: return
+	if stream_worker!=null: return
+	discard_preview()
+	var destination := active_sector+d
+	var record := page_state(region,destination)
+	var delta: Dictionary=record["edits"].duplicate(true)
+	stream_worker=Thread.new()
+	stream_worker_sector=destination; stream_worker_epoch=stream_epoch
+	var error := stream_worker.start(Callable(World,"prepare_sector").bind(SEED+(71 if region=="cave" else 0),region=="cave",delta,destination),Thread.PRIORITY_LOW)
+	if error!=OK:
+		stream_worker=null
+		push_warning("Sector worker: "+error_string(error))
+	else: stream_peak_workers=1
+
+func pump_sector_stream() -> void:
+	if legacy_generation: return
+	if stream_worker!=null and not stream_worker.is_alive():
+		var prepared: Variant=stream_worker.wait_to_finish()
+		stream_worker=null
+		if stream_worker_epoch==stream_epoch and prepared is Dictionary:
+			var d := stream_worker_sector-active_sector
+			if absi(d.x)+absi(d.y)==1:
+				discard_preview()
+				sector_preview=World.new()
+				sector_preview.position=Vector3(d.x,0,d.y)*S.SECTOR_METRES
+				add_child(sector_preview)
+				sector_preview.setup(SEED+(71 if region=="cave" else 0),region=="cave",page_state(region,stream_worker_sector)["edits"],false,stream_worker_sector,prepared,true)
+				preview_sector=stream_worker_sector
+				world.neighbor=sector_preview; world.neighbor_direction=d
+				stream_prepared_count+=1
+	var direction := nearest_sector_direction()
+	if direction==Vector2i.ZERO:
+		if is_instance_valid(sector_preview): discard_preview()
+	else: request_sector_preview(direction)
+
+func request_sector_path(outside: Vector2i) -> void:
+	var d := boundary_direction(outside)
+	if d==Vector2i.ZERO or not S.valid_sector(active_sector+d): return
+	var boundary := Vector2i(clampi(outside.x,-S.NAV_HALF,S.NAV_HALF-1),clampi(outside.y,-S.NAV_HALF,S.NAV_HALF-1))
+	var local := outside-d*S.SECTOR_WIDTH
+	local=Vector2i(clampi(local.x,-S.NAV_HALF,S.NAV_HALF-1),clampi(local.y,-S.NAV_HALF,S.NAV_HALF-1))
+	request_player_path([boundary])
+	queued_cross=d; cross_target=local
+	request_sector_preview(d)
+
+func sector_entry_clear(record: Dictionary,p: Vector2i) -> bool:
+	for building: Dictionary in record.get("placed",[]):
+		var at := Vector2i(int(building["x"]),int(building["z"]))
+		var extent := 1 if building["kind"]=="cabin" else 0
+		if maxi(absi(at.x-p.x),absi(at.y-p.y))<=extent: return false
+	for branch: Dictionary in record.get("branches",[]):
+		if not record["removed"].has(branch["id"]) and Vector2i(int(branch["x"]),int(branch["z"]))==p: return false
+	for a: Dictionary in record.get("mob_state",{}).get("actors",{}).values():
+		if MobConfig.cell_value(a["cell"])==p: return false
+	for corpse: Dictionary in record.get("carcasses",{}).values():
+		if MobConfig.cell_value(corpse["cell"])==p: return false
+	return true
+
+func legal_sector_edge(d: Vector2i) -> bool:
+	if not is_instance_valid(sector_preview) or preview_sector!=active_sector+d: return false
+	var from := world.player_cell
+	var to := from+d-S.SECTOR_WIDTH*d
+	if S.valid_nav(from+d) or not S.valid_nav(to) or not world.passable(from) or not sector_preview.passable(to): return false
+	if not sector_entry_clear(page_state(region,active_sector+d),to): return false
+	# Check the same fine-column, lava and clearance rules across both pages.
+	var previous := world.height_at(from)
+	if absi(previous-sector_preview.height_at(to))>S.MAX_STEP: return false
+	var start := S.nav_sample(from)
+	for i: int in range(1,S.NAV_VOXELS+1):
+		var sample := start+d*i
+		var source: World=world if S.valid_voxel(sample) else sector_preview
+		var local := sample if source==world else sample-d*S.SECTOR_VOXELS
+		var h := source.voxel_height(local)
+		if absi(h-previous)>S.MAX_STEP or source.lava_voxel(local) or (source.cave and source.generator.cave_clearance(local)<8): return false
+		previous=h
+	return true
+
+func try_cross_sector(d: Vector2i) -> bool:
+	if legacy_generation or not ready_world or absi(d.x)+absi(d.y)!=1 or S.valid_nav(world.player_cell+d) or not S.valid_sector(active_sector+d): return false
+	if not is_instance_valid(sector_preview) or preview_sector!=active_sector+d:
+		request_sector_preview(d)
+		return false
+	if not legal_sector_edge(d):
+		queued_cross=Vector2i.ZERO; cross_target=Vector2i(999,999)
+		return false
+	var destination := world.player_cell+d-d*S.SECTOR_WIDTH
+	var after := cross_target
+	var page := active_sector+d
+	var next_world := sector_preview
+	var started := Time.get_ticks_usec()
+	switch_region(region,destination,true,page,next_world)
+	stream_last_activation_usec=Time.get_ticks_usec()-started
+	if S.valid_nav(after) and after!=destination: request_player_path([after])
+	return true
+
+func _exit_tree() -> void:
+	if stream_worker!=null:
+		stream_worker.wait_to_finish()
+		stream_worker=null
 
 func apply_lighting() -> void:
 	var daylight := clock.light_level()
@@ -1573,7 +1754,7 @@ func try_population(species: String,group: int,provider: Node,day: int) -> Strin
 	# Empty herds may receive an adult migrant even after every old ID died.
 	# Keep the shared armored home exactly as stored, including dormant saves.
 	var rng := RandomNumberGenerator.new()
-	rng.seed=hash(id)+SEED
+	rng.seed=hash(id)+world.sector_seed
 	for attempt: int in range(MobConfig.POPULATION_SITE_BUDGET):
 		var p := Vector2i.ZERO
 		if has_anchor and attempt<MobConfig.POPULATION_LOCAL_SAMPLES:
@@ -1615,12 +1796,16 @@ func snapshot() -> Dictionary:
 	var result := {"format":"tamu-voxel-v3" if legacy_generation else "tamu-voxel-v4","seed":SEED,"region":region,"cell":[world.player_cell.x,world.player_cell.y],"return":[surface_return.x,surface_return.y],"regions":regions.duplicate(true),"inventory":inventory.snapshot_all(),"quests":quests.snapshot_all(),"clock":clock.to_save(),"needs":needs.to_save(),"hp":hp,"xp":xp,"points":stat_points,"strength":strength,"serial":serial}
 	if not legacy_generation:
 		result["appearance"]=character_appearance.duplicate(true)
-		result["regions"][region]["mob_state"]=capture_mob_state()
+		result["sector"]=[active_sector.x,active_sector.y]
+		result["return_sector"]=[return_sector.x,return_sector.y]
+		result["streamed_regions"]=streamed_regions.duplicate(true)
+		if active_sector==Vector2i.ZERO: result["regions"][region]["mob_state"]=capture_mob_state()
+		else: result["streamed_regions"][S.sector_key(region,active_sector)]["mob_state"]=capture_mob_state()
 	return result
 
 func save_game(slot: int = -1) -> Error:
 	if slot<0: slot=3 if legacy_generation else 4
-	if crafting.is_active() or not harvest.is_empty() or not route.is_empty() or player_path_token>=0:
+	if crafting.is_active() or not harvest.is_empty() or not route.is_empty() or player_path_token>=0 or queued_cross!=Vector2i.ZERO:
 		return ERR_BUSY
 	return SaveManager.save_slot(slot,snapshot(),"TAMU Voxel")
 
@@ -1631,6 +1816,46 @@ func exact_int(value: Variant, low: int, high: int) -> bool:
 
 func valid_cell(v: Variant) -> bool:
 	return v is Array and v.size()==2 and (v[0] is int or v[0] is float) and (v[1] is int or v[1] is float) and exact_int(v[0],-S.NAV_HALF,S.NAV_HALF-1) and exact_int(v[1],-S.NAV_HALF,S.NAV_HALF-1) and float(int(v[0]))==float(v[0]) and float(int(v[1]))==float(v[1])
+
+func valid_sector_data(value: Variant) -> bool:
+	return value is Array and value.size()==2 and exact_int(value[0],-S.SECTOR_LIMIT,S.SECTOR_LIMIT) and exact_int(value[1],-S.SECTOR_LIMIT,S.SECTOR_LIMIT)
+
+func validate_page_record(record: Variant,r: String,day: Variant) -> Error:
+	if not record is Dictionary or not record.get("edits") is Dictionary or not record.get("removed") is Dictionary or not record.get("placed") is Array:
+		return ERR_INVALID_DATA
+	var counts: Variant=record.get("mob_counts",{})
+	if not MobConfig.valid_counts(counts,r): return ERR_INVALID_DATA
+	if record.has("mob_state") and (legacy_generation or not MobConfig.valid_mob_state(record.mob_state,r,counts,record.removed)): return ERR_INVALID_DATA
+	if record.has("mob_state"):
+		for actor_record: Dictionary in record.mob_state.actors.values():
+			if actor_record.has("life") and not MobConfig.finite_between(day,float(actor_record["life"]["day"]),2147483647.0): return ERR_INVALID_DATA
+	if record.has("carcasses"):
+		if not record.carcasses is Dictionary or record.carcasses.size()>MobConfig.population_capacity(r,counts,false): return ERR_INVALID_DATA
+		for id: Variant in record.carcasses:
+			if not id is String or not record.removed.has(id): return ERR_INVALID_DATA
+			var limit := MobConfig.configured_corpse_limit(String(id),r,counts)
+			if limit<=0: return ERR_INVALID_DATA
+			if MobConfig.is_birth_id(id) and not MobConfig.finite_between(day,float(int(String(id).get_slice(":",4))),2147483647.0): return ERR_INVALID_DATA
+			var corpse: Variant=record.carcasses[id]
+			if not corpse is Dictionary or not valid_cell(corpse.get("cell")) or not exact_int(corpse.get("portions"),1,limit): return ERR_INVALID_DATA
+			if corpse.has("decay_day") and not exact_int(corpse["decay_day"],1,2147483647): return ERR_INVALID_DATA
+	if not MobConfig.valid_population_records(record.get("mob_state",{}).get("actors",{}),record.get("carcasses",{}),r,counts): return ERR_INVALID_DATA
+	if record.has("branches"):
+		if not record.branches is Array or record.branches.size()>128 or (r=="cave" and not record.branches.is_empty()): return ERR_INVALID_DATA
+		var seen: Dictionary = {}
+		for branch: Variant in record.branches:
+			if not branch is Dictionary or not valid_cell([branch.get("x"),branch.get("z")]) or not branch.get("family") in VoxelTrees.BAKE_FAMILIES or not exact_int(branch.get("style"),0,1) or not exact_int(branch.get("turn"),0,7) or not branch.get("parent") is String: return ERR_INVALID_DATA
+			var id := "surface:branch:%d:%d" % [int(branch.x),int(branch.z)]
+			if branch.get("id")!=id or seen.has(id): return ERR_INVALID_DATA
+			seen[id]=true
+	for k: Variant in record.edits:
+		var parts := String(k).split(":")
+		if parts.size()!=2 or not parts[0].is_valid_int() or not parts[1].is_valid_int() or not valid_cell([int(parts[0]),int(parts[1])]) or not (record.edits[k] is int or record.edits[k] is float) or not exact_int(record.edits[k],-S.EDIT_DEPTH,S.EDIT_DEPTH):
+			return ERR_INVALID_DATA
+	for p: Variant in record.placed:
+		if not p is Dictionary or not p.get("kind") in ["bench","cabin"] or not valid_cell([p.get("x"),p.get("z")]) or not p.get("id") is String or not exact_int(p.get("rotation"),0,3):
+			return ERR_INVALID_DATA
+	return OK
 
 func restore(data: Dictionary) -> Error:
 	if data.get("format")!=("tamu-voxel-v3" if legacy_generation else "tamu-voxel-v4") or not exact_int(data.get("seed"),SEED,SEED) or not data.get("region") in ["surface","cave"] or not valid_cell(data.get("cell")) or not valid_cell(data.get("return")):
@@ -1643,41 +1868,22 @@ func restore(data: Dictionary) -> Error:
 	if inventory.validate_snapshot_all(data.inventory)!=OK or quests.validate_snapshot_all(data.quests)!=OK:
 		return ERR_INVALID_DATA
 	for r: String in ["surface","cave"]:
-		var record: Variant = data.regions.get(r)
-		if not record is Dictionary or not record.get("edits") is Dictionary or not record.get("removed") is Dictionary or not record.get("placed") is Array:
-			return ERR_INVALID_DATA
-		var counts: Variant=record.get("mob_counts",{})
-		if not MobConfig.valid_counts(counts,r): return ERR_INVALID_DATA
-		if record.has("mob_state") and (legacy_generation or not MobConfig.valid_mob_state(record.mob_state,r,counts,record.removed)): return ERR_INVALID_DATA
-		if record.has("mob_state"):
-			for actor_record: Dictionary in record.mob_state.actors.values():
-				if actor_record.has("life") and not MobConfig.finite_between(data.clock.get("day"),float(actor_record["life"]["day"]),2147483647.0): return ERR_INVALID_DATA
-		if record.has("carcasses"):
-			if not record.carcasses is Dictionary or record.carcasses.size()>MobConfig.population_capacity(r,counts,false): return ERR_INVALID_DATA
-			for id: Variant in record.carcasses:
-				if not id is String or not record.removed.has(id): return ERR_INVALID_DATA
-				var limit := MobConfig.configured_corpse_limit(String(id),r,counts)
-				if limit<=0: return ERR_INVALID_DATA
-				if MobConfig.is_birth_id(id) and not MobConfig.finite_between(data.clock.get("day"),float(int(String(id).get_slice(":",4))),2147483647.0): return ERR_INVALID_DATA
-				var corpse: Variant=record.carcasses[id]
-				if not corpse is Dictionary or not valid_cell(corpse.get("cell")) or not exact_int(corpse.get("portions"),1,limit): return ERR_INVALID_DATA
-				if corpse.has("decay_day") and not exact_int(corpse["decay_day"],1,2147483647): return ERR_INVALID_DATA
-		if not MobConfig.valid_population_records(record.get("mob_state",{}).get("actors",{}),record.get("carcasses",{}),r,counts): return ERR_INVALID_DATA
-		if record.has("branches"):
-			if not record.branches is Array or record.branches.size()>128 or (r=="cave" and not record.branches.is_empty()): return ERR_INVALID_DATA
-			var seen: Dictionary = {}
-			for branch: Variant in record.branches:
-				if not branch is Dictionary or not valid_cell([branch.get("x"),branch.get("z")]) or not branch.get("family") in VoxelTrees.BAKE_FAMILIES or not exact_int(branch.get("style"),0,1) or not exact_int(branch.get("turn"),0,7) or not branch.get("parent") is String: return ERR_INVALID_DATA
-				var id := "surface:branch:%d:%d" % [int(branch.x),int(branch.z)]
-				if branch.get("id")!=id or seen.has(id): return ERR_INVALID_DATA
-				seen[id]=true
-		for k: Variant in record.edits:
-			var parts := String(k).split(":")
-			if parts.size()!=2 or not parts[0].is_valid_int() or not parts[1].is_valid_int() or not valid_cell([int(parts[0]),int(parts[1])]) or not (record.edits[k] is int or record.edits[k] is float) or not exact_int(record.edits[k],-S.EDIT_DEPTH,S.EDIT_DEPTH):
-				return ERR_INVALID_DATA
-		for p: Variant in record.placed:
-			if not p is Dictionary or not p.get("kind") in ["bench","cabin"] or not valid_cell([p.get("x"),p.get("z")]) or not p.get("id") is String or not exact_int(p.get("rotation"),0,3):
-				return ERR_INVALID_DATA
+		if validate_page_record(data.regions.get(r),r,data.clock.get("day"))!=OK: return ERR_INVALID_DATA
+	var saved_pages: Variant=data.get("streamed_regions",{})
+	var saved_sector: Variant=data.get("sector",[0,0])
+	var saved_return_sector: Variant=data.get("return_sector",[0,0])
+	if not saved_pages is Dictionary or not valid_sector_data(saved_sector) or not valid_sector_data(saved_return_sector): return ERR_INVALID_DATA
+	if legacy_generation and (not saved_pages.is_empty() or saved_sector!=[0,0] or saved_return_sector!=[0,0]): return ERR_INVALID_DATA
+	for key: Variant in saved_pages:
+		if not key is String: return ERR_INVALID_DATA
+		var parts := String(key).split(":")
+		if parts.size()!=3 or parts[0] not in ["surface","cave"] or not parts[1].is_valid_int() or not parts[2].is_valid_int(): return ERR_INVALID_DATA
+		if absi(int(parts[1]))>S.SECTOR_LIMIT or absi(int(parts[2]))>S.SECTOR_LIMIT: return ERR_INVALID_DATA
+		var page := Vector2i(int(parts[1]),int(parts[2]))
+		if page==Vector2i.ZERO or not S.valid_sector(page) or S.sector_key(parts[0],page)!=key: return ERR_INVALID_DATA
+		if validate_page_record(saved_pages[key],parts[0],data.clock.get("day"))!=OK: return ERR_INVALID_DATA
+	var load_page := Vector2i(int(saved_sector[0]),int(saved_sector[1]))
+	if load_page!=Vector2i.ZERO and not saved_pages.has(S.sector_key(String(data.region),load_page)): return ERR_INVALID_DATA
 	for k: String in ["xp","points","strength","serial"]:
 		if not exact_int(data.get(k),0,2147483647):
 			return ERR_INVALID_DATA
@@ -1696,6 +1902,8 @@ func restore(data: Dictionary) -> Error:
 	inventory.restore_all(data.inventory)
 	quests.restore_all(data.quests)
 	regions = data.regions.duplicate(true)
+	streamed_regions=saved_pages.duplicate(true)
+	return_sector=Vector2i(int(saved_return_sector[0]),int(saved_return_sector[1]))
 	clock.load_save(data.clock)
 	needs.load_save(data.needs)
 	hp = clampf(float(data.hp),0,100)
@@ -1708,7 +1916,7 @@ func restore(data: Dictionary) -> Error:
 	crafting.craft_finished.connect(func(result: Dictionary):
 		if result.get("ok",false): award_xp(4)
 		message("Üretim: "+String(result.get("status",""))))
-	switch_region(String(data.region),Vector2i(int(data.cell[0]),int(data.cell[1])),false)
+	switch_region(String(data.region),Vector2i(int(data.cell[0]),int(data.cell[1])),false,load_page)
 	death=hp<=0
 	if death: death_visual_time=CharacterVisual.ActionPlayer.duration("death")
 	paused_game=false

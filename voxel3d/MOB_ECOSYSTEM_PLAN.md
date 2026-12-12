@@ -242,6 +242,8 @@ Kabul: oyuncuya bağlı olmayan doğal yaşam; ölçülebilir düşük karar mal
 
 Kabul: sakin uzak 30 bireylik sürü örneğinde 30 ayrı fizik/poz/rota işi çalışmaz; aktif etkileşimler doğru kalır.
 
+**Dünya sektör entegrasyonu:** 64 m eski prototip sınırı artık bir aktif sektör boyutu. Global signed adresler ve aynı terrain seed, bir komşu önizleme + bir veri işçisi, sektör başına ayrı mevcut save/nüfus şeması. Yeni alan yalnız ziyaret edildiğinde canlı sağlayıcıları kurar. Uzak sektörler kayıt olarak kalır; bireysel AI yok. Oyuncu legal kenar üzerinden komşuya geçer; tek sektör HPA* korunur. Çoklu aktif nesne chunk'ları, sektörler arası NPC hareketi/rota ve disk lazy eviction sonraki aşamadır; gerçek cihazda takılmasız geçiş iddia edilmez. CI açık.
+
 ## 6. Bellek ve işlem optimizasyonu
 
 Öncelik: yüksek; Node havuzu orta. Bağımlılık: 2 ve 5. Referans: Lithium, nesne havuzu adayları.
