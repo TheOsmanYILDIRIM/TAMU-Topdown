@@ -78,7 +78,7 @@ func prey(at: Vector3=Vector3.INF) -> Dictionary:
 			var a: Dictionary=population.animals[id]
 			if float(a["health"])<=0.0: continue
 			var body: Node3D=a["body"]
-			var vulnerability: float=population.prey_vulnerability(id) if population.has_method("prey_vulnerability") else 1.0-float(a["health"])/C.DEER_HEALTH
+			var vulnerability: float=population.prey_vulnerability(id) if population.has_method("prey_vulnerability") else 1.0-float(a["health"])/float(C.SPECIES[population.mob_species()]["health"])
 			result[id]={"body":body,"vulnerability":vulnerability,"population":population,"age":str(body.get_meta("age_class","adult")),"herd":str(body.get_meta("herd_id",""))}
 	return result
 
@@ -461,12 +461,27 @@ func spawn_c05(removed: Dictionary,protected: Vector2i,slot: int=0,live_record: 
 		a["sated_until"]=elapsed+float(live_record["satiety"])
 	return true
 
+func restore_live(id: String,record: Dictionary) -> bool:
+	if C.instance_species(id,"surface")!="core:iz_avcisi": return false
+	return spawn_c05(c05_removed,world.player_cell,int(id.get_slice(":",2)),record)
+
+func capture_live_record(id: String) -> Dictionary:
+	return C.capture_actor(id,hunters[id],"surface",Vector2i.ZERO,elapsed) if hunters.has(id) else {}
+
 func save_live_records() -> Dictionary:
 	var result: Dictionary={}
 	for id: String in hunters:
-		var record := C.capture_actor(id,hunters[id],"surface",Vector2i.ZERO,elapsed)
+		var record := capture_live_record(id)
 		if not record.is_empty(): result[id]=record
 	return result
+
+func suspend_live(id: String) -> bool:
+	if not hunters.has(id): return false
+	var a: Dictionary=hunters[id]
+	if not bool(a.get("c05",false)) or elapsed<float(a["anim_until"]) or is_finite(float(a["event_at"])): return false
+	if not Runtime.safe_to_suspend(world,a): return false
+	world.cancel_path("hunt:"+id)
+	return Runtime.detach_live(world,hunters,id)
 
 # Spawn may occur between index rebuilds; check current hunter reservations
 # once at creation, not on each movement edge.

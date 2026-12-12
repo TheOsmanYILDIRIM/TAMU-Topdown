@@ -325,7 +325,12 @@ func verify_v4(scene: PackedScene) -> void:
 	var hunter_id := "surface:iz_avcisi:0"
 	check(game.hunting.hunters.has(hunter_id),"save fixture has actual native predator")
 	if game.hunting.hunters.has(hunter_id):
+		var before_sleep: Dictionary=game.hunting.capture_live_record(hunter_id)
+		check(game.hibernate_mob(hunter_id) and game.dormant_mobs.has(hunter_id) and not game.hunting.hunters.has(hunter_id),"central safe suspension keeps one inactive record")
+		check(game.wake_mob(hunter_id) and not game.dormant_mobs.has(hunter_id) and game.hunting.capture_live_record(hunter_id)==before_sleep,"central wake preserves identity and health")
+		check(not game.materialize_mob(hunter_id,before_sleep),"central lifecycle rejects duplicate active ID")
 		game.hunting.hurt(hunter_id,7.0,game.player.position)
+		check(not game.hibernate_mob(hunter_id),"active wounded predator cannot be suspended")
 		game.hunting.hunters[hunter_id]["sated_until"]=game.hunting.elapsed+12.0
 	var saved: Dictionary = game.snapshot()
 	check(saved.regions.surface.has("mob_state"),"V4 includes versioned regional mob state")

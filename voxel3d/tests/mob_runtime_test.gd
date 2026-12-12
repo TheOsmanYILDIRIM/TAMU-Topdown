@@ -53,6 +53,13 @@ func run() -> void:
 	check(not C.valid_mob_state(invalid_state,"surface",{},{}),"live health over species maximum rejected")
 	invalid_state=live_state.duplicate(true); invalid_state["actors"][live_id]["cell"]=[4.5,5]
 	check(not C.valid_mob_state(invalid_state,"surface",{},{}),"fractional saved cell rejected")
+	check(C.prey_species("surface")==["core:woodland_deer","core:kabuk_sirti"] and C.prey_species("cave").is_empty(),"catalog drives region provider construction")
+	var custom := R.new()
+	var fixture_actors := {"test:species:0":actor(Vector3.ZERO,Vector2i.ZERO)}
+	custom.register_source(fixture_actors,"herbivore","prey",true,Callable(),Callable(),Callable(),Callable(),"test:species")
+	custom.begin_step(0.0,Vector3.ZERO)
+	check(custom.population_count("test:species")==1 and custom.contains_id("test:species:0"),"new fixture provider joins existing scheduler without game code")
+	fixture_actors["test:species:0"]["body"].queue_free()
 	var registry := R.new()
 	var members := {"surface:woodland_deer:0":actor(Vector3.ZERO,Vector2i.ZERO),"surface:woodland_deer:1":actor(Vector3.ONE,Vector2i.ONE)}
 	registry.register_source(members,"herbivore","prey",true,Callable(),Callable(),Callable(),Callable(),"core:woodland_deer")

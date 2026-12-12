@@ -174,12 +174,19 @@ func restore_live(id: String,record: Dictionary) -> bool:
 		if plates[index]<=0.0: visual.detach_plate(index)
 	return true
 
+func capture_live_record(id: String) -> Dictionary:
+	return C.capture_actor(id,animals[id],"surface",herd_home) if animals.has(id) else {}
+
 func save_live_records() -> Dictionary:
 	var result: Dictionary={}
 	for id: String in animals:
-		var record := C.capture_actor(id,animals[id],"surface",herd_home)
+		var record := capture_live_record(id)
 		if not record.is_empty(): result[id]=record
 	return result
+
+func suspend_live(id: String) -> bool:
+	if alarm_time>0.0: return false
+	return Runtime.detach_live(world,animals,id)
 
 func change(a: Dictionary,state: String,clip: String) -> void:
 	if a["state"]!=state: a["time"]=0.0

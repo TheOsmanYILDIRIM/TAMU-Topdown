@@ -290,34 +290,16 @@ func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true)
 	world.player_cell = spawn
 	if saved_actors is Dictionary: restore_saved_enemy()
 	if next=="surface" and not legacy_generation:
-		wildlife=WoodlandDeerPopulation.new()
-		wildlife.name="WoodlandDeerPopulation"
-		world.add_child(wildlife)
-		wildlife.setup(world,state()["removed"],spawn,SEED+202,0,saved_actors)
-		armored_wildlife=KabukSirtiPopulation.new()
-		armored_wildlife.name="KabukSirtiPopulation"
-		world.add_child(armored_wildlife)
-		armored_wildlife.setup(world,state()["removed"],spawn,SEED+203,0,saved_actors)
-		prey_groups.assign([wildlife,armored_wildlife])
-		var counts: Dictionary=state().get("mob_counts",{})
-		var extra_anchor := spawn+Vector2i(22 if spawn.x<0 else -22,0)
-		for index: int in range(1,MobConfig.configured_groups("core:woodland_deer",counts)):
-			var group := WoodlandDeerPopulation.new()
-			group.name="WoodlandDeerPopulation_%d"%index
-			world.add_child(group)
-			group.setup(world,state()["removed"],extra_anchor,SEED+202+index*1009,index,saved_actors)
-			prey_groups.append(group)
-		for index: int in range(1,MobConfig.configured_groups("core:kabuk_sirti",counts)):
-			var group := KabukSirtiPopulation.new()
-			group.name="KabukSirtiPopulation_%d"%index
-			world.add_child(group)
-			group.setup(world,state()["removed"],extra_anchor,SEED+203+index*1009,index,saved_actors)
-			prey_groups.append(group)
+		create_prey_groups(spawn,saved_actors)
 		hunting=Hunting.new(); hunting.name="Hunting"; world.add_child(hunting)
 		if not state().has("carcasses"): state()["carcasses"]={}
-		var hunt_groups: Array[Node]=[armored_wildlife,wildlife]
-		for i: int in range(2,prey_groups.size()): hunt_groups.append(prey_groups[i])
+		var hunt_groups: Array[Node]=prey_groups.duplicate()
+		hunt_groups.sort_custom(func(a: Node,b: Node) -> bool:
+			var left := int(a.group_index)*100+int(MobConfig.SPECIES[a.mob_species()].get("hunt_priority",99))
+			var right := int(b.group_index)*100+int(MobConfig.SPECIES[b.mob_species()].get("hunt_priority",99))
+			return left<right)
 		hunting.setup(world,hunt_groups,state()["carcasses"])
+		hunting.c05_removed=state()["removed"]
 		for slot: int in range(MobConfig.configured_slots("core:iz_avcisi",state().get("mob_counts",{}))):
 			var id := MobConfig.instance_id("core:iz_avcisi",slot)
 			if saved_actors is Dictionary:
@@ -333,6 +315,31 @@ func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true)
 	ready_world = true
 	apply_lighting()
 	message("Mağara" if next == "cave" else "Fısıltı Ormanı")
+
+func create_prey_groups(spawn: Vector2i,saved_actors: Variant) -> void:
+	var counts: Dictionary=state().get("mob_counts",{})
+	var species_ids := MobConfig.prey_species(region)
+	var maximum := 0
+	for species: String in species_ids:
+		maximum=maxi(maximum,MobConfig.configured_groups(species,counts))
+	for index: int in range(maximum):
+		for species: String in species_ids:
+			if index>=MobConfig.configured_groups(species,counts): continue
+			var entry: Dictionary=MobConfig.SPECIES[species]
+			var script := load(str(entry["provider_script"])) as Script
+			if script==null:
+				push_error("Missing mob provider: "+species)
+				continue
+			var provider: Node=script.new()
+			provider.name=str(entry["provider_name"]) if index==0 else "%s_%d"%[entry["provider_name"],index]
+			world.add_child(provider)
+			var anchor := spawn if index==0 else spawn+Vector2i(22 if spawn.x<0 else -22,0)
+			provider.setup(world,state()["removed"],anchor,SEED+int(entry["seed_offset"])+index*1009,index,saved_actors)
+			prey_groups.append(provider)
+			# Historical typed aliases for existing callers and regression tests.
+			if index==0:
+				if species=="core:woodland_deer": wildlife=provider as WoodlandDeerPopulation
+				elif species=="core:kabuk_sirti": armored_wildlife=provider as KabukSirtiPopulation
 
 func populate() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -521,7 +528,7 @@ func render_motion(delta: float, fraction: float) -> void:
 			var aim := focus.global_position-pose
 			aim.y=0.0
 			var stationary := Vector2(pose.x-player_character.last_pose.x,pose.z-player_character.last_pose.z).length()<0.04*maxf(delta,0.001)
-			if aim.length_squared()>0.0025 and in_range() and (stationary or selected_kind() in ["enemy","woodland_deer","kabuk_sirti","hunter"]):
+			if aim.length_squared()>0.0025 and in_range() and (stationary or selected_is_mob()):
 				look_yaw=atan2(aim.x,aim.z)
 		if build_visual_time>=0.0 and not is_instance_valid(focus):
 			var build_aim := build_visual_target-pose
@@ -1003,18 +1010,23 @@ func set_character_appearance(value: Dictionary) -> void:
 	character_appearance=Appearance.canonical(value)
 	if is_instance_valid(player_character): Appearance.apply(player_character.rig,character_appearance)
 
+func selected_species() -> String:
+	var node: Node3D=world.objects.get(selected)
+	return str(node.get_meta("species_id","")) if is_instance_valid(node) else ""
+
+func selected_is_mob() -> bool:
+	return selected_kind() in ["enemy","hunter"] or MobConfig.SPECIES.has(selected_species())
+
 func resource_label(kind: String) -> String:
-	if kind=="woodland_deer": return "Orman Geyiği"
-	if kind=="hunter":
-		var hunter_body: Node3D=world.objects.get(selected)
-		if is_instance_valid(hunter_body) and hunter_body.get_meta("species_id",&"")==&"core:iz_avcisi": return "İz Avcısı"
-	if kind=="kabuk_sirti":
-		var animal: Node3D=world.objects.get(selected)
-		if is_instance_valid(animal) and animal.has_meta("age_class"):
-			var age: String=animal.get_meta("age_class")
-			var label: String={"juvenile":"Yavru","adult":"Yetişkin","old":"Yaşlı"}.get(age,"")
-			if not label.is_empty(): return "Kabuk Sırtı · "+label
-		return "Kabuk Sırtı"
+	var species := selected_species()
+	if MobConfig.SPECIES.has(species):
+		var entry: Dictionary=MobConfig.SPECIES[species]
+		if entry.has("label"):
+			var label: String=entry["label"]
+			var animal: Node3D=world.objects.get(selected)
+			var age: String=str(animal.get_meta("age_class",""))
+			var suffix: String={"juvenile":"Yavru","adult":"Yetişkin","old":"Yaşlı"}.get(age,"")
+			return label if suffix.is_empty() else label+" · "+suffix
 	return "Devrilmiş ağaç" if kind=="fallen_tree" else ("Dal" if kind=="branch" else kind)
 
 func selected_kind() -> String:
@@ -1043,6 +1055,9 @@ func interact() -> void:
 		message("Hedefe yaklaş.")
 		return
 	var kind := selected_kind()
+	if is_instance_valid(hunting) and is_instance_valid(hunting.population_for(selected)):
+		attack_prey()
+		return
 	match kind:
 		"tree", "fallen_tree", "branch", "stone", "berry":
 			if harvest.is_empty():
@@ -1058,10 +1073,6 @@ func interact() -> void:
 				switch_region("surface",surface_return)
 		"enemy":
 			attack()
-		"woodland_deer":
-			attack_woodland_deer()
-		"kabuk_sirti":
-			attack_kabuk_sirti()
 		"hunter":
 			if is_instance_valid(hunting) and attack_cooldown<=0.0 and hunting.hurt(selected,10.0+strength*2.0,player.position):
 				attack_cooldown=0.65
@@ -1086,31 +1097,25 @@ func finish_harvest(id: String, kind: String) -> bool:
 	message("Toplandı: %d %s" % [amount,inventory.item_display_name(item)])
 	return true
 
-func attack_kabuk_sirti() -> void:
+func attack_prey() -> void:
 	if attack_cooldown>0.0 or not is_instance_valid(hunting) or not in_range(): return
 	var provider := hunting.population_for(selected)
-	if not is_instance_valid(provider) or provider.mob_species()!="core:kabuk_sirti": return
+	if not is_instance_valid(provider): return
+	var entry: Dictionary=MobConfig.SPECIES[provider.mob_species()]
 	var result: Dictionary=provider.hurt(selected,10.0+strength*2.0,player.position)
 	if not result.get("ok",false): return
-	if is_instance_valid(hunting): hunting.noise(player.position)
+	hunting.noise(player.position)
 	attack_cooldown=0.65
 	if result.get("dead",false):
 		selected=""
-		award_xp(25)
+		award_xp(int(entry.get("xp",0)))
 	message("Saldırı")
 
+func attack_kabuk_sirti() -> void:
+	if selected_species()=="core:kabuk_sirti": attack_prey()
+
 func attack_woodland_deer() -> void:
-	if attack_cooldown>0.0 or not is_instance_valid(hunting) or not in_range(): return
-	var provider := hunting.population_for(selected)
-	if not is_instance_valid(provider) or provider.mob_species()!="core:woodland_deer": return
-	var result: Dictionary=provider.hurt(selected,10.0+strength*2.0,player.position)
-	if not result.get("ok",false): return
-	if is_instance_valid(hunting): hunting.noise(player.position)
-	attack_cooldown=0.65
-	if result.get("dead",false):
-		selected=""
-		award_xp(15)
-	message("Saldırı")
+	if selected_species()=="core:woodland_deer": attack_prey()
 
 func attack() -> void:
 	if attack_cooldown > 0 or not is_instance_valid(enemy):
@@ -1422,6 +1427,36 @@ func refresh() -> void:
 		select_marker.visible = is_instance_valid(node) and placement.is_empty()
 		if select_marker.visible: select_marker.position = world.interaction_position(node,player.position)+Vector3(0,0.08,0)
 
+# These explicit operations are the lifecycle foundation for later regional
+# simulation. No automatic distance-based suspension is introduced in A2.
+func materialize_mob(id: String,record: Dictionary) -> bool:
+	if not ready_world or legacy_generation or mob_runtime==null: return false
+	if dormant_mobs.has(id) and dormant_mobs[id]!=record: return false
+	if not mob_runtime.activate_record(id,record,region,state().get("mob_counts",{}),state()["removed"]): return false
+	dormant_mobs.erase(id)
+	mob_runtime.begin_step(0.0,player.position)
+	return true
+
+func hibernate_mob(id: String) -> bool:
+	if not ready_world or legacy_generation or mob_runtime==null or selected==id or dormant_mobs.has(id): return false
+	var record := mob_runtime.deactivate_record(id,region,state().get("mob_counts",{}))
+	if record.is_empty(): return false
+	dormant_mobs[id]=record
+	mob_runtime.begin_step(0.0,player.position)
+	return true
+
+func wake_mob(id: String) -> bool:
+	if not dormant_mobs.has(id): return false
+	return materialize_mob(id,dormant_mobs[id])
+
+func spawn_mob(species: String,record: Dictionary) -> String:
+	if not ready_world or legacy_generation or mob_runtime==null: return ""
+	for slot: int in range(MobConfig.configured_slots(species,state().get("mob_counts",{}))):
+		var id := MobConfig.instance_id(species,slot,region)
+		if id.is_empty() or state()["removed"].has(id) or dormant_mobs.has(id) or mob_runtime.contains_id(id): continue
+		if materialize_mob(id,record): return id
+	return ""
+
 func capture_mob_state() -> Dictionary:
 	var actors := dormant_mobs.duplicate(true)
 	for provider: Node in prey_groups:
@@ -1550,10 +1585,10 @@ func setup_mob_runtime() -> void:
 	mob_runtime.register_source(enemy_records,"enemy","enemy",false,Callable(self,"mob_tick_enemy"),Callable(),Callable(),Callable(),"core:legacy_enemy")
 	if is_instance_valid(hunting):
 		hunting.runtime=mob_runtime
-		mob_runtime.register_source(hunting.hunters,"hunter","hunter",true,Callable(hunting,"mob_tick"),Callable(hunting,"render_c05"),Callable(hunting,"threats"),Callable(hunting,"hurt"),"core:iz_avcisi")
+		mob_runtime.register_source(hunting.hunters,"hunter","hunter",true,Callable(hunting,"mob_tick"),Callable(hunting,"render_c05"),Callable(hunting,"threats"),Callable(hunting,"hurt"),"core:iz_avcisi",hunting)
 	for provider: Node in prey_groups:
 		provider.runtime=mob_runtime
-		mob_runtime.register_source(provider.animals,"herbivore","prey",true,Callable(provider,"mob_tick"),Callable(provider,"render"),Callable(),Callable(),provider.mob_species())
+		mob_runtime.register_source(provider.animals,"herbivore","prey",true,Callable(provider,"mob_tick"),Callable(provider,"render"),Callable(),Callable(),provider.mob_species(),provider,provider.mob_group())
 	mob_runtime.begin_step(0.0,player.position)
 
 # Legacy enemy keeps its existing combat authority and real-time windup.

@@ -63,14 +63,16 @@ var cache_revision := -1
 var cache_object_revision := -1
 var initialized := false
 var sense_due: Dictionary = {}
+var lifecycle_locked := false
 
-func register_source(actors: Dictionary,profile: String,category: String,pose_managed: bool=true,tick: Callable=Callable(),draw: Callable=Callable(),threats: Callable=Callable(),hurt: Callable=Callable(),species: String="") -> void:
-	sources.append({"actors":actors,"profile":profile,"category":category,"pose":pose_managed,"tick":tick,"draw":draw,"threats":threats,"hurt":hurt,"species":species})
+func register_source(actors: Dictionary,profile: String,category: String,pose_managed: bool=true,tick: Callable=Callable(),draw: Callable=Callable(),threats: Callable=Callable(),hurt: Callable=Callable(),species: String="",owner: Node=null,group: String="") -> void:
+	sources.append({"actors":actors,"profile":profile,"category":category,"pose":pose_managed,"tick":tick,"draw":draw,"threats":threats,"hurt":hurt,"species":species,"owner":owner,"group":group})
 	object_revision=-1
 
 # The same provider contract is used by all species. Tick returns player damage,
 # drawing never mutates health, and only the shared hunter owns corpse contests.
 func simulate(dt: float,at: Vector3,health: float) -> float:
+	lifecycle_locked=true
 	var remaining := health
 	var threats: Dictionary={}
 	var defend := Callable()
@@ -92,12 +94,15 @@ func simulate(dt: float,at: Vector3,health: float) -> float:
 		if hurt.is_valid(): defend=hurt
 	for id: Variant in threat_cells.keys():
 		if not threats.has(id): threat_cells.erase(id)
+	lifecycle_locked=false
 	return remaining
 
 func render(dt: float,alpha: float,paused: bool) -> void:
+	lifecycle_locked=true
 	for source: Dictionary in sources:
 		var draw: Callable=source["draw"]
 		if draw.is_valid(): draw.call(dt,alpha,paused)
+	lifecycle_locked=false
 
 func spatial_key(at: Vector3) -> Vector2i:
 	return Vector2i(floori(at.x/C.SPATIAL_METRES),floori(at.z/C.SPATIAL_METRES))
@@ -455,3 +460,56 @@ func population_count(species: String,alive_only: bool=true) -> int:
 		if alive_only and float(records[id].get("health",0.0))<=0.0: continue
 		count+=1
 	return count
+
+# Explicit lifecycle operations run only outside simulation/render callbacks.
+# A source owns the record; no duplicated live health or parallel scheduler.
+func contains_id(id: String) -> bool:
+	for source: Dictionary in sources:
+		if source["actors"].has(id): return true
+	return false
+
+func source_for(id: String,region: String) -> Dictionary:
+	var species := C.instance_species(id,region)
+	var group := C.instance_group(id,region)
+	for source: Dictionary in sources:
+		if source["species"]==species and source["group"]==group: return source
+	return {}
+
+func activate_record(id: String,record: Dictionary,region: String,counts: Dictionary,removed: Dictionary) -> bool:
+	if lifecycle_locked or removed.has(id) or contains_id(id) or not C.valid_live_record(id,record,region,counts): return false
+	var source := source_for(id,region)
+	var owner: Variant=source.get("owner")
+	if not is_instance_valid(owner) or not owner.has_method("restore_live"): return false
+	if not owner.restore_live(id,record): return false
+	return source["actors"].has(id)
+
+func deactivate_record(id: String,region: String,counts: Dictionary) -> Dictionary:
+	if lifecycle_locked: return {}
+	var source := source_for(id,region)
+	var owner: Variant=source.get("owner")
+	if not is_instance_valid(owner) or not owner.has_method("capture_live_record") or not owner.has_method("suspend_live"): return {}
+	var record: Dictionary=owner.capture_live_record(id)
+	if not C.valid_live_record(id,record,region,counts): return {}
+	if not owner.suspend_live(id): return {}
+	return record
+
+# Stable safe-cell suspension only; no active fight, pending edge or death.
+static func safe_to_suspend(world: Node,a: Dictionary) -> bool:
+	if float(a.get("health",0.0))<=0.0 or not is_instance_valid(a.get("body")) or not a.get("cell") is Vector2i: return false
+	if str(a.get("state",a.get("mode",""))) not in ["idle","rest","graze","drink","sated","wander"]: return false
+	if not a.get("route",[]).is_empty(): return false
+	var body: Node3D=a["body"]
+	return body.position.distance_to(world.center(a["cell"]))<0.001
+
+static func detach_live(world: Node,actors: Dictionary,id: String) -> bool:
+	if not actors.has(id): return false
+	var a: Dictionary=actors[id]
+	if not safe_to_suspend(world,a): return false
+	var body: Node3D=a["body"]
+	if world.objects.get(id)!=body or world.occupied.get(a["cell"])==id: return false
+	world.objects.erase(id); world.object_revision+=1
+	actors.erase(id)
+	body.visible=false
+	if body is CollisionObject3D: body.collision_layer=0
+	body.queue_free()
+	return true
