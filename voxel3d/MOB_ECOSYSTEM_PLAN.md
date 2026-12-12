@@ -106,6 +106,8 @@ Hazır projeler zorunlu bağımlılık değildir. Animalia/Creatura, TerraFirmaC
 
 **A2 güvenlik ve son kabul kontrolleri:** `7c53bcd` [48978977677](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48978977677) gerçek Godot import/headless regresyon adımı başarılı. Sürüye ait ev konumu başarısız/duplicate restore ile değişmez; dormant üyeler ortak evini korur. Merkezi hibernation bekleyen hedef/kenar varsa reddedilir. Gerçek V4 smoke testine ikinci avcıyı merkezden oluşturma, kapasite sınırı ve kayıt/yükleme eklendi. Yeni commit testleri henüz doğrulanmadı. Varsayılan dünya yoğunluğu değişmedi.
 
+**A2 katalog tamamlayıcı:** `220b351` [48979329846](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48979329846) gerçek Godot import/headless adımı başarılı; merkezi ikinci avcı spawn/save ve grup ev güvenliği dahil. Avcı oluşturma artık katalog `spawn_method` üzerinden, ortak Hunting kaynağındaki tür sayımı gerçek species_id üzerinden. Zırh yaş döngüsü, plaka sınırları ve tokluk sınırı katalogdan doğrulanır; canlı kapasite leş kapasitesinden bağımsız. Yeni tür mevcut profile ait kendi parametrelerini taşıyabilir; yeni davranış/model için sağlayıcı implementasyonu yine gerekir. Sentetik farklı zırh profili, gerçek iki avcı sayımı regresyonları eklendi. Son commit CI henüz açık; bilinmeyen biyoloji değerleri A4 kararlarına bırakıldı. Legacy düşman mevcut oyun otoritesinde, otomatik hibernation dışında kalır.
+
 Kabul: eski gameplay/save korunur; kayıt ve nüfus işlemleri merkezi; sabit tür/birey whitelist koduna bağımlılık kalmaz.
 
 ## 3. Ortak hareket ve arazi uyumu

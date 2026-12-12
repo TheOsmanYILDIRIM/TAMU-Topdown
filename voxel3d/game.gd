@@ -300,12 +300,13 @@ func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true)
 			return left<right)
 		hunting.setup(world,hunt_groups,state()["carcasses"])
 		hunting.c05_removed=state()["removed"]
-		for slot: int in range(MobConfig.configured_slots("core:iz_avcisi",state().get("mob_counts",{}))):
-			var id := MobConfig.instance_id("core:iz_avcisi",slot)
-			if saved_actors is Dictionary:
-				if not saved_actors.has(id) and not hunting.carcasses.has(id): continue
-				if hunting.spawn_c05(state()["removed"],spawn,slot,saved_actors.get(id,{})): dormant_mobs.erase(id)
-			else: hunting.spawn_c05(state()["removed"],spawn,slot)
+		for species: String in MobConfig.hunter_species(region):
+			for slot: int in range(MobConfig.configured_slots(species,state().get("mob_counts",{}))):
+				var id := MobConfig.instance_id(species,slot,region)
+				if saved_actors is Dictionary:
+					if not saved_actors.has(id) and not hunting.carcasses.has(id): continue
+					if hunting.spawn_catalog(species,state()["removed"],spawn,slot,saved_actors.get(id,{})): dormant_mobs.erase(id)
+				else: hunting.spawn_catalog(species,state()["removed"],spawn,slot)
 	setup_mob_runtime()
 	world.rebuild_navigation()
 	world.rebuild_decor()
@@ -1585,10 +1586,12 @@ func setup_mob_runtime() -> void:
 	mob_runtime.register_source(enemy_records,"enemy","enemy",false,Callable(self,"mob_tick_enemy"),Callable(),Callable(),Callable(),"core:legacy_enemy")
 	if is_instance_valid(hunting):
 		hunting.runtime=mob_runtime
-		mob_runtime.register_source(hunting.hunters,"hunter","hunter",true,Callable(hunting,"mob_tick"),Callable(hunting,"render_c05"),Callable(hunting,"threats"),Callable(hunting,"hurt"),"core:iz_avcisi",hunting)
+		mob_runtime.register_source(hunting.hunters,"hunter","hunter",true,Callable(hunting,"mob_tick"),Callable(hunting,"render_catalog"),Callable(hunting,"threats"),Callable(hunting,"hurt"),"",hunting)
 	for provider: Node in prey_groups:
 		provider.runtime=mob_runtime
-		mob_runtime.register_source(provider.animals,"herbivore","prey",true,Callable(provider,"mob_tick"),Callable(provider,"render"),Callable(),Callable(),provider.mob_species(),provider,provider.mob_group())
+		var species: String=provider.mob_species()
+		var entry: Dictionary=MobConfig.SPECIES[species]
+		mob_runtime.register_source(provider.animals,str(entry["profile"]),str(entry["category"]),true,Callable(provider,"mob_tick"),Callable(provider,"render"),Callable(),Callable(),species,provider,provider.mob_group())
 	mob_runtime.begin_step(0.0,player.position)
 
 # Legacy enemy keeps its existing combat authority and real-time windup.

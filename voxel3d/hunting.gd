@@ -260,9 +260,14 @@ func hurt(id: String,damage: float,attacker: Vector3) -> bool:
 		a["portions"]=2
 		if bool(a.get("c05",false)):
 			a["event_at"]=INF; a["serial"]=int(a["serial"])+1; a["anim_clip"]="death"; a["anim_until"]=INF
+		var species := C.instance_species(id,"surface")
+		if not species.is_empty() and C.SPECIES[species]["category"]=="hunter":
 			c05_removed[id]=true
-			var p := world.cell_at(body.position)
-			carcasses[id]={"cell":[p.x,p.y],"portions":2}
+			var portions := C.corpse_limit(id,"surface")
+			a["portions"]=portions
+			if portions>0:
+				var p := world.cell_at(body.position)
+				carcasses[id]={"cell":[p.x,p.y],"portions":portions}
 	elif bool(a.get("c05",false)):
 		a["event_at"]=INF; a["serial"]=int(a["serial"])+1; a["anim_clip"]="hit_left" if int(a["serial"])%2==0 else "hit_right"; a["anim_until"]=elapsed+0.8
 		a["recover_until"]=elapsed+3.0; a["pressure_since"]=-1.0; a["locked"]=""
@@ -461,9 +466,18 @@ func spawn_c05(removed: Dictionary,protected: Vector2i,slot: int=0,live_record: 
 		a["sated_until"]=elapsed+float(live_record["satiety"])
 	return true
 
+# One shared hunter source. New native hunters register a constructor
+# in the catalog and retain this common lifecycle/corpse authority.
+func spawn_catalog(species: String,removed: Dictionary,protected: Vector2i,slot: int,record: Dictionary={}) -> bool:
+	var entry: Dictionary=C.SPECIES.get(species,{})
+	if entry.get("category")!="hunter": return false
+	var method := str(entry.get("spawn_method",""))
+	if method.is_empty() or not has_method(method): return false
+	return bool(call(method,removed,protected,slot,record))
+
 func restore_live(id: String,record: Dictionary) -> bool:
-	if C.instance_species(id,"surface")!="core:iz_avcisi": return false
-	return spawn_c05(c05_removed,world.player_cell,int(id.get_slice(":",2)),record)
+	var species := C.instance_species(id,"surface")
+	return spawn_catalog(species,c05_removed,world.player_cell,int(id.get_slice(":",2)),record)
 
 func capture_live_record(id: String) -> Dictionary:
 	return C.capture_actor(id,hunters[id],"surface",Vector2i.ZERO,elapsed) if hunters.has(id) else {}
@@ -478,7 +492,8 @@ func save_live_records() -> Dictionary:
 func suspend_live(id: String) -> bool:
 	if not hunters.has(id): return false
 	var a: Dictionary=hunters[id]
-	if not bool(a.get("c05",false)) or elapsed<float(a["anim_until"]) or is_finite(float(a["event_at"])): return false
+	if bool(a.get("c05",false)) and (elapsed<float(a["anim_until"]) or is_finite(float(a["event_at"]))): return false
+	if int(a.get("token",-1))>=0: return false
 	if not Runtime.safe_to_suspend(world,a): return false
 	world.cancel_path("hunt:"+id)
 	return Runtime.detach_live(world,hunters,id)
@@ -616,10 +631,16 @@ func c05_move(a: Dictionary,dt: float) -> void:
 		a["edge_revision"]=world.nav_revision
 
 func render_c05(dt: float,alpha: float,paused: bool) -> void:
+	render_catalog(dt,alpha,paused)
+
+func render_catalog(dt: float,alpha: float,paused: bool) -> void:
 	if paused: return
 	for id: String in hunters:
 		var a: Dictionary=hunters[id]
 		if bool(a.get("c05",false)): render_c05_instance(id,a,dt,alpha)
+		else:
+			var draw: Callable=a.get("render_callback",Callable())
+			if draw.is_valid(): draw.call(id,a,dt,alpha)
 
 func render_c05_instance(id: String,a: Dictionary,dt: float,alpha: float) -> void:
 	var body: Node3D=a["body"]

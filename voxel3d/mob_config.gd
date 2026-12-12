@@ -111,8 +111,8 @@ const PRIORITY_STATES := ["alert","flee","retreat","defend","hit","chase","inter
 # ecological carrying capacities. Preserve existing V3/V4 save IDs.
 const SPECIES := {
 	"core:woodland_deer": {"key":"woodland_deer","label":"Orman Geyiği","provider_script":"res://voxel3d/woodland_deer_population.gd","provider_name":"WoodlandDeerPopulation","seed_offset":202,"hunt_priority":1,"xp":15,"diet":"herbivore","temperament":"timid","social":true,"bravery":0.18,"speeds":{"walk":DEER_WALK,"trot":DEER_TROT,"run":DEER_RUN},"alert":DEER_ALERT,"panic":DEER_PANIC,"memory":DEER_MEMORY,"visual_script":"res://voxel3d/woodland_deer.gd","region":"surface","initial_slots":DEER_COUNT,"slot_limit":DEER_COUNT*2,"group_size":DEER_COUNT,"corpse_portions":2,"profile":"herbivore","category":"prey","health":DEER_HEALTH,"save_profile":"grazer","policy":"core:herd_herbivore"},
-	"core:kabuk_sirti": {"key":"kabuk_sirti","label":"Kabuk Sırtı","provider_script":"res://voxel3d/kabuk_sirti_population.gd","provider_name":"KabukSirtiPopulation","seed_offset":203,"hunt_priority":0,"xp":25,"diet":"herbivore","temperament":"defensive","social":true,"bravery":0.75,"habitat":"streamside","speeds":KABUK_SPEEDS,"alert":KABUK_ALERT,"panic":KABUK_PANIC,"memory":KABUK_MEMORY,"visual_script":"res://voxel3d/kabuk_sirti.gd","region":"surface","initial_slots":KABUK_COUNT,"slot_limit":KABUK_COUNT*2,"group_size":KABUK_COUNT,"corpse_portions":3,"profile":"herbivore","category":"prey","health":KABUK_HEALTH,"save_profile":"armored","policy":"core:defensive_herbivore"},
-	"core:iz_avcisi": {"key":"iz_avcisi","label":"İz Avcısı","diet":"carnivore","habitat":"deep_forest","speeds":{"walk":C05_WALK,"stalk":C05_STALK,"trot":C05_TROT,"run":C05_RUN},"sight":HUNT_SIGHT,"hearing":HUNT_HEARING,"smell":HUNT_SMELL,"visual_script":"res://voxel3d/iz_avcisi.gd","region":"surface","initial_slots":1,"slot_limit":2,"corpse_portions":2,"profile":"hunter","category":"hunter","health":C05_HEALTH,"save_profile":"hunter"},
+	"core:kabuk_sirti": {"key":"kabuk_sirti","label":"Kabuk Sırtı","provider_script":"res://voxel3d/kabuk_sirti_population.gd","provider_name":"KabukSirtiPopulation","seed_offset":203,"hunt_priority":0,"xp":25,"diet":"herbivore","temperament":"defensive","social":true,"bravery":0.75,"habitat":"streamside","speeds":KABUK_SPEEDS,"alert":KABUK_ALERT,"panic":KABUK_PANIC,"memory":KABUK_MEMORY,"visual_script":"res://voxel3d/kabuk_sirti.gd","region":"surface","initial_slots":KABUK_COUNT,"slot_limit":KABUK_COUNT*2,"group_size":KABUK_COUNT,"corpse_portions":3,"profile":"herbivore","category":"prey","health":KABUK_HEALTH,"save_profile":"armored","age_cycle":KABUK_AGES,"age_health":KABUK_AGE_HEALTH,"plate_count":14,"plate_health":KABUK_PLATE_HEALTH,"shared_home":true,"policy":"core:defensive_herbivore"},
+	"core:iz_avcisi": {"key":"iz_avcisi","label":"İz Avcısı","diet":"carnivore","habitat":"deep_forest","speeds":{"walk":C05_WALK,"stalk":C05_STALK,"trot":C05_TROT,"run":C05_RUN},"sight":HUNT_SIGHT,"hearing":HUNT_HEARING,"smell":HUNT_SMELL,"visual_script":"res://voxel3d/iz_avcisi.gd","region":"surface","initial_slots":1,"slot_limit":2,"corpse_portions":2,"profile":"hunter","category":"hunter","health":C05_HEALTH,"save_profile":"hunter","satiety_cap":HUNT_MEAL,"spawn_method":"spawn_c05"},
 	"core:legacy_enemy": {"key":"enemy","region":"","initial_slots":1,"corpse_portions":0,"profile":"enemy","category":"enemy","health":ENEMY_HEALTH,"save_profile":"legacy"}
 }
 
@@ -238,13 +238,17 @@ static func capture_actor(id: String,a: Dictionary,region: String,shared_home: V
 		"armored":
 			result.merge({"home":cell_data(shared_home),"age":str(a["age"]),"plates":Array(a["plates"])})
 		"hunter":
-			result["satiety"]=clampf(float(a.get("sated_until",0.0))-elapsed,0.0,HUNT_MEAL)
+			result["satiety"]=clampf(float(a.get("sated_until",0.0))-elapsed,0.0,float(entry["satiety_cap"]))
 	return result
 
 static func valid_live_record(id: String,record: Variant,region: String,counts: Dictionary) -> bool:
 	if not valid_live_id(id,region,counts) or not record is Dictionary or not valid_saved_cell(record.get("cell")): return false
 	var species := instance_species(id,region)
-	var entry: Dictionary=SPECIES[species]
+	return valid_profile_record(SPECIES[species],int(id.get_slice(":",2)),record)
+
+# Profile validation uses catalog parameters, not concrete species names.
+static func valid_profile_record(entry: Dictionary,slot: int,record: Dictionary) -> bool:
+	if not valid_saved_cell(record.get("cell")): return false
 	var maximum := float(entry["health"])
 	match entry["save_profile"]:
 		"grazer":
@@ -253,15 +257,17 @@ static func valid_live_record(id: String,record: Variant,region: String,counts: 
 				if not finite_between(record.get(key),0.0,1.0): return false
 		"armored":
 			if record.size()!=5 or not valid_saved_cell(record.get("home")): return false
-			var age: String=KABUK_AGES[posmod(int(id.get_slice(":",2)),KABUK_AGES.size())]
+			var cycle: Array=entry["age_cycle"]
+			if cycle.is_empty(): return false
+			var age: String=cycle[posmod(slot,cycle.size())]
 			if record.get("age")!=age: return false
-			maximum*=float(KABUK_AGE_HEALTH[age])
+			maximum*=float(entry["age_health"][age])
 			var plates: Variant=record.get("plates")
-			if not plates is Array or plates.size()!=14: return false
+			if not plates is Array or plates.size()!=int(entry["plate_count"]): return false
 			for value: Variant in plates:
-				if not finite_between(value,0.0,KABUK_PLATE_HEALTH): return false
+				if not finite_between(value,0.0,float(entry["plate_health"])): return false
 		"hunter":
-			if record.size()!=3 or not finite_between(record.get("satiety"),0.0,HUNT_MEAL): return false
+			if record.size()!=3 or not finite_between(record.get("satiety"),0.0,float(entry["satiety_cap"])): return false
 		"legacy":
 			if record.size()!=2 or not finite_between(record.get("health"),1.0,maximum) or floorf(float(record["health"]))!=float(record["health"]): return false
 		_: return false
@@ -270,11 +276,11 @@ static func valid_live_record(id: String,record: Variant,region: String,counts: 
 static func valid_mob_state(value: Variant,region: String,counts: Dictionary,removed: Dictionary) -> bool:
 	if not value is Dictionary or value.size()!=2 or value.get("version")!=1 or not value.get("actors") is Dictionary: return false
 	var actors: Dictionary=value["actors"]
-	if actors.size()>configured_corpse_capacity(region,counts)+1: return false
+	if actors.size()>configured_actor_capacity(region,counts): return false
 	var homes: Dictionary={}
 	for id: Variant in actors:
 		if not id is String or removed.has(id) or not valid_live_record(id,actors[id],region,counts): return false
-		if instance_species(id,region)=="core:kabuk_sirti":
+		if bool(SPECIES[instance_species(id,region)].get("shared_home",false)):
 			var group := instance_group(id,region)
 			var home: Array=actors[id]["home"]
 			if homes.has(group) and homes[group]!=home: return false
@@ -290,3 +296,18 @@ static func prey_species(region: String) -> Array[String]:
 		var entry: Dictionary=SPECIES[id]
 		if entry["region"]==region and entry["category"]=="prey" and entry.has("provider_script"): result.append(id)
 	return result
+
+static func hunter_species(region: String) -> Array[String]:
+	var result: Array[String]=[]
+	for id: String in SPECIES:
+		var entry: Dictionary=SPECIES[id]
+		if entry["region"]==region and entry["category"]=="hunter" and entry.has("spawn_method"): result.append(id)
+	return result
+
+static func configured_actor_capacity(region: String,counts: Dictionary) -> int:
+	var total := 0
+	for species: String in SPECIES:
+		var entry: Dictionary=SPECIES[species]
+		if entry["region"]==region or (species=="core:legacy_enemy" and region in ["surface","cave"]):
+			total+=configured_slots(species,counts)
+	return total

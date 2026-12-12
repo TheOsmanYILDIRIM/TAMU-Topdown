@@ -456,7 +456,11 @@ func signal_threat(at: Vector3,radius: float=C.INTERACTION_RADIUS) -> void:
 func population_count(species: String,alive_only: bool=true) -> int:
 	var count := 0
 	for id: String in records:
-		if profiles[id].get("species","")!=species: continue
+		var registered: String=profiles[id].get("species","")
+		if registered.is_empty():
+			var body: Variant=records[id].get("body")
+			if is_instance_valid(body): registered=str(body.get_meta("species_id",""))
+		if registered!=species: continue
 		if alive_only and float(records[id].get("health",0.0))<=0.0: continue
 		count+=1
 	return count
@@ -470,9 +474,11 @@ func contains_id(id: String) -> bool:
 
 func source_for(id: String,region: String) -> Dictionary:
 	var species := C.instance_species(id,region)
+	if species.is_empty(): return {}
 	var group := C.instance_group(id,region)
 	for source: Dictionary in sources:
 		if source["species"]==species and source["group"]==group: return source
+		if source["species"]=="" and source["group"]==group and source["category"]==C.SPECIES[species]["category"] and is_instance_valid(source.get("owner")): return source
 	return {}
 
 func activate_record(id: String,record: Dictionary,region: String,counts: Dictionary,removed: Dictionary) -> bool:

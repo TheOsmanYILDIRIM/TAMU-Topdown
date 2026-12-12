@@ -446,6 +446,7 @@ func verify_v4(scene: PackedScene) -> void:
 			game.state()["mob_counts"]={"core:iz_avcisi":2}
 			var second: String=game.spawn_mob("core:iz_avcisi",second_record)
 			check(second=="surface:iz_avcisi:1" and game.hunting.hunters.has(second),"central spawn allocates next configured stable ID")
+			check(game.mob_runtime.population_count("core:iz_avcisi")==2,"shared hunter source counts actual species")
 			check(game.spawn_mob("core:iz_avcisi",second_record).is_empty(),"central spawn respects species capacity")
 			var extra_saved: Dictionary=game.snapshot()
 			check(game.restore(extra_saved)==OK and game.hunting.hunters.has(second) and game.hunting.capture_live_record(second)==second_record,"second predator survives actual save restore")

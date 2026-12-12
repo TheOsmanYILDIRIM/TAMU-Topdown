@@ -54,6 +54,14 @@ func run() -> void:
 	invalid_state=live_state.duplicate(true); invalid_state["actors"][live_id]["cell"]=[4.5,5]
 	check(not C.valid_mob_state(invalid_state,"surface",{},{}),"fractional saved cell rejected")
 	check(C.prey_species("surface")==["core:woodland_deer","core:kabuk_sirti"] and C.prey_species("cave").is_empty(),"catalog drives region provider construction")
+	check(C.hunter_species("surface")==["core:iz_avcisi"] and C.hunter_species("cave").is_empty(),"catalog drives hunter construction")
+	check(C.configured_actor_capacity("surface",counts)==10 and C.configured_actor_capacity("cave",{})==1,"live capacity includes non-carcass actors")
+	# Synthetic new species definition: independent plate count, age and HP.
+	var fixture_definition := {"health":60.0,"save_profile":"armored","age_cycle":["adult","juvenile"],"age_health":{"adult":1.0,"juvenile":0.5},"plate_count":2,"plate_health":8.0}
+	var fixture_record := {"cell":[2,3],"home":[0,1],"health":25.0,"age":"juvenile","plates":[3.0,8.0]}
+	check(C.valid_profile_record(fixture_definition,1,fixture_record),"new species reuses catalog-driven save profile")
+	fixture_record["plates"]=[3.0,9.0]
+	check(not C.valid_profile_record(fixture_definition,1,fixture_record),"new species own armor bound enforced")
 	var custom := R.new()
 	var fixture_actors := {"test:species:0":actor(Vector3.ZERO,Vector2i.ZERO)}
 	custom.register_source(fixture_actors,"herbivore","prey",true,Callable(),Callable(),Callable(),Callable(),"test:species")
