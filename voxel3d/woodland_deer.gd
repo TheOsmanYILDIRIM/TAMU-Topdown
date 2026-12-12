@@ -171,19 +171,24 @@ func terrain_root_y(at: Vector3,previous_y: float,dt: float,floor_at: Callable) 
 
 # Candidate explicit ledge gait. Use the exact hoof extents and existing
 # IK chains, pitch the torso around its authored pivot, then lower the
-# body by 4 cm for reach. No modification of source mesh or flat gait.
+# body by 3 cm for reach. No modification of source mesh or flat gait.
 func ledge_pose(at: Vector3,origin: Vector3,yaw: float,floor_at: Callable) -> void:
 	heading=yaw; rotation.y=yaw
 	var basis := Basis(Vector3.UP,yaw)
 	var progress := (basis.inverse()*(at-origin)).z
 	var contacts: Array[Vector4]=[]
 	for i: int in range(4):
-		contacts.append(Step.contact(progress,rest_foot(i)*UNIT,i%2,origin,basis,0.05,0.075,floor_at))
+		contacts.append(Step.contact(progress,rest_foot(i)*UNIT,i%2,origin,basis,0.05,0.075,floor_at,Step.STRIDE,0.04))
 	var front := (contacts[0].w+contacts[1].w)*0.5
 	var rear := (contacts[2].w+contacts[3].w)*0.5
-	var pitch := -atan2(front-rear,0.55)
-	var lift := ((front+rear)*0.5-at.y-0.04)/UNIT
-	fk({1:Vector3(pitch,0,0)},lift)
+	# Account for load transfer between the two sides as well as the
+	# fore/rear height difference. Avoid over-folding the short foreleg.
+	var left := (contacts[0].w+contacts[2].w)*0.5
+	var right := (contacts[1].w+contacts[3].w)*0.5
+	var pitch := -atan2(front-rear,0.55)*1.3
+	var roll := clampf(atan2(right-left,0.25),-0.06,0.06)
+	var lift := ((front+rear)*0.5-at.y-0.03)/UNIT
+	fk({1:Vector3(pitch,0,roll)},lift)
 	reach_error=0.0
 	for i: int in range(4):
 		var point := Vector3(contacts[i].x,contacts[i].y,contacts[i].z)

@@ -138,6 +138,8 @@ Kabul: eski gameplay/save korunur; kayıt ve nüfus işlemleri merkezi; sabit t�
 
 **CI düzeltmesi:** `4d07f66` [48984869069](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48984869069) GDScript global `ease` isim çakışması nedeniyle import başarısız. Yardımcı fonksiyon `contact_ease` olarak değiştirildi; kalite kapıları aynen korundu. Yeniden CI doğrulaması gerekli.
 
+**Kontrollü adım ölçümü / düzeltme:** `5057683` [48985188602](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48985188602) derleme başarılı, strict geyik testi başarısız: gömülme <0.00000006 m (önceki 0.180 m'den iyileşme), fakat reach 0.02545 m. 5 mm kapısı değiştirilmedi. Gerçek bacak boylarıyla iki yönlü analitik tarama, ön/arka pitch ve küçük yan roll, 3 cm crouch, stagger 0.04 ile sıfır öngörülen reach aşımı; yeni Godot doğrulaması gerekli. Diğer adaylar ve video bu hata nedeniyle henüz çalışmadı.
+
 Kabul: mevcut animasyon ve düz zemin kalitesi gerilemez; geçersiz hücreye giriş olmaz; kullanıcı onaylı yeni arazi hareketi.
 
 ## 4. Doğal ekosistem ve yaşam döngüsü

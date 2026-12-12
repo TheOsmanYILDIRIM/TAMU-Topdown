@@ -19,11 +19,11 @@ static func support(point: Vector3,basis: Basis,half_width: float,half_length: f
 # x/y/z = desired sole centre, w = interpolated load height for body pitch.
 # A crossing foot rises before translating and lowers only after its entire
 # footprint clears the riser. Endpoints remain fixed throughout stance.
-static func contact(progress: float,offset: Vector3,side: int,origin: Vector3,basis: Basis,half_width: float,half_length: float,floor_at: Callable,stride: float=STRIDE) -> Vector4:
+static func contact(progress: float,offset: Vector3,side: int,origin: Vector3,basis: Basis,half_width: float,half_length: float,floor_at: Callable,stride: float=STRIDE,stagger: float=0.08) -> Vector4:
 	var phase := (progress+offset.z+stride*0.5)/stride
 	var n := floorf(phase)
 	var u := phase-n
-	var start := (1.0-SWING)*0.5+(0.08 if side==1 else -0.08)
+	var start := (1.0-SWING)*0.5+(stagger if side==1 else -stagger)
 	var f := contact_ease((u-start)/SWING)
 	var z := n*stride-stride*0.5
 	var a := origin+basis*Vector3(offset.x,0,z)
