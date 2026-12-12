@@ -2,7 +2,7 @@
 
 - Dal: `experiment/voxel-3d`
 - Başlangıç: 2026-12-12
-- Durum: Aşama 1 — ön kaynak taraması kaydedildi; ayrıntılı inceleme açık.
+- Durum: Aşama 1 — kaynak incelemesi ve yaklaşım seçimi tamamlandı; Godot/Android uygulama testleri ilgili aşamalarda.
 - Mevcut kanonik proje görevi: `tamu-topdown-bootstrap`. Bu dosya geliştirme kontrol listesi; ayrı Beyin görevi değildir.
 - Son güncelleme: 2026-12-12
 
@@ -19,10 +19,10 @@
 ## 1. Hazır sistemleri araştırma ve seçme — İLK İŞ
 
 - [x] Sohbetteki ön aday listesi.
-- [ ] Adayların gerçek repo/commit, lisans ve ilgili kaynak dosyalarını doğrula.
-- [ ] Her ihtiyaç için kullanıma hazır kod, uyarlanacak algoritma ve yalnız mimari referansı ayrı değerlendir.
-- [ ] Godot 4/Compatibility/Android, bağımlılık, bellek ve işlem maliyeti, mevcut MobRuntime/HPA/save uyumu açısından adayları ele.
-- [ ] Her ihtiyaç için seçilen yaklaşımı ve reddedilen alternatifin gerekçesini bu dosyaya kaydet. Kod veya asset alımından önce lisans/atıf koşullarını doğrula; belirsiz lisanslı kodu kopyalama.
+- [x] 11 dış adayın gerçek commit, lisans ve ilgili kaynak dosyaları doğrulandı; Godot API incelendi. Engine of Ecosystem erişim/lisans doğrulanamadığı için elendi.
+- [x] Hazır kod, uyarlanacak algoritma ve mimari referans ayrı değerlendirildi.
+- [x] Godot 4/Compatibility/Android, bağımlılık ve mevcut MobRuntime/HPA/save uyumu açısından statik eleme yapıldı; gerçek bellek/işlem ölçümü aşama 6–7.
+- [x] Her ihtiyaç için seçilen yaklaşım ve reddedilen alternatifin gerekçesi aşağıda kayıtlı. Kod veya asset alımından önce lisans/atıf koşullarını doğrula; belirsiz lisanslı kodu kopyalama.
 
 Aşağıdaki bağlantılar önceki araştırmanın adaylarıdır; henüz sabit commit, lisans, gerçek kaynak kodu ve mobil uyumluluk düzeyinde kabul edilmiş değildir. Bu aşamada hiçbir dış paket eklenmedi.
 
@@ -45,6 +45,39 @@ Aşağıdaki bağlantılar önceki araştırmanın adaylarıdır; henüz sabit c
 İlk derin inceleme önceliği Lithium, TerraFirmaCraft, Untamed Wilds; sonra Animalia/Creatura, Veloren/RTSim, Cataclysm, dört ayaklı hareket, havuz ve GECS. Java/Lua/Rust/C++ sistemlerini körlemesine taşımak yerine düşük maliyetli yöntemleri GDScript'e uyarlamak hedeflenir.
 
 Araştırma kaydı (her aday için doldur): kaynak URL + sabit commit/tag; lisans/atıf; dosya/sınıf; incelenen mekanizma; bağımlılık ve maliyet; doğrudan al / uyarla / referans / reddet; karar gerekçesi; küçük doğrulama prototipi ve sonucu. Ön tarama = kod incelemesi veya entegrasyon onayı değildir.
+
+
+### Aşama 1 — doğrulanmış kaynak incelemesi ve seçim (2026-12-12)
+
+Başlangıç HEAD `908f1ac0893e55447e6a3bd8bedefea33257fc08`. MobRuntime blob `73fd2a9ccc61d1f15fcded80c63cbef0879e1e12`, mob_config blob `e72b45b781b281b1569effe6baec0b5c9a61248a`: authoritative kayıt referansları, PackedArray zamanlama, 8 m bucket, group/threat cache, 4 karar/tick, 16 poz/frame, 1 rota isteği/tick ve 2 worker zaten mevcut; korunur.
+
+| Kaynak / sabit commit | Lisans (dosyadan okundu) | Gerçek kaynak ve mekanizma | Karar, maliyet ve uyum |
+|---|---|---|---|
+| [TerraFirmaCraft @ 8dbb10c](https://github.com/TerraFirmaCraft/TerraFirmaCraft/tree/8dbb10c75b783e54e988e5e3449f299912f31e6a) | EUPL-1.2; LICENSE.txt | [Kaynak](https://github.com/TerraFirmaCraft/TerraFirmaCraft/blob/8dbb10c75b783e54e988e5e3449f299912f31e6a/src/main/java/net/dries007/tfc/config/animals/MammalConfig.java): Gebelik süresi/yavru sayısı config; Mammal.java gebelik zamanı; PackPredatorAi.java lider algısı, alarm, yetişkin takibi. | Özgün GDScript tür tanımı ve mutlak oyun zamanı olayları; Java/Minecraft brain, NBT alınmaz. |
+| [Lithium @ f39020c](https://github.com/CaffeineMC/lithium/tree/f39020c03c35f919b0b35b142538466c02619a49) | LGPL-3.0; LICENSE.md | [Kaynak](https://github.com/CaffeineMC/lithium/blob/f39020c03c35f919b0b35b142538466c02619a49/common/src/main/java/net/caffeinemc/mods/lithium/mixin/ai/task/memory_changes/BehaviorMixin.java): Bellek değişim sayacıyla koşul sonucu cache; SectionedEntityMovementTracker.java değişmeyen bölüm kontrolü. | Mimari referans: hücre/tehdit/engel revision ve yerel cache; Java mixin/FastUtil reddedildi, mevcut indeks korunur. |
+| [Untamed Wilds @ 0168fdb](https://github.com/RayTrace082/untamedwilds/tree/0168fdbbf7a8a5ba4b6ee485c5794d087cf26a66) | GPL-3.0; LICENSE.md | [Kaynak](https://github.com/RayTrace082/untamedwilds/blob/0168fdbbf7a8a5ba4b6ee485c5794d087cf26a66/src/main/java/untamedwilds/entity/ai/target/HuntMobTarget.java): Açlık, yaş, can ve hedef geçerliliğiyle av kapısı; ProtectChildrenTarget.java yavru yakınındaki tehdit, SmartAvoidGoal.java uzaklaşma. CurseForge resmi kaynak bağlantısı doğrulandı; incelenen master güncel release iddiası değil. | Özgün TAMU koruyucu/yavru ayrışması, tek geçişte yerel av seçimi, süre sınırı. Forge/Citadel, her moba tarama/rota ve GPL kodu alınmaz. |
+| [Animalia @ 5895f40](https://github.com/ElCeejo/animalia/tree/5895f403fd43a9464e06b3675af3495f50565a3f) | MIT; LICENSE (ElCeejo 2022) | [Kaynak](https://github.com/ElCeejo/animalia/blob/5895f403fd43a9464e06b3675af3495f50565a3f/mobs/reindeer.lua): Tür, hitbox, hız, animasyon, sürü/otlama bayrağı, utility listesi; api/mob_ai.lua sürü merkezi ve hareket. | Tür verisi + az durumlu profil; sürü merkezi grup başına. Lua/Minetest/Creatura per-entity döngüsü yok. |
+| [Creatura @ 4eb507c](https://github.com/ElCeejo/creatura/tree/4eb507cf2433f0787691f560842deea79a1666f4) | MIT; LICENSE (ElCeejo 2022) | [Kaynak](https://github.com/ElCeejo/creatura/blob/4eb507cf2433f0787691f560842deea79a1666f4/mob_meta.lua): Hareket, dönüş, hasar/iyileşme, güvenli konum ve animasyon API. | Provider ortak arayüzü ve arazi doğrulama; Lua motoru, ikinci HP veya ayrı nav alınmaz. |
+| [Veloren RTSim @ 07f35ca](https://github.com/veloren/veloren/tree/07f35cafed15fbde2e313130aa97eeb37f5967d5) | GPL-3.0; LICENSE | [Kaynak](https://github.com/veloren/veloren/blob/07f35cafed15fbde2e313130aa97eeb37f5967d5/rtsim/src/rule/simulate_npcs.rs): Tick event, Loaded ayrımı, hareket ve nüfus üyeliği. | Mimari referans: tam/seyrek/bölgesel temsil, tek kimlik ve elapsed-time; Rust dünya altyapısı ve GPL kodu yok. |
+| [Cataclysm DDA @ 8b6e9e3](https://github.com/CleverRaven/Cataclysm-DDA/tree/8b6e9e358182718fdff94537f35c56cc32fd41ad) | CC BY-SA 3.0; LICENSE.txt (ayrı font lisansları) | [Kaynak](https://github.com/CleverRaven/Cataclysm-DDA/blob/8b6e9e358182718fdff94537f35c56cc32fd41ad/src/mongroup.h): MonsterGroup tanımı ile mongroup örneği ayrı; uzak grubu boşalt/yeniden etkinleştir, population. | Grup üyeliği ve birey kaydı ayrı; kimlik, HP, yaş, leş korunur. C++ ve lisanslı kod yok. |
+| [Quadruped IK @ 30cf8b9](https://github.com/TheBogdichHD/procedural-animation-godot/tree/30cf8b96274970e76cce893edf398e2c0e4ab150) | MIT; LICENSE (TheBogdichHD 2025) | [Kaynak](https://github.com/TheBogdichHD/procedural-animation-godot/blob/30cf8b96274970e76cce893edf398e2c0e4ab150/components/gait_controller.gd): Çapraz pati çiftleri ve adım tamamlanma; step_ray.gd zemin temas noktası/normal. LibIK bağımlılığı. | Yakın mesafe terrain IK teknik referansı; onaylı rig korunur, her mob process/await döngüsü ve LibIK alınmaz. Android doğrulanmadı. |
+| [GD Object Pool @ ae012b9](https://github.com/aviorstudio/gd-object-pool/tree/ae012b927bc3276e100ffcefa517f9cfc778825e) | MIT; LICENSE (Avior Studio 2026) | [Kaynak](https://github.com/aviorstudio/gd-object-pool/blob/ae012b927bc3276e100ffcefa517f9cfc778825e/addon/src/object_pool_module.gd): GDScript türüne göre anahtar, boyut sınırı, reset contract, sayaçlar. | Hazır kod adayı: aşama 6'da basit bounded LIFO ile A/B; şimdilik kurulmaz. Kimlik/HP/save ayrı, rig reset ve duplicate-return testi şart. |
+| [Godot Object Pool @ f56435f](https://github.com/godot-addons/godot-object-pool/tree/f56435f119754367b06cfeaea99d557d9b2c63d9) | MIT; LICENSE (rgrams 2016) | [Kaynak](https://github.com/godot-addons/godot-object-pool/blob/f56435f119754367b06cfeaea99d557d9b2c63d9/addons/godot-object-pool/pool.gd): Alive/dead dictionary-array; eski setget, scene.instance(), set_pause_mode. | Reddedildi: doğrudan Godot 4 uyumsuz, migration ve ön tahsis gereksiz. |
+| [GECS @ 8d2d2b2](https://github.com/csprance/gecs/tree/8d2d2b2ddc21b2825712e17419192cedca3d4dd3) | CC0-1.0; addons/gecs/LICENSE | [Kaynak](https://github.com/csprance/gecs/blob/8d2d2b2ddc21b2825712e17419192cedca3d4dd3/addons/gecs/ecs/world.gd): Archetype sorgu cache, cache_version, component/entity indeksleri. | Registry/cache invalidation referansı; tam ECS, ağ/debug altyapısı, çift kayıt yok. |
+| [Engine of Ecosystem](https://github.com/plasticlife-art/animals) | Doğrulanamadı | Kamu README: Godot 4.6, 2D deterministic tick, grid, sürü ve telemetry. Connector repo/tree erişimi başarısız, sabit commit/kod/lisans kanıtı yok. | Elendi; README düzeyinde fikir dışında kullanım yok. 2D demo mevcut 3D runtime yerine geçmez. |
+| [Godot Performance API 4.6 belge](https://docs.godotengine.org/en/4.6/classes/class_performance.html) | Yerleşik API; dış kod alınmıyor | add_custom_monitor, get_custom_monitor, FPS/bellek/draw-call göstergeleri. | Doğrudan yerleşik özellik; debug/profiling açıkken toplu sayaç. 4.7.2/Android testi aşama 7. |
+
+**Seçilen yaklaşım:**
+- A2: Animalia/Creatura veri+provider ve TFC zaman tabanlı biyoloji; stable species/individual/group ID, tek kayıt/save, mevcut biyoloji kanonu. GECS kurulmaz.
+- A3: mevcut HPA, geçerli hücre ve ortak hareket profili; yakın terrain/pati örnekleme, uzak basit hareket. Onaylı rig ve animasyon korunur.
+- A4: tek av/leş otoritesi; yerel tehdit → koruyucu/yavru kapısı → açsa uygun yerel hedef → zaman sınırı/geri çekilme. Ölü/ayrılmış birey savunma üyeliğinden çıkar, leş tüketimi atomik. Doğum mutlak oyun zamanı ve habitat kapasitesiyle sınırlı.
+- A5: sakin etkileşim dışı gruplara Veloren/Cataclysm esinli proxy; birey ID/HP/yaş korunur. Tehdit yaklaşınca kotayla etkinleştir, yasal hareketi doğrula; uzak savaş/ölüm uydurma yok.
+- A6: Lithium benzeri değişiklik revision'ları yalnız ölçülen tarama darboğazında. Avior MIT havuzu, yerel bounded LIFO karşısında ölçüm adayı; kazanım yoksa paket yok. Havuz görsel/çarpışma, authoritative kayıt değil.
+- A7: Godot monitor ve mevcut sayaçlar; aynı seed/kamera, 25–500 senaryo, fiziksel cihaz. Dış ECS veya animasyonlu impostor yok.
+
+**Bağımsız sentetik yöntem kontrolü:** Code Mode JavaScript; oyun kodu veya FPS benchmark değil. 500 aktör, 25×20 grid 4 m aralık, 8 m bucket/yarıçap: brute-force ve 3×3 komşu bucket sonuçları her aktör için eşit, 250000 vs 15792 aday karşılaştırması (bu düzende 15.83× daha az). 120 tick/2 revision değişikliği → 3 koşul hesabı. 30 ayrı ID/HP/yaş, 20×0.2 s ortak grup saati → 4 s ve kayıtlar birebir korundu. Dört av kapısı (aç+korunan, aç+ayrılmış, tok, ölü) geçti. Kapasite 10, nüfus 9, b1/b1/b2 doğum olayları → tek doğum, nüfus 10. Bunlar yöntem fixture'ları; upstream paket, gerçek Godot, arazi, IK, havuz veya Android performans testi değildir. Havuz/IK prototipleri ilgili aşamada kaynak alınmadan önce.
+
+**Teslim sınırı:** Dış kod/asset/addon/bağımlılık eklenmedi. EUPL/LGPL/GPL/CC BY-SA yalnız fikir/mimari referansı, MIT/CC0 kaynak aktarılırsa ilgili lisans ve atıf korunacak. Sadece yaşayan plan değişti, runtime/test/APK yok, CI tetiklenmesi talep edilmedi. Aşama 1 araştırma ve yaklaşım seçimi tamamlandı; sıradaki aşama 2 provider/ID/save envanteri. Kanonik görev revizyon 39 okundu; tam vault snapshot/DirectSync write-back doğrulanmadığından Beyin güncellenmedi, yeni görev açılmadı.
 
 ## 2. Merkezi tür ve nüfus kayıt sistemi
 
@@ -128,3 +161,4 @@ Bu dosya tek yaşayan uygulama planıdır. Her ilgili çalışma oturumunun baş
 |---|---|---|---|
 | 2026-12-12 | ECS-Lite V2 başlangıç doğrulaması | Godot ve Android paket başarılı, b454675 / 48970371374; fiziksel cihaz açık | Hazır sistem incelemesi |
 | 2026-12-12 | Aşama 1 ön liste ve yol haritası | Adaylar kayıtlı; kod/lisans seçimi henüz açık | Aday repo ve kaynak dosyalarını doğrula, karşılaştır, seç |
+| 2026-12-12 | Aşama 1 kaynak/karar incelemesi | 11 sabit kaynak/lisans, 1 Godot API, 1 elenen aday; 5 sentetik yöntem kontrolü; dış kod yok | Aşama 2: provider/ID/save envanteri ve merkezi registry |
