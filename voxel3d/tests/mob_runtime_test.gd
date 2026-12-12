@@ -57,6 +57,8 @@ class StepWorld extends World:
 		return 9 if C.S.nav_from_voxel(p).x>=riser_cell else 8
 	func wet_voxel(_p: Vector2i) -> bool:
 		return false
+	func lava_voxel(_p: Vector2i) -> bool:
+		return false
 	func can_travel(p: Vector2i,q: Vector2i) -> bool:
 		return inside(p) and inside(q) and not occupied.has(q) and maxi(absi(p.x-q.x),absi(p.y-q.y))==1 and absi(height_at(p)-height_at(q))<=1
 

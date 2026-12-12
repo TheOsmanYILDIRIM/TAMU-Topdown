@@ -594,9 +594,9 @@ func c05_choose_edge(a: Dictionary) -> Vector2i:
 		var macro := runtime.traversal_option(world,cell,d,"core:iz_avcisi",id) if runtime!=null and runtime.initialized else cell
 		var route_distance := float(q.distance_squared_to(goal))
 		if macro!=cell:
-			var projection := (goal-cell).dot(d)
+			var projection := (goal.x-cell.x)*d.x+(goal.y-cell.y)*d.y
 			if projection>=int(C.movement_profile("core:iz_avcisi")["step_lead"]):
-				var along := clampi(projection,1,(macro-cell).dot(d))
+				var along := clampi(projection,1,(macro.x-cell.x)*d.x+(macro.y-cell.y)*d.y)
 				var nearest := cell+d*along
 				var approach := float(nearest.distance_squared_to(goal))
 				if approach<route_distance: q=macro; route_distance=approach
