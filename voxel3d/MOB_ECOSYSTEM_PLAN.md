@@ -148,6 +148,8 @@ Kabul: eski gameplay/save korunur; kayıt ve nüfus işlemleri merkezi; sabit t�
 
 **Normal gait doğrulama:** Ayrı headless ölçüm aynı video fixture'ını gerçek geyik toynak köşeleri, C05 rigid paw vertex'leri ve Kabuk GPU atlasından gerçek sole vertex'leri ile 9 senaryoda yürütür. Hız kaybı 0.001 m/s üstü veya sonlu olmayan pose hata sayılır. 5 mm geometri kalite bilgisi ayrıca loglanır; aday bu sınırı geçmeden oyun profilini açmayacağız. Ölçüm kodu yalnız test/preview, üretim hesabı değildir. Eski yavaş adımın 5 mm strict kapısı kaldırılmadı. Yeni CI açık.
 
+**Normal gait ara doğrulama:** `4826633` duplicate fixture değişkeni nedeniyle import hatası verdi; `8897546` [48987005901](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48987005901) gerçek Godot import/headless başarılı. İki riser koridoru, cache hit ve 360 yükseklik örneğinde ek terrain/navigation sorgusu sıfır, edit ile geçersiz kılma fixture'ları geçti. [Yeni video artifact](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48987005901/artifacts/16622670307) indirildi, ZIP ve MP4 640×360/30 FPS/810 kare/27 saniye doğrulandı. Örnek karelerde hızlı geçişte özellikle inişte ayakların havada fazla kalabildiği görülüyor; görsel kabul değildir. `9460e15` [48987183953](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48987183953) gerçek vertex temas ölçümü ve Android CI henüz açık. Canlı geçiş etkinleştirilmedi; fiziksel cihaz/Beyin senkronizasyonu açık.
+
 Kabul: mevcut animasyon ve düz zemin kalitesi gerilemez; geçersiz hücreye giriş olmaz; kullanıcı onaylı yeni arazi hareketi.
 
 ## 4. Doğal ekosistem ve yaşam döngüsü
