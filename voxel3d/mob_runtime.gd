@@ -44,6 +44,7 @@ var edge_cache: Dictionary = {}
 var flat_cache: Dictionary = {}
 var terrain_site_cache: Dictionary = {}
 var ledge_cache: Dictionary = {}
+var stride_cache: Dictionary = {}
 var granted: Dictionary = {}
 var render_granted: Dictionary = {}
 var cursor := 0
@@ -249,7 +250,7 @@ func sync_revision(world: Node) -> void:
 	if cache_revision!=int(world.nav_revision) or cache_object_revision!=int(world.object_revision):
 		cache_revision=int(world.nav_revision); cache_object_revision=int(world.object_revision)
 		edge_cache.clear(); flat_cache.clear()
-		terrain_site_cache.clear(); ledge_cache.clear()
+		terrain_site_cache.clear(); ledge_cache.clear(); stride_cache.clear()
 
 func travel(world: Node,a: Vector2i,b: Vector2i) -> bool:
 	sync_revision(world)
@@ -624,6 +625,59 @@ func probe_ledge_span(world: Node,a: Vector2i,b: Vector2i,radius: int) -> Dictio
 	origin.y=minf(start.y,finish.y)
 	var route: Array[Vector2i]=[a,b,b+direction]
 	return {"start":a-direction,"end":b+direction,"origin":origin,"yaw":atan2(float(direction.x),float(direction.y)),"route":route,"rise":h1-h0,"revision":world.nav_revision}
+
+# Optional normal-gait corridor. Bounded to 2 ascending OR descending
+# risers, never mixed, and a level approach/landing. Cache geometry only.
+# No changes to live species profiles until the rendered gait is accepted.
+func adaptive_span(world: Node,a: Vector2i,direction: Vector2i,species: String) -> Dictionary:
+	if absi(direction.x)+absi(direction.y)!=1: return {}
+	sync_revision(world)
+	var radius := int(C.movement_profile(species)["radius"])
+	var cap := 1 if radius>0 else 2
+	var key := Vector4i(a.x,a.y,direction.x,direction.y)
+	if not stride_cache.has(radius): stride_cache[radius]={}
+	var cache: Dictionary=stride_cache[radius]
+	if cache.has(key): return cache[key]
+	var span := probe_adaptive_span(world,a,direction,radius,cap)
+	if cache.size()>=256: cache.clear()
+	cache[key]=span
+	return span
+
+func probe_adaptive_span(world: Node,a: Vector2i,direction: Vector2i,radius: int,cap: int) -> Dictionary:
+	if not world.inside(a-direction) or not world.inside(a+direction): return {}
+	var base: int=world.height_at(a)
+	if int(world.height_at(a-direction))!=base: return {}
+	var side := Vector2i(-direction.y,direction.x)
+	var changes := PackedVector2Array()
+	var route: Array[Vector2i]=[]
+	var previous_height := base
+	var sign_of_rise := 0
+	var last := 0
+	for i: int in range(-1,cap+2):
+		var p := a+direction*i
+		if not world.inside(p): return {}
+		var h: int=world.height_at(p)
+		var delta := h-previous_height
+		if i>=1 and delta!=0:
+			if absi(delta)!=1 or changes.size()>=cap or (sign_of_rise!=0 and delta!=sign_of_rise): return {}
+			sign_of_rise=delta
+			changes.append(Vector2((float(i)-0.5)*C.S.NAV_M,float(delta)*C.S.VOXEL_M))
+		elif i==1: return {}
+		for lateral: int in range(-radius,radius+1):
+			var q := p+side*lateral
+			if not world.passable(q) or not world.dry(q) or world.reserved.has(q) or not flat(world,q) or int(world.height_at(q))!=h: return {}
+			if i>-1 and not travel(world,q-direction,q): return {}
+			if world.has_method("wet_voxel"):
+				var v := q*C.S.NAV_VOXELS
+				for z: int in range(C.S.NAV_VOXELS):
+					for x: int in range(C.S.NAV_VOXELS):
+						if world.wet_voxel(v+Vector2i(x,z)): return {}
+		if i>=0: route.append(p)
+		last=i
+		previous_height=h
+		if i>=2 and delta==0: break
+	if changes.is_empty() or last<=changes.size(): return {}
+	return {"start":a-direction,"end":a+direction*last,"origin":world.center(a),"forward":Vector3(direction.x,0,direction.y),"base_height":float(base)*C.S.VOXEL_M,"risers":changes,"route":route,"revision":world.nav_revision}
 
 # Check the live reservations separately from cached geometry. All cells
 # of a macro edge must be free before an actor can begin a traversal.

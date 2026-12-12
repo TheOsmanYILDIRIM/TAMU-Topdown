@@ -36,3 +36,61 @@ static func contact(progress: float,offset: Vector3,side: int,origin: Vector3,ba
 	elif f>0.75: point.y=lerpf(top,h,contact_ease((f-0.75)/0.25))
 	else: point.y=top
 	return Vector4(point.x,point.y,point.z,lerpf(g,h,f))
+
+# Lightweight normal-gait adaptation. Prepared only when a new terrain
+# corridor is selected. Sampling never calls terrain, physics or navigation.
+# At most two known risers. The authored gait is driven by actual distance.
+class AdaptiveGait extends RefCounted:
+	var origin := Vector3.ZERO
+	var forward := Vector3.FORWARD
+	var base_height := 0.0
+	var risers := PackedVector2Array()
+	var windows := PackedVector3Array()
+	var start := 0.0
+	var finish := 0.0
+	var arc := 0.0
+	var fast := false
+
+	func prepare(at: Vector3,heading: Vector3,height: float,changes: PackedVector2Array,speed: float,front: float,rear: float,air: bool) -> bool:
+		risers.clear(); windows.clear(); arc=0.0; fast=false
+		if changes.size()>2 or not is_finite(height) or speed<0.0 or front<=0.0 or rear<=0.0: return false
+		origin=at; forward=heading.normalized(); base_height=height
+		var previous := -INF
+		for change: Vector2 in changes:
+			if not change.is_finite() or change.x<=previous or absf(change.y)>0.201 or absf(change.y)<0.199: return false
+			previous=change.x
+		risers=changes.duplicate(); fast=air and speed>0.6
+		var pad := clampf(speed*0.18,0.08,0.38)
+		for change: Vector2 in risers:
+			var a := change.x-front-pad if change.y>0.0 else change.x+rear
+			var b := change.x-front if change.y>0.0 else change.x+rear+pad
+			if not fast:
+				a=change.x-front-pad*0.5; b=change.x+rear+pad*0.5
+			windows.append(Vector3(a,1.0/maxf(b-a,0.001),change.y))
+		if not risers.is_empty():
+			start=risers[0].x-front-pad
+			finish=risers[-1].x+rear+pad
+			arc=minf(0.075,speed*0.035) if fast else 0.0
+		return true
+
+	func progress(at: Vector3) -> float:
+		return (at-origin).dot(forward)
+
+	func floor_at(at: Vector3) -> float:
+		var p := progress(at); var h := base_height
+		for change: Vector2 in risers:
+			if p>=change.x: h+=change.y
+		return h
+
+	func crossing(p: float) -> bool:
+		return not risers.is_empty() and p>start and p<finish
+
+	func height_at(p: float) -> float:
+		var h := base_height
+		for w: Vector3 in windows:
+			var u := clampf((p-w.x)*w.y,0.0,1.0)
+			h+=w.z*u*u*(3.0-2.0*u)
+		if fast and crossing(p):
+			var u := (p-start)/(finish-start)
+			h+=arc*16.0*u*u*(1.0-u)*(1.0-u)
+		return h

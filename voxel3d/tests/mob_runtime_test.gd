@@ -1,6 +1,7 @@
 extends SceneTree
 const R = preload("res://voxel3d/mob_runtime.gd")
 const C = preload("res://voxel3d/mob_config.gd")
+const Step = preload("res://voxel3d/mob_step.gd")
 const DT := 1.0/60.0
 var failures := 0
 class FixtureWorld extends Node:
@@ -177,6 +178,27 @@ func run() -> void:
 	terrain.blocked[Vector2i(2,0)]=true; terrain.nav_revision+=1
 	check(terrain_runtime.ledge_span(terrain,origin,east,"core:woodland_deer").is_empty() and not terrain_runtime.ledge_span_clear(terrain,span,"core:woodland_deer",""),"edited exit invalidates cached macro edge")
 	terrain.blocked.clear(); terrain.heights.clear(); terrain.nav_revision+=1
+	terrain.heights[east]=1; terrain.heights[Vector2i(2,0)]=2; terrain.heights[Vector2i(3,0)]=2
+	var adaptive := terrain_runtime.adaptive_span(terrain,origin,east,"core:woodland_deer")
+	check(not adaptive.is_empty() and adaptive.get("risers",PackedVector2Array()).size()==2,"two consecutive risers and flat landing accepted")
+	var query_count := terrain.travel_calls+terrain.flat_calls
+	var cached := terrain_runtime.adaptive_span(terrain,origin,east,"core:woodland_deer")
+	check(cached==adaptive and terrain.travel_calls+terrain.flat_calls==query_count,"cached corridor performs no geometry queries")
+	if not adaptive.is_empty():
+		var gait := Step.AdaptiveGait.new()
+		check(gait.prepare(adaptive["origin"],adaptive["forward"],adaptive["base_height"],adaptive["risers"],C.DEER_RUN,0.5,0.45,true),"prepare bounded normal gait correction")
+		var last := gait.height_at(-1.0)
+		var finite := true
+		for frame: int in range(360):
+			var p := -1.0+float(frame)*C.DEER_RUN/60.0
+			var y := gait.height_at(p)
+			finite=finite and is_finite(y) and absf(y-last)<0.1
+			last=y
+		check(finite and absf(gait.height_at(10.0)-0.4)<0.0001 and absf(gait.height_at(-10.0))<0.0001,"continuous root curve reaches actual landing height")
+		check(terrain.travel_calls+terrain.flat_calls==query_count,"360 render samples: zero extra world/navigation queries")
+	terrain.wet[Vector2i(3,0)]=true; terrain.nav_revision+=1
+	check(terrain_runtime.adaptive_span(terrain,origin,east,"core:woodland_deer").is_empty(),"unsafe landing invalidates cached adaptation")
+	terrain.wet.clear(); terrain.heights.clear(); terrain.nav_revision+=1
 	var reservation_actor := actor(Vector3(1,0,0),east)
 	reservation_actor["body"].set_meta("species_id",&"core:kabuk_sirti")
 	reservation_actor["target"]=Vector2i(2,0)

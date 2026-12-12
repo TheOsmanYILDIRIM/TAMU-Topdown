@@ -67,13 +67,13 @@ jobs:
           grep -F 'O01_ACTION_FAILURES=0' "$RUNNER_TEMP/o01_action.log"
           if grep -E 'SCRIPT ERROR|Parse Error|FAIL:' "$RUNNER_TEMP/o01_action.log"; then exit 1; fi
           if grep -E 'SCRIPT ERROR|Parse Error|FAIL:' "$RUNNER_TEMP/smoke.log"; then exit 1; fi
-      - name: Capture candidate mob ledge poses
+      - name: Capture normal-gait terrain adaptation at actual game speeds
         run: |
           set -euo pipefail
           if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg; fi
           mkdir -p voxel-captures
           timeout 150 xvfb-run -a -s "-screen 0 640x360x24" godot --path . --resolution 640x360 --windowed --rendering-method gl_compatibility --audio-driver Dummy -s res://voxel3d/tests/mob_step_preview.gd 2>&1 | tee "$RUNNER_TEMP/mob_step_preview.log"
-          grep -F 'MOB_STEP_PREVIEW_FRAMES=600' "$RUNNER_TEMP/mob_step_preview.log"
+          grep -F 'MOB_STEP_PREVIEW_FRAMES=810' "$RUNNER_TEMP/mob_step_preview.log"
           if grep -E 'SCRIPT ERROR|Parse Error|SHADER ERROR|FAIL:' "$RUNNER_TEMP/mob_step_preview.log"; then exit 1; fi
           ffmpeg -hide_banner -loglevel error -framerate 30 -i "$RUNNER_TEMP/mob-step-frames/%04d.png" -c:v libx264 -crf 20 -pix_fmt yuv420p -movflags +faststart voxel-captures/mob-ledge-preview.mp4
           test -s voxel-captures/mob-ledge-preview.mp4
