@@ -203,6 +203,8 @@ Kabul: mevcut animasyon ve düz zemin kalitesi gerilemez; geçersiz hücreye gir
 
 Kabul: oyuncuya bağlı olmayan doğal yaşam; ölçülebilir düşük karar maliyeti; mevcut avlanma/leş kayıtlarında regresyon yok.
 
+**A4 iterasyon 3 gerçek kısa sonuç / iterasyon 4:** `5ab3b08` [49007805626](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/49007805626/job/150739424499) gerçek 7 gün (201600 adım, 60 Hz, 480 s/gün, seed 20261205): geyik 2→4 (2 doğum, 0 ölüm, 0 HP düşüşü, tepe kaçış 2.70 m/s, 100 kaçış örneğinin 21'i hedef=hücre), Kabuk Sırtı 5→6 (1 doğum, 0 ölüm), İz Avcısı 1→0 (ilk gün çatışma); 2 leş porsiyonu çürüdü, tüketim 0. 0 invariant hatası, peak 4 karar, 0 nav worker; 65 günlük iki iş henüz çalışıyor. Kod incelemesinde eski flank mesafesi sqrt(1.6²+1.15²)=1.97 m, Kabuk Sırtı savunma menzili 2.05 m; orta noktaya yönelme de avcıyı savunma alanına sokabiliyor. İterasyon 4: yetişkin Kabuk Sırtı'na 3.0 m güvenlik payı, yakınsa mevcut yerel snapshot üzerinden saldırıyı iptal edip 5.05 m uzaklaşma hedefi; zırhlı koruyucuya uzaktan flank ve araya girme yok, geri çekilme mevcut gallop hızında. Kabuk Sırtı hasarı/HP ve geyik hızları değiştirilmedi. Yeni kontrollü gerçek-provider kontrolleri eklendi; yeni sonuç henüz doğrulanmadı. Beyin görev revizyon 39 salt okunur doğrulandı; tam DirectSync snapshot yok, Beyin yazılmadı.
+
 ## 5. Bölgesel simülasyon
 
 Öncelik: yüksek. Bağımlılık: 2–4. Referans: Veloren RTSim, Cataclysm DDA.

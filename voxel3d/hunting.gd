@@ -210,7 +210,19 @@ func plan(id: String,live: Dictionary,pack_targets: Dictionary,player_at: Vector
 	var a: Dictionary=hunters[id]
 	if float(a["health"])<=0.0 or not is_instance_valid(a["body"]): return
 	var at: Vector3=a["body"].position
-	if bool(a.get("c05",false)) and (elapsed<float(a["anim_until"]) or elapsed<float(a["recover_until"])): return
+	if bool(a.get("c05",false)):
+		# A defensive adult is dangerous even when the intended prey is a calf.
+		# Reuse the existing local snapshot and decision grant; no new scan per frame.
+		var danger_id := C05Tactics.close_armored(at,live)
+		if not danger_id.is_empty():
+			var danger: Node3D=live[danger_id]["body"]
+			var previous_target := str(a["locked"])
+			if not previous_target.is_empty():
+				a["avoid_target"]=previous_target; a["avoid_until"]=elapsed+45.0
+			a["locked"]=""; a["pressure_since"]=-1.0; a.erase("pursuit_since")
+			a["event_at"]=INF; a["recover_until"]=maxf(float(a["recover_until"]),elapsed+C05Tactics.RECOVERY)
+			c05_order(a,"withdraw","",away(at,danger.position,C.C05_ARMOR_RETREAT)); return
+		if elapsed<float(a["anim_until"]) or elapsed<float(a["recover_until"]): return
 	if float(a["sated_until"])>elapsed:
 		var nearby := nearest_carcass(at)
 		if not nearby.is_empty() and at.distance_to(corpse_at(nearby))<3.0: order(a,"sated","",away(at,corpse_at(nearby),3.0))
@@ -289,7 +301,7 @@ func hurt(id: String,damage: float,attacker: Vector3) -> bool:
 	elif bool(a.get("c05",false)):
 		a["event_at"]=INF; a["serial"]=int(a["serial"])+1; a["anim_clip"]="hit_left" if int(a["serial"])%2==0 else "hit_right"; a["anim_until"]=elapsed+0.8
 		a["recover_until"]=elapsed+3.0; a["pressure_since"]=-1.0; a["locked"]=""
-		c05_order(a,"withdraw","",away(a["body"].position,attacker,3.0))
+		c05_order(a,"withdraw","",away(a["body"].position,attacker,C.C05_ARMOR_RETREAT))
 	return true
 
 func expire_life(id: String) -> bool:
@@ -585,12 +597,13 @@ func c05_plan(_id: String,a: Dictionary,live: Dictionary) -> bool:
 		if duration>=C05Tactics.PRESSURE_TIME:
 			a["recover_until"]=elapsed+C05Tactics.RECOVERY; a["pressure_since"]=-1.0; a["locked"]=""
 			a["avoid_target"]=target; a["avoid_until"]=elapsed+45.0
-			c05_order(a,"withdraw","",away(at,adult.position,3.0)); return true
+			c05_order(a,"withdraw","",away(at,adult.position,C.C05_ARMOR_RETREAT if C05Tactics.armored_adult(live[guard]) else 3.0)); return true
 		var side := 1.0 if int(duration/2.0)%2==0 else -1.0
-		var flank := C05Tactics.flank(at,adult.position,pos,side)
+		var armored := C05Tactics.armored_adult(live[guard])
+		var flank := C05Tactics.flank(at,adult.position,pos,side,armored)
 		# After the first pressure burst try the gap between calf and guard.
 		# A failed separation is abandoned by the same six-second timer.
-		if duration>=2.0 and duration<4.0:
+		if not armored and duration>=2.0 and duration<4.0:
 			var axis := adult.position-pos; axis.y=0.0
 			if axis.length_squared()>0.01:
 				axis=axis.normalized()
@@ -717,7 +730,7 @@ func c05_move(a: Dictionary,dt: float) -> void:
 	if edge==cell: return
 	var delta := edge-cell
 	if centered and maxi(absi(delta.x),absi(delta.y))>1:
-		var gait_name := "gallop" if a["mode"] in ["chase","drive"] else ("trot" if a["mode"] in ["withdraw","contest","scavenge"] else "walk")
+		var gait_name := "gallop" if a["mode"] in ["chase","drive","withdraw"] else ("trot" if a["mode"] in ["contest","scavenge"] else "walk")
 		if runtime!=null and runtime.begin_traversal(world,a,id,"core:iz_avcisi",edge,gait_name): return
 		a["edge"]=cell; body.set_meta("hunt_edge",cell); a["next_edge_at"]=elapsed+DECISION
 		return
@@ -731,7 +744,7 @@ func c05_move(a: Dictionary,dt: float) -> void:
 			a["edge"]=cell; body.set_meta("hunt_edge",cell); a["next_edge_at"]=elapsed+DECISION
 			return
 	var point := world.center(edge); var angle := c05_face(a,point,dt)
-	var speed := C.C05_RUN if a["mode"] in ["chase","drive"] else (C.C05_TROT if a["mode"] in ["withdraw","contest","scavenge"] else (C.C05_STALK if a["mode"]=="stalk" else C.C05_WALK))
+	var speed := C.C05_RUN if a["mode"] in ["chase","drive","withdraw"] else (C.C05_TROT if a["mode"] in ["contest","scavenge"] else (C.C05_STALK if a["mode"]=="stalk" else C.C05_WALK))
 	if angle>0.32: speed*=clampf(1.0-angle/1.0,0.0,1.0)
 	if centered and angle>0.65: speed=0.0
 	a["velocity"]=move_toward(float(a["velocity"]),speed,dt*C.C05_ACCEL)

@@ -64,6 +64,9 @@ const KABUK_MEMORY := 8.0
 const KABUK_HERD_DISTANCE := 5.0
 const KABUK_DEFENSE := 2.05
 const KABUK_DEFENSE_DAMAGE := 12.0
+# C05 should pressure a strong adult outside its defensive strike reach.
+const C05_ARMOR_STANDOFF := KABUK_DEFENSE + 0.95
+const C05_ARMOR_RETREAT := KABUK_DEFENSE + 3.0
 # Woodland deer.
 const DEER_HEALTH := 45.0
 const DEER_WALK := 0.30

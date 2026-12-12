@@ -39,9 +39,24 @@ static func select(at: Vector3,live: Dictionary,locked: String,avoided: String="
 static func guard(target: String,live: Dictionary) -> String:
 	return C.nearby_guard(target,live)
 
-static func flank(at: Vector3,adult: Vector3,young: Vector3,side: float) -> Vector3:
+static func armored_adult(victim: Dictionary) -> bool:
+	var body: Node3D=victim["body"]
+	return victim["age"]=="adult" and str(body.get_meta("species_id",""))=="core:kabuk_sirti"
+
+static func close_armored(at: Vector3,live: Dictionary) -> String:
+	var best := C.C05_ARMOR_STANDOFF*C.C05_ARMOR_STANDOFF
+	var result := ""
+	for id: String in live:
+		var victim: Dictionary=live[id]
+		if not armored_adult(victim): continue
+		var body: Node3D=victim["body"]
+		var gap := at.distance_squared_to(body.position)
+		if gap<best: best=gap; result=id
+	return result
+
+static func flank(at: Vector3,adult: Vector3,young: Vector3,side: float,armored: bool=false) -> Vector3:
 	var axis := adult-young; axis.y=0.0
 	if axis.length_squared()<0.01: axis=at-adult; axis.y=0.0
 	if axis.length_squared()<0.01: axis=Vector3.RIGHT
 	axis=axis.normalized()
-	return adult+axis*1.6+Vector3(-axis.z,0,axis.x)*side*1.15
+	return adult+axis*(C.C05_ARMOR_STANDOFF+0.5 if armored else 1.6)+Vector3(-axis.z,0,axis.x)*side*1.15

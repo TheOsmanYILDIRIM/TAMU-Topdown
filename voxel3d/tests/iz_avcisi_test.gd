@@ -146,10 +146,11 @@ func run() -> void:
 	check(not young.is_empty() and not guard.is_empty(),"actual age-mixed herd available")
 	if not young.is_empty() and not guard.is_empty():
 		var child: Node3D=snapshot[young]["body"]; var grown: Node3D=snapshot[guard]["body"]
-		child.position=body.position+Vector3(0,0,2.4); grown.position=body.position+Vector3(0,0,1.4)
+		child.position=body.position+Vector3(0,0,4.1); grown.position=body.position+Vector3(0,0,3.1)
 		var pair := {young:snapshot[young],guard:snapshot[guard]}
 		hunt.plan(Hunting.C05_ID,pair,{},Vector3(1000,0,1000),100.0)
 		check(a["mode"]=="drive" and a["target"]==young and hunt.threats().has(Hunting.C05_ID),"guarded juvenile triggers real pressure/alarm, not bite")
+		check(Tactics.flank(body.position,grown.position,child.position,1.0,true).distance_to(grown.position)>C.C05_ARMOR_STANDOFF,"armored guardian pressure point outside defensive reach")
 		hunt.elapsed+=6.1; hunt.plan(Hunting.C05_ID,pair,{},Vector3(1000,0,1000),100.0)
 		check(a["mode"]=="withdraw" and float(a["recover_until"])>hunt.elapsed,"bounded pressure timeout")
 		hunt.elapsed+=3.1; grown.position=body.position+Vector3(0,0,8); child.position=body.position+Vector3(0,0,1.3)
@@ -172,6 +173,9 @@ func run() -> void:
 		check(after<before,"timed bite applies real damage")
 		hunt.c05_apply_event(Hunting.C05_ID,a,Vector3(1000,0,1000))
 		check(float(pop.animals[young]["health"])==after,"bite cannot damage twice")
+		grown.position=body.position+Vector3(0,0,1.4)
+		hunt.plan(Hunting.C05_ID,pair,{},Vector3(1000,0,1000),100.0)
+		check(a["mode"]=="withdraw" and a["locked"]=="" and not is_finite(float(a["event_at"])) and world.center(a["goal"]).distance_to(grown.position)>body.position.distance_to(grown.position),"close armored adult cancels pursuit and triggers escape")
 	check(int(a["token"])==-1,"C05 requests no global path")
 	hunt.hurt(Hunting.C05_ID,1000.0,Vector3.ZERO)
 	check(a["mode"]=="death" and removed.has(Hunting.C05_ID) and hunt.carcasses.has(Hunting.C05_ID) and not world.objects.has(Hunting.C05_ID),"death uses stable removed ID and edible corpse")
