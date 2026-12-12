@@ -8,3 +8,11 @@ Arşivi bu üç özgün `painted_*.png` paftasıyla aynı geçici dizine açın;
 - alt: `edfbd08b6cfb754b56f0bd93f159b5949ef02552849982e1ea66ab1c42a4834f`
 
 Kaynak arşivi dışında GLB/FBX/OBJ yok. Sonraki adım aynı geometri/UV korunarak native Godot rig ve animasyonları tasarlamak; eklem pivotları henüz sonlandırılmadı. Bu kaynak dizini runtime'a bağlanmaz; avcı davranışı, Godot renderı ve cihaz testi henüz yok.
+
+## Onaylı animasyon kaynakları — 2026-12-12
+
+Kullanıcı V04 kedi yürüyüşlerini, V05 çita esinli dönüşleri ve V06 sonrası kesintisiz oyun-kamerası önizlemesini onaylayarak kaynakların GitHub'a aktarılmasını istedi. `animations_approved.zip` — 77.709 bayt, SHA256 `62d4512d62c0f4be8745c63ee1511e112f706e5556ae1f7e3a61a8cea9ed1cc3`, Git blob `916f7071dec8319859cbb221733d571095aa3db9`. 34 klip/rota ve 18 saniyelik kesintisiz önizleme; düzenlenebilir Python hareket algoritmaları, rig/pivot verileri, kaynak parmak izleri, render ve denetim betikleri ve raporlar arşivde. Geçerli dispatch ve yeniden üretim komutları iç README.md'de. Eski V03 yürüyüş/saldırı eğrileri geçerli set yerine kullanılmaz.
+
+39/39 hücre/renk parmak izi eşleşmesi; 39 parça, 3641 hücre, 741 parça çifti. 240 Hz örneklem: düz hareketler 1053, dönüşler 4074, davranışlar 10595, bekleme/dinleme 1346, kesintisiz akış 4320 = 21388 poz. Yeni çakışan çift, kaynak parent temas kopması, incik/pati penetrasyonu veya basan pati kayması tespit edilmedi. Akışta ilk 60 Hz taramasındaki 14 sorunlu kare için küçük sahneye özgü baş, hock, diz yönü ve kuyruk kökü düzeltmeleri yapıldı; son 240 Hz taraması temiz, kritik kareler render edildi. Kaynak geometrinin 65 mevcut örtüşen çifti ayrı tutulur. Dönüşlerde nominal havadaki IK hedefi en çok 3,483 mm, akışta 1,304 mm düzeltilir; gerçek basan hedefler korunur. Örneklemeli SAT, sürekli çarpışma garantisi değildir.
+
+Bu commit kaynak arşivleme ve yerel önizleme kabulüdür, native Godot/Android entegrasyonu değildir. Boyalı atlasın deforme gövdeye UV aktarımı, gerçek arazi IK, genel animasyon geçiş denetleyicisi, canlı av hedefiyle bağlantı, CI ve cihaz doğrulaması açık. Ölüm pozunda kalın uyluk nedeniyle gövde yaklaşık 11 cm yukarıda kalır; beslenme/içme yükseltilmiş hedef varsayar. Orijinal model, gameplay, save/nav ve diğer varlıklar değişmedi.
