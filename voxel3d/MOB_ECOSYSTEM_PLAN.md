@@ -130,6 +130,8 @@ Kabul: eski gameplay/save korunur; kayıt ve nüfus işlemleri merkezi; sabit t�
 
 **A3 devam — çapraz güvenlik ve rig ölçümü:** `b170632` [48982448864](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48982448864) ve `3aac8ee` [48982576933](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48982576933) gerçek Godot import/headless adımları başarılı. HPA'nın çapraz kenarları iki yan hücrenin tür/su/basamak ve canlı rezervasyon kapısından geçer; iki geniş footprint toplam yarıçapı kullanır. Yeni C05 30/60 Hz çıkış/iniş teşhisi gerçek skin pati vertex'lerini, reach ve anchor sapmasını ölçer. Kabuk Sırtı baked shader örneklenmiş destek ayaklarının basamağı iki yükseklikte tuttuğu kareleri ölçer; bu gerçek bağımsız bacak IK değildir. Yeni testler ve tüm ölçüm değerlerinin logdan geri okunması açık. Canlı düz profil korunur.
 
+**A3 yakın/uzak render:** Geyiğin uzak, sakin pose güncellemesinde doğrulanmış düz hücre yüksekliği kullanılır; pahalı 4 toynak köşe örneklemeleri kaldırılır. Aynı mesh, gait, faz ve bacak çözümü korunur; yakın/tehdit durumuna dönüşte gerçek arazi ankrajları tekrar kurulur. C05 zaten yakın detay/uzak authored pose ayrımına sahip; Kabuk Sırtı mevcut GPU animasyonu korunur. Gerçek rig fixture'ı 120 yakın/uzak pozda terrain sorgu sayısı ve yakın uyanışı ölçer. Yeni commit CI açık; bu test fiziksel cihaz FPS ölçümü değildir.
+
 Kabul: mevcut animasyon ve düz zemin kalitesi gerilemez; geçersiz hücreye giriş olmaz; kullanıcı onaylı yeni arazi hareketi.
 
 ## 4. Doğal ekosistem ve yaşam döngüsü

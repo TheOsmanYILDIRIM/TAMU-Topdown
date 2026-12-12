@@ -244,7 +244,8 @@ func render(dt: float,alpha: float,paused: bool) -> void:
 		if a["health"]<=0.0 and visual.death_time>=1.8:
 			a["visual_done"]=true; continue
 		if pose_dt<=0.0: continue
-		visual.advance(pose,pose_dt,a["clip"],Callable(world,"surface_y_at"))
+		var precise := runtime==null or not runtime.simplified_pose(str(id))
+		visual.advance(pose,pose_dt,a["clip"],Callable(world,"surface_y_at"),precise)
 		if runtime!=null: runtime.finish_pose()
 		# Rotate only the pick shape with the visual, not the actor/nav root.
 		var pick: CollisionShape3D = a["pick"]

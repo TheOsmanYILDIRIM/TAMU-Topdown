@@ -6,10 +6,14 @@ const Population = preload("res://voxel3d/woodland_deer_population.gd")
 const World = preload("res://voxel3d/world.gd")
 const FIXTURES = [[0.0,[[0.0,0.0,0.0],[0.0,13.0,0.0],[0.0,15.0,6.0],[0.0,18.0,9.0],[-2.0,5.0,6.0],[-2.0,3.0,-6.0],[3.0,5.0,6.0],[3.0,3.0,-6.0]]],[0.36,[[0.0,-0.5390625,0.0],[0.0,12.4609375,0.0],[0.0,14.3480925,6.0364431],[0.0,17.1048053,9.2614292],[-2.0,5.0,5.734375],[-2.0,3.0,-5.75],[3.0,5.0,5.734375],[3.0,3.0,-5.75]]],[0.75,[[1.7717698,-2.5635982,0.0],[-0.2340933,10.2807201,0.0],[-0.4489216,11.6563491,6.1693998],[-0.6954099,13.0829949,10.1573724],[-1.4484038,5.0944196,4.4906105],[-1.1398095,3.1183706,-4.5793981],[3.4879561,5.8899981,4.4906105],[3.7965504,3.9139491,-4.5793981]]],[1.2,[[10.4588018,1.7769869,0.0],[-1.8952855,5.8237789,0.0],[-3.4598545,6.3362802,6.1065102],[-4.9281579,6.617943,10.0769952],[1.8060617,2.5067729,4.3],[3.7066905,1.8841895,-4.4],[3.1749038,7.3198019,4.3],[5.0755326,6.6972185,-4.4]]],[1.8,[[10.59802,4.0605459,0.0],[-2.4,3.8336646,0.0],[-4.1460444,3.8031873,6.0786841],[-6.3258597,3.5253579,9.7079011],[2.1842118,1.9133777,4.3],[4.1839072,1.9482825,-4.4],[1.8469879,6.9082531,4.3],[3.8466833,6.9431579,-4.4]]]]
 var failures := 0
+var ground_queries := 0
 func check(value: bool,label: String) -> void:
 	if not value: failures+=1; push_error("FAIL: "+label)
 	else: print("PASS: "+label)
 func floor_at(_point: Vector3) -> float: return 0.0
+func counted_floor(_point: Vector3) -> float:
+	ground_queries+=1
+	return 0.0
 
 func step_floor(point: Vector3) -> float:
 	return 0.2 if point.z>=0.0 else 0.0
@@ -96,6 +100,26 @@ func run() -> void:
 				if old_planted[i] and b.planted[i]: slide=maxf(slide,old[i].distance_to(b.anchors[i]))
 		check(is_finite(peak) and peak<0.035 and steady<0.002 and slide<0.0001,"%s flat gait reach peak %.5f steady %.5f stance slide %.5f"%[clip,peak,steady,slide])
 		b.queue_free()
+	# Same real mesh/gait, same flat support, no fine terrain calls while
+	# distant. Returning to precise anchors must restore terrain sampling.
+	var lod := Visual.new(); root.add_child(lod)
+	var lod_at := Vector3.ZERO
+	var floor_fn := Callable(self,"counted_floor")
+	lod.reset_motion(lod_at,floor_fn)
+	ground_queries=0
+	for frame: int in range(120):
+		lod_at.z+=0.3/60.0
+		lod.advance(lod_at,1.0/60.0,"walk",floor_fn,true)
+	var fine_queries := ground_queries
+	ground_queries=0
+	for frame: int in range(120):
+		lod_at.z+=0.3/60.0
+		lod.advance(lod_at,1.0/60.0,"walk",floor_fn,false)
+	check(fine_queries>0 and ground_queries==0 and lod.reach_error<0.035,"distant flat pose removes fine terrain queries without stretching")
+	lod.advance(lod_at,1.0/60.0,"idle",floor_fn,true)
+	check(ground_queries>0 and lod.precise_ground and lod.rig.get_bone_global_pose(1).origin.is_finite(),"near wake restores exact hoof anchors")
+	print("DEER_GROUND_LOD_METRICS ",JSON.stringify({"near_queries_120_poses":fine_queries,"far_queries_120_poses":0}))
+	lod.queue_free()
 	# Experimental one-voxel step: keep the live profile flat until the
 	# resulting geometric measurements and real gameplay view are accepted.
 	for descending: bool in [false,true]:

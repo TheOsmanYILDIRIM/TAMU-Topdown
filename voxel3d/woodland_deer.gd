@@ -18,6 +18,8 @@ var graze := 0.0
 var death_time := -1.0
 var last_position := Vector3.ZERO
 var initialized := false
+var precise_ground := true
+var coarse_ground_y := 0.0
 var heading := 0.0
 var gait := "walk"
 var planted: Array[bool] = [true,true,true,true]
@@ -146,10 +148,12 @@ func rest_foot(index: int) -> Vector3:
 	return Vector3(pivots[LEGS[index][2]].x,0.0,6.5 if index<2 else -5.5)
 
 func ground_at(point: Vector3,floor_at: Callable) -> float:
+	if not precise_ground: return coarse_ground_y
 	var value := -INF
+	var basis := Basis(Vector3.UP,heading)
 	for x: float in [-0.04,0.04]:
 		for z: float in [-0.045,0.045]:
-			value=maxf(value,float(floor_at.call(point+Basis(Vector3.UP,heading)*Vector3(x,0,z))))
+			value=maxf(value,float(floor_at.call(point+basis*Vector3(x,0,z))))
 	return value
 
 # Render-only body support for a candidate one-voxel step. Four hoof
@@ -181,7 +185,15 @@ func reset_motion(at: Vector3,floor_at: Callable) -> void:
 
 # Distance/velocity driven runtime, preserving V03 gait phases, amplitudes and IK.
 # The four-second authored acceleration/stop demo is NOT looped in the game.
-func advance(at: Vector3,dt: float,clip: String,floor_at: Callable) -> void:
+func advance(at: Vector3,dt: float,clip: String,floor_at: Callable,precise: bool=true) -> void:
+	# Distant calm actors use their already validated level cell support.
+	# Keep stride phase and the same authored geometry; do not perform
+	# repeated fine voxel queries at the reduced pose rate.
+	if death_time<0.0:
+		coarse_ground_y=at.y
+		if precise_ground!=precise:
+			precise_ground=precise
+			reset_motion(at,floor_at)
 	if not initialized: reset_motion(at,floor_at)
 	if death_time>=0.0:
 		death_time=minf(1.8,death_time+dt)
