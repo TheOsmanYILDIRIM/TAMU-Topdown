@@ -2,12 +2,15 @@ extends Node3D
 ## Shared native ArrayMesh + Skin. Original source poses; only a small bone bank
 ## is sampled on CPU. No per-animal mesh rebuilding or animation textures.
 const PATH := "res://voxel3d/data/iz_avcisi_animation.zip"
+const Step = preload("res://voxel3d/mob_step.gd")
 const GAITS := ["stalk","walk","trot","gallop","backstep","limp"]
 static var data: Dictionary = {}
 static var bank := PackedFloat32Array()
 static var shared_mesh: ArrayMesh
 static var shared_skin: Skin
 static var shared_material: StandardMaterial3D
+static var step_feet: Array[Dictionary]=[]
+static var step_stride := 0.2
 var rig: Skeleton3D
 var model: MeshInstance3D
 var clip := "idle"
@@ -43,6 +46,21 @@ static func load_source() -> bool:
 	var count := int(data["keys"].size())
 	if int(data["version"])!=1 or count<39 or raw.size()!=int(data["frames"])*count*28 or data["clips"].size()!=34: return false
 	bank=raw.to_float32_array()
+	# Derive paw extents once from the approved rigid skin, not guessed
+	# dimensions or an extra per-frame mesh scan.
+	step_feet.clear(); step_stride=0.2
+	for leg: Dictionary in data["legs"]:
+		var foot := int(leg["bones"][-1])
+		var lo := Vector3(INF,INF,INF); var hi := -lo
+		for i: int in range(data["vertices"].size()):
+			if int(data["bones"][i])!=foot: continue
+			var v := vec(data["vertices"][i])
+			lo=lo.min(v); hi=hi.max(v)
+		if not lo.is_finite() or not hi.is_finite(): return false
+		var sole := Vector3((lo.x+hi.x)*0.5,lo.y,(lo.z+hi.z)*0.5)
+		var extent := (hi-lo)*0.5
+		step_stride=maxf(step_stride,ceilf((extent.z*2.0+0.02)/0.2)*0.2)
+		step_feet.append({"sole":sole,"extent":extent})
 	var positions := PackedVector3Array(); var normals := PackedVector3Array(); var uv := PackedVector2Array()
 	var weights := PackedFloat32Array(); var bones := PackedInt32Array(); var indices := PackedInt32Array()
 	for i: int in range(data["vertices"].size()):
@@ -144,6 +162,52 @@ func ground_feet(at: Vector3,ground: Callable) -> void:
 			var delta := clampf(float(ground.call(world_at))-at.y,-0.08,0.08)
 			if absf(delta)>0.0001: correct_leg(i,target+Vector3.UP*delta,fr)
 		planted[i]=support
+
+# Controlled single riser pose, using the same shared contact sampler as
+# the deer. Native skin transforms and authored knee bend planes remain.
+func ledge_pose(at: Vector3,origin: Vector3,yaw: float,ground: Callable) -> void:
+	if rig==null or step_feet.size()!=4: return
+	heading=yaw; rotation.y=yaw
+	var basis := Basis(Vector3.UP,yaw); var inv := basis.inverse()
+	var progress := (inv*(at-origin)).z
+	var contacts: Array[Vector4]=[]
+	var fore := 0.0; var hind := 0.0; var fore_z := 0.0; var hind_z := 0.0
+	var pivot := Vector3.ZERO
+	pose=sample("idle",0.0)
+	for i: int in range(4):
+		var leg: Dictionary=data["legs"][i]; var foot: Dictionary=step_feet[i]
+		var sole: Vector3=foot["sole"]; var extent: Vector3=foot["extent"]
+		var c := Step.contact(progress,sole,0 if sole.x<0 else 1,origin,basis,extent.x,extent.z,ground,step_stride)
+		contacts.append(c)
+		if leg["kind"]=="hind": hind+=c.w*0.5; hind_z+=sole.z*0.5
+		else: fore+=c.w*0.5; fore_z+=sole.z*0.5
+		pivot+=(pose[int(leg["bones"][0])]*vec(leg["a"]))*0.25
+	var slope := Basis(Vector3.RIGHT,-atan2(fore-hind,maxf(0.2,absf(fore_z-hind_z))))
+	var shift := Vector3.UP*((fore+hind)*0.5-at.y-0.04)
+	var align := Transform3D(slope,pivot-slope*pivot+shift)
+	for i: int in range(pose.size()): pose[i]=align*pose[i]
+	var goals: Array[Vector3]=[]
+	var extra := 0.0
+	for i: int in range(4):
+		var leg: Dictionary=data["legs"][i]; var ids: Array=leg["bones"]
+		var sole: Vector3=step_feet[i]["sole"]
+		var point := Vector3(contacts[i].x,contacts[i].y,contacts[i].z)
+		var goal := inv*(point-at)+vec(leg["paw"])-sole
+		goals.append(goal)
+		var a0 := vec(leg["a"]); var b0 := vec(leg["b"]); var c0 := vec(leg["c"])
+		var hip := pose[int(ids[0])]*a0
+		var target := goal
+		if leg["kind"]=="hind": target-=pose[int(ids[2])].basis*(vec(leg["paw"])-c0)
+		var horizontal := Vector2(hip.x-target.x,hip.z-target.z).length_squared()
+		var reach := a0.distance_to(b0)+b0.distance_to(c0)-0.001
+		var vertical := sqrt(maxf(0.0,reach*reach-horizontal))
+		extra=maxf(extra,hip.y-target.y-vertical)
+	# A bounded analytic reach adjustment. No iterative IK or bone scaling.
+	extra=clampf(extra,0.0,0.12)
+	for i: int in range(pose.size()): pose[i].origin.y-=extra
+	reach_error=0.0
+	for i: int in range(4): correct_leg(i,goals[i],Basis.IDENTITY)
+	publish()
 
 func phase_for(name: String) -> float:
 	if name not in GAITS: return 0.0

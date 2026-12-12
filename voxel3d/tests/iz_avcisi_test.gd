@@ -49,6 +49,29 @@ func step_probe(hz: int,descending: bool) -> Dictionary:
 	var result := {"hz":hz,"descending":descending,"reach_error":peak,"penetration":penetration,"support_error":support_error,"paw_vertices":paw_vertices.size()}
 	v.queue_free()
 	return result
+func controlled_probe(hz: int,descending: bool) -> Dictionary:
+	var visual := Visual.new(); root.add_child(visual)
+	var yaw := PI if descending else 0.0
+	var basis := Basis(Vector3.UP,yaw)
+	var dt := 1.0/float(hz)
+	var peak := 0.0; var penetration := 0.0
+	var paws: Array[int]=[]
+	var bones: Array[int]=[]
+	for leg: Dictionary in Visual.data["legs"]: bones.append(int(leg["bones"][-1]))
+	for i: int in range(Visual.data["vertices"].size()):
+		if int(Visual.data["bones"][i]) in bones: paws.append(i)
+	for frame: int in range(hz*8+1):
+		var at := basis*Vector3(0,0,-1.0+float(frame)*dt*0.25)
+		at.y=step_floor(at)
+		visual.ledge_pose(at,Vector3.ZERO,yaw,Callable(self,"step_floor"))
+		peak=maxf(peak,visual.reach_error)
+		for i: int in paws:
+			var bone := int(Visual.data["bones"][i])
+			var p := at+basis*(visual.pose[bone]*Visual.vec(Visual.data["vertices"][i]))
+			penetration=maxf(penetration,step_floor(p)-p.y)
+	visual.queue_free()
+	return {"hz":hz,"descending":descending,"reach_error":peak,"penetration":penetration,"stride":Visual.step_stride}
+
 func run() -> void:
 	if not Visual.load_source(): check(false,"source bake loaded"); quit(1); return
 	check(Visual.data["clips"].size()==34 and int(Visual.data["source_cells"])==3641 and int(Visual.data["source_quads"])==982,"all approved clips and source UV geometry")
@@ -73,6 +96,11 @@ func run() -> void:
 			var metrics := step_probe(hz,descending)
 			print("C05_STEP_METRICS ",JSON.stringify(metrics))
 			check(int(metrics["paw_vertices"])>0 and is_finite(float(metrics["reach_error"])) and is_finite(float(metrics["penetration"])) and is_finite(float(metrics["support_error"])),"native C05 step diagnostic finite (%d Hz, down=%s)"%[hz,str(descending)])
+	for descending: bool in [false,true]:
+		for hz: int in [30,60]:
+			var metrics := controlled_probe(hz,descending)
+			print("C05_CONTROLLED_STEP_METRICS ",JSON.stringify(metrics))
+			check(is_finite(float(metrics["reach_error"])) and is_finite(float(metrics["penetration"])),"native controlled C05 candidate finite (%d Hz, down=%s)"%[hz,str(descending)])
 	# Pure policy fixture, with real Node positions. No external sensing or nav.
 	var adult := Node3D.new(); var calf := Node3D.new(); var old := Node3D.new()
 	root.add_child(adult); root.add_child(calf); root.add_child(old)
