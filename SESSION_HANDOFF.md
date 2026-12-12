@@ -318,7 +318,7 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 | C02 | Kabuk Sırtı / Orman Geyiği temel rig | source_committed | Kullanıcı onaylı V02 temel geyik, V03 hareket + V01 ölüm, V05 skin; Runtime bağlantısı ve 14/14 native Godot kontrolü + voxel smoke geçti; genel CI O01 yan adım testleri nedeniyle bloklu. Kabuk Sırtı Rotated V02 + UV Referans V02 kaynakları `tools/kabuk_sirti/` altında; skin V01 + animasyon V02 onaylı/kayıtlı, iki ölüm kaydedildi, Kabuk Sırtı runtime ve özel Godot/renderer + genel smoke testleri geçti; tam paket/cihaz açık. | SOHBET-VOX-C02 |
 | C03 | Taşkabuk | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
 | C04 | Yosun Gezginciği | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
-| C05 | İz Avcısı | runtime_pending_verification | V04 özgün model/UV, 34 onaylı hareket; native rig bake ve mevcut Hunting içine sınırlı sürü baskısı/avcı bağlantısı eklendi. CI ve görsel/cihaz kabulü açık. | SOHBET-VOX-C05 |
+| C05 | İz Avcısı | runtime_headless_verified | 34 hareket, native rig ve düşük maliyetli yavru ayırma davranışı; gerçek Godot politika/oyun testleri geçti. Genel CI, cihaz/görsel ve canlı geçiş geometrisi kabulü açık. | SOHBET-VOX-C05 |
 | C06 | Diken Omuz | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
 | C07 | Dere Pusucusu | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
 | C08 | Kırıkdiş | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
@@ -354,6 +354,8 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 #### C05 — ilk native avcı entegrasyonu (2026-12-12)
 
 - Tek mevcut Hunting otoritesine C05; Kabuk Sırtı yavrusu önceliği, yakın yetişkin varsa dış kanada baskı, ayrıldığında kovala/ısır, koruma dönerse isabet iptal. 0,35 s karar aralığı, 6 s baskı sınırı, 3 s geri çekilme; en fazla dört yerel komşu/kenar, yeni global yol isteği yok. Sürü tepkisi mevcut alarm/retreat/defend; avcı leşi ve doyması mevcut kayıt/hasar/yeme sisteminde. Doğal ayrılma her arazide garanti edilmez. 34 kaynak hareket native mesh/skin bankasına dönüştürülür, orijinal 512 UV/doku korunur; bel düzlem bölme ve ankraj/IK düzeltmesi. İlk hareket düz kuru eş-yükseklik hücreleri ile sınırlı; genel canlı geçiş/çakışma, gerçek Godot/CI/Android kabulü henüz doğrulanmadı.
+
+- Doğrulama: `e315f5902171fb9fd267b2260dd93a8cc318b968`, Actions [48958256336](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48958256336), test job 150581215520: animasyon bake ve "Import and run real Godot" adımları success. Eski C02 yürüyüş testi yalnız tehdit olmayan senaryoyu ölçmek için test içinde avcıdan ayrıldı; önceki sayısal kabul koşulları değişmedi. Yeni C05 testleri koruma, baskı zaman aşımı, geri gelen koruyucunun hasarı iptali, gerçek tek vuruş, leş; 20 s gerçek yüzey sahnesi hareket/tehdit/sürü alarmı ve sınırlı karar/komşu sayısı doğrulandı. İkinci baskı evresinde yetişkin-yavru arası yan boşluk hedeflenir; saldırı yönü kontrol edilir. Dönüşte adımlama yaklaşık canlı adaptasyondur. Genel CI/paket/Android sonucu bu kayıt anında doğrulanmadı; doğal ayrılma başarısı ve canlı IK/geometri çakışmaları tüm arazi ve geçişler için kanıtlanmış değildir. Beyin DirectSync rev39 ayrı açık.
 
 #### C02 — SOHBET-VOX-C02 (2026-12-11)
 
