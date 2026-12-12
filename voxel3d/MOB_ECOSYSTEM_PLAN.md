@@ -124,6 +124,8 @@ Kabul: eski gameplay/save korunur; kayıt ve nüfus işlemleri merkezi; sabit t�
 
 **A3 başlangıç:** Mevcut onaylı türlerin düz arazi profili (geyik/avcı 0, Kabuk Sırtı 1 nav hücresi yarıçapı), su, relief ve basamak sınırı katalogda. Revision cache'li ortak terrain site/edge kontrolü, fine voxel desteği, canlı oyuncu/aktör/hedef/kenar/kısa rota rezervasyonu eklendi. Geyik, Kabuk Sırtı, İz Avcısı canlı hareketi ortak kapıya bağlı; başlangıç yerleştirme davranışı korunmaya çalışıldı. Henüz yeni basamak/eğim animasyonu açılmadı: Kabuk Sırtı baked mesh, geyik/avcı mevcut IK yetenekleri ayrı ölçülmeli. Oyuncu HPA ve genel avcı yolu değişmedi. Sentetik Godot dar geçit/su/revision/rezervasyon testleri eklendi; bu commit CI açık. Fiziksel cihaz ve görsel kabul açık.
 
+**A3 HPA desteği:** İz Avcısı önce dört komşu yerel seçim; üç ilerlemeyen seçimden sonra en fazla bir ortak kota isteğiyle mevcut asenkron HPA işçisi. En fazla dört kenarlık prefix, gerçek tür/rezervasyon doğrulaması, değişen revision/hedef ve iki saniyelik süre sınırında iptal, üç saniyelik yeniden istek aralığı. Oyuncunun ayrı kanalı ve iki mob worker sınırı korunuyor. Sentetik fixture istek kotası, ilk kenar ve engel revision iptali; gerçek HPA altyapısı mevcut oyun regresyonlarından doğrulanacak. Otobur yerel seçimleri değişmedi. Yeni CI açık.
+
 Kabul: mevcut animasyon ve düz zemin kalitesi gerilemez; geçersiz hücreye giriş olmaz; kullanıcı onaylı yeni arazi hareketi.
 
 ## 4. Doğal ekosistem ve yaşam döngüsü

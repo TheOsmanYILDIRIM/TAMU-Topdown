@@ -176,6 +176,7 @@ func order(a: Dictionary,mode: String,target: String,at: Vector3) -> void:
 	a["goal"]=approach_cell(at,body) if mode in ["chase","contest","scavenge"] else goal_near(at)
 
 func stop(a: Dictionary,mode: String,target: String="") -> void:
+	if runtime!=null and a.has("detour"): runtime.cancel_detour(world,str(a["body"].get_meta("id","")),a)
 	a["mode"]=mode; a["target"]=target; a["goal"]=a["cell"]
 
 func away(at: Vector3,origin: Vector3,distance: float) -> Vector3:
@@ -252,6 +253,7 @@ func hurt(id: String,damage: float,attacker: Vector3) -> bool:
 	noise(attacker)
 	if float(a["health"])<=0.0:
 		world.cancel_path("hunt:"+id)
+		a.erase("detour")
 		world.objects.erase(id)
 		var body: Node3D=a["body"]
 		if body is CollisionObject3D: body.collision_layer=0
@@ -493,7 +495,7 @@ func suspend_live(id: String) -> bool:
 	if not hunters.has(id): return false
 	var a: Dictionary=hunters[id]
 	if bool(a.get("c05",false)) and (elapsed<float(a["anim_until"]) or is_finite(float(a["event_at"]))): return false
-	if int(a.get("token",-1))>=0: return false
+	if int(a.get("token",-1))>=0 or a.has("detour"): return false
 	if not Runtime.safe_to_suspend(world,a): return false
 	world.cancel_path("hunt:"+id)
 	return Runtime.detach_live(world,hunters,id)
@@ -580,6 +582,10 @@ func c05_choose_edge(a: Dictionary) -> Vector2i:
 	var cell: Vector2i=a["cell"]; var goal: Vector2i=a["goal"]
 	var body: Node3D=a["body"]; var best := INF; var result := cell
 	if cell==goal: return cell
+	var id := str(body.get_meta("id",""))
+	if runtime!=null and a.has("detour"):
+		var guided := runtime.detour_next(world,id,a,"core:iz_avcisi",goal)
+		if guided!=cell or a.has("detour"): return guided
 	for d: Vector2i in C05_DIRS:
 		var q := cell+d
 		# Four bounded neighbor checks per completed edge, no A*/HPA requests.
@@ -587,7 +593,16 @@ func c05_choose_edge(a: Dictionary) -> Vector2i:
 		if not c05_open(q,body) or not Runtime.terrain_edge(world,cell,q,"core:iz_avcisi",runtime if runtime!=null and runtime.initialized else null): continue
 		var score := float(q.distance_squared_to(goal))+(1.5 if q==a["last_cell"] else 0.0)+absf(angle_difference(float(a["yaw"]),atan2(float(d.x),float(d.y))))*0.3
 		if score<best: best=score; result=q
-	# Never run endlessly in place around a blocked objective.
+	# Local four-neighbour choices remain the default. Only repeated failure
+	# to get closer unlocks one globally budgeted async detour.
+	if result==cell or result.distance_squared_to(goal)>=cell.distance_squared_to(goal):
+		a["stall_edges"]=int(a.get("stall_edges",0))+1
+	else: a["stall_edges"]=0
+	if runtime!=null and int(a["stall_edges"])>=3:
+		var guided := runtime.detour_next(world,id,a,"core:iz_avcisi",goal)
+		if guided!=cell or a.has("detour"):
+			a["stall_edges"]=0
+			return guided
 	return result
 
 func c05_aligned(a: Dictionary,target: Vector3) -> bool:
@@ -609,6 +624,7 @@ func c05_move(a: Dictionary,dt: float) -> void:
 	var edge: Vector2i=a["edge"]; var centered := body.position.distance_to(world.center(cell))<0.001
 	if centered:
 		if a["mode"] in ["idle","strike","eat","death"] or elapsed<float(a["anim_until"]) or a["goal"]==cell:
+			if runtime!=null: runtime.cancel_detour(world,str(body.get_meta("id","")),a)
 			a["velocity"]=0.0; a["edge"]=cell; body.set_meta("hunt_edge",cell)
 			var target: String=a["target"]
 			if world.objects.has(target): c05_face(a,world.objects[target].position,dt)

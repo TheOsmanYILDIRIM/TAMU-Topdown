@@ -15,6 +15,18 @@ class FixtureWorld extends Node:
 	var heights: Dictionary={}
 	var blocked: Dictionary={}
 	var wet: Dictionary={}
+	var requests := 0
+	var cancelled := 0
+	var response: Dictionary={}
+	func request_path(_channel: String,_from: Vector2i,_targets: Array[Vector2i]) -> int:
+		requests+=1
+		return requests
+	func take_path(_channel: String,_token: int) -> Dictionary:
+		var result := response
+		response={}
+		return result
+	func cancel_path(_channel: String) -> void:
+		cancelled+=1
 	func inside(p: Vector2i) -> bool:
 		return absi(p.x)<20 and absi(p.y)<20
 	func passable(p: Vector2i) -> bool:
@@ -159,7 +171,20 @@ func run() -> void:
 	check(terrain_runtime.mob_occupied(terrain,Vector2i(3,1),"core:iz_avcisi","") and not terrain_runtime.mob_occupied(terrain,Vector2i(3,1),"core:iz_avcisi","wide"),"shared route clearance and self exclusion")
 	reservation_actor["route"].clear(); reservation_actor["target"]=east
 	check(not terrain_runtime.mob_occupied(terrain,Vector2i(3,1),"core:iz_avcisi",""),"reservation changes visible in same tick")
-	reservation_actor["body"].queue_free(); terrain.queue_free()
+	reservation_actor["body"].queue_free()
+	terrain.objects.clear(); terrain_runtime=R.new()
+	terrain_runtime.begin_step(0.0,Vector3.ZERO)
+	var detour_actor := {"cell":Vector2i.ZERO}
+	var other_detour := {"cell":Vector2i(0,1)}
+	var goal := Vector2i(4,0)
+	check(terrain_runtime.detour_next(terrain,"test",detour_actor,"core:iz_avcisi",goal)==origin and terrain.requests==1,"rare detour requests async route through shared budget")
+	check(terrain_runtime.detour_next(terrain,"other",other_detour,"core:iz_avcisi",goal)==Vector2i(0,1) and terrain.requests==1,"detour cannot exceed per-tick path budget")
+	terrain.response={"from":origin,"path":PackedVector2Array([Vector2.ZERO,Vector2.RIGHT,Vector2(2,0)])}
+	check(terrain_runtime.detour_next(terrain,"test",detour_actor,"core:iz_avcisi",goal)==east,"detour consumes validated first edge")
+	detour_actor["cell"]=east
+	terrain.blocked[Vector2i(2,0)]=true; terrain.nav_revision+=1
+	check(terrain_runtime.detour_next(terrain,"test",detour_actor,"core:iz_avcisi",goal)==east and not detour_actor.has("detour"),"detour cancels stale revision before crossing new obstacle")
+	terrain.queue_free()
 	var w := FixtureWorld.new(); root.add_child(w)
 	var near: Node3D=small["near"]["body"]; w.objects["near"]=near
 	var stone := Node3D.new(); root.add_child(stone); stone.set_meta("cell",Vector2i(5,5)); w.objects["stone"]=stone

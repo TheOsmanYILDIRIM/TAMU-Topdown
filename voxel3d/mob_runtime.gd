@@ -602,3 +602,52 @@ func mob_occupied(world: Node,p: Vector2i,species: String,except: String) -> boo
 					for q: Vector2i in actor["route"]:
 						if within_cells(p,q,clearance): return true
 	return false
+
+# A rare detour uses the existing async HPA worker pool and global request
+# budget. It supplies only a short, species-validated prefix; never a second
+# movement authority. Caller must be at its reached cell.
+func cancel_detour(world: Node,id: String,a: Dictionary) -> void:
+	if a.has("detour"):
+		world.cancel_path("hunt:"+id)
+		a.erase("detour")
+
+func detour_next(world: Node,id: String,a: Dictionary,species: String,goal: Vector2i) -> Vector2i:
+	var cell: Vector2i=a["cell"]
+	if a.has("detour"):
+		var d: Dictionary=a["detour"]
+		if int(d["revision"])!=int(world.nav_revision) or not within_cells(d["goal"],goal,2) or now>float(d["expires"]):
+			cancel_detour(world,id,a)
+			return cell
+		if int(d["token"])>=0:
+			var response: Dictionary=world.take_path("hunt:"+id,int(d["token"]))
+			if response.is_empty(): return cell
+			d["token"]=-1
+			var path: PackedVector2Array=response["path"]
+			var prefix: Array[Vector2i]=[]
+			if response["from"]==cell and not path.is_empty() and Vector2i(path[0])==cell:
+				for i: int in range(1,mini(path.size(),5)): prefix.append(Vector2i(path[i]))
+			d["route"]=prefix
+		var route: Array=d["route"]
+		if route.is_empty():
+			cancel_detour(world,id,a)
+			return cell
+		var next: Vector2i=route[0]
+		if not terrain_edge(world,cell,next,species,self) or mob_occupied(world,next,species,id):
+			cancel_detour(world,id,a)
+			return cell
+		route.pop_front()
+		if route.is_empty(): cancel_detour(world,id,a)
+		return next
+	if now<float(a.get("detour_after",0.0)): return cell
+	# Never target an occupied prey cell. Prefer legal adjacent approaches.
+	var targets: Array[Vector2i]=[]
+	for q: Vector2i in [goal,goal+Vector2i.RIGHT,goal+Vector2i.LEFT,goal+Vector2i.UP,goal+Vector2i.DOWN]:
+		if q!=cell and terrain_site(world,q,species,self) and not mob_occupied(world,q,species,id): targets.append(q)
+	if targets.is_empty():
+		a["detour_after"]=now+3.0
+		return cell
+	if not take_path(): return cell
+	var token: int=world.request_path("hunt:"+id,cell,targets)
+	a["detour"]={"token":token,"revision":world.nav_revision,"goal":goal,"expires":now+2.0,"route":[]}
+	a["detour_after"]=now+3.0
+	return cell
