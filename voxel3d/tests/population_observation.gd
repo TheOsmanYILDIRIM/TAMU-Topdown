@@ -132,19 +132,43 @@ func run() -> void:
 	game.enemy_records.clear()
 	for index: int in range(game.mob_runtime.sources.size()-1,-1,-1):
 		if game.mob_runtime.sources[index]["category"]=="enemy": game.mob_runtime.sources.remove_at(index)
-	# Park the passive player at the legal point farthest from the initial animals.
+	# Observe the actual player-centered policy, rather than parking every
+	# animal outside its simulation window. Maximize separation while keeping
+	# the initial animals in the 40 m band (and prefer a 4 m motion buffer).
 	var initial := live(game)
-	var best := -1.0
+	var best := -INF
 	var parking: Vector2i=game.world.player_cell
+	var parked_active := 0
+	var parked_predators := 0
+	var parked_prey := 0
+	var parked_nearest := 0.0
 	for z: int in range(-39,40):
 		for x: int in range(-39,40):
-			if maxi(absi(x),absi(z))<35: continue
 			var p := Vector2i(x,z)
 			if not game.world.passable(p) or not game.world.dry(p) or game.world.reserved.has(p): continue
 			var distance := INF
-			for a: Dictionary in initial.values():
-				distance=minf(distance,game.world.center(p).distance_squared_to(a["body"].position))
-			if distance>best: best=distance; parking=p
+			var furthest := 0.0
+			var active := 0
+			var predators := 0
+			var prey_count := 0
+			var at: Vector3=game.world.center(p)
+			for id: String in initial:
+				var body: Node3D=initial[id]["body"]
+				var d := Vector2(at.x-body.position.x,at.z-body.position.z).length()
+				distance=minf(distance,d); furthest=maxf(furthest,d)
+				if d<=C.SIM_FAR:
+					active+=1
+					if C.instance_species(id,"surface")=="core:iz_avcisi": predators+=1
+					else: prey_count+=1
+			if predators==0 or prey_count==0: continue
+			var score := float(active)*1000.0+distance-maxf(0.0,furthest-(C.SIM_FAR-4.0))*3.0
+			if score>best:
+				best=score; parking=p
+				parked_active=active; parked_predators=predators; parked_prey=prey_count; parked_nearest=distance
+	if parked_predators==0 or parked_prey==0:
+		push_error("FAIL: no legal observation point with predator and prey inside the real simulation window")
+		quit(1); return
+	print("POP_WINDOW ",JSON.stringify({"active":parked_active,"predators":parked_predators,"prey":parked_prey,"initial":initial.size(),"nearest_m":parked_nearest,"radius_m":C.SIM_FAR}))
 	game.player.position=game.world.center(parking); game.world.player_cell=parking; game.camera_follow()
 	game.observe_births=true
 	game.clock.day=1; game.clock.time_of_day=0.0; game.clock.day_length_sec=day_seconds

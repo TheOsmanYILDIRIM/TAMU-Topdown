@@ -646,6 +646,7 @@ func verify_sector_stream(game) -> void:
 	check(game.window_decisions<=4 and game.window_paths<=1,"cross-page AI and path request budget is shared")
 	check(game.visual_radius_for_aspect(1.0)==60.0 and game.visual_radius_for_aspect(8.0)>60.0,"wide viewport expands static radius only")
 	check(load("res://voxel3d/mob_config.gd").SIM_FAR==40.0,"gameplay radius independent of screen")
+	check(not game.world.viewer.requires_collisions and is_instance_valid(game.world.collision_viewer) and game.world.collision_viewer.view_distance==40 and not game.world.collision_viewer.requires_visuals and game.world.collision_viewer.requires_collisions,"separate native collision viewer holds fixed 40 m radius")
 	var found := false
 	for z: int in range(-39,40):
 		edge=Vector2i(39,z)

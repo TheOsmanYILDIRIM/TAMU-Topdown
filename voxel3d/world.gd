@@ -13,6 +13,7 @@ var generator: Generator
 var terrain: VoxelTerrain
 var tool: VoxelTool
 var viewer: VoxelViewer
+var collision_viewer: VoxelViewer
 var nav_snapshot: Dictionary = {}
 var nav_index: Dictionary = {}
 var nav_index_job: NavSearch
@@ -144,10 +145,19 @@ func enable_viewer() -> void:
 	viewer.view_distance = S.VIEW_M
 	add_child(viewer)
 	viewer.position = Vector3(0,2,0)
+	if not generator.legacy:
+		# Visual distance may grow with aspect ratio; collision distance must not.
+		viewer.requires_collisions=false
+		collision_viewer=VoxelViewer.new()
+		collision_viewer.requires_visuals=false
+		collision_viewer.requires_collisions=true
+		collision_viewer.view_distance=ceili(MobConfig.SIM_FAR)
+		viewer.add_child(collision_viewer)
 
 func disable_viewer() -> void:
 	if is_instance_valid(viewer): viewer.free()
 	viewer=null
+	collision_viewer=null
 
 func set_pick_enabled(enabled: bool) -> void:
 	pick_enabled=enabled
@@ -400,7 +410,7 @@ func request_path(channel: String, from: Vector2i, targets: Array[Vector2i]) -> 
 	nav_peak_submit_usec=maxi(nav_peak_submit_usec,Time.get_ticks_usec()-start)
 	return token
 
-func pump_navigation() -> void:
+func pump_navigation(dispatch: bool=true) -> void:
 	# Index is published only after its worker has finished, then immutable.
 	if nav_index_job!=null and not nav_index_job.thread.is_alive():
 		nav_index_job.thread.wait_to_finish()
@@ -423,6 +433,7 @@ func pump_navigation() -> void:
 			nav_last_first_usec=job.first_usec if job.first_usec>0 else job.elapsed_usec
 			nav_last_mode=job.mode
 			nav_results[channel]={"token":record.token,"path":job.result,"revision":job.revision,"from":record.from}
+	if not dispatch: return
 	# Keep player dispatch independent of the shared mob worker cap. At
 	# most two non-player search threads are alive, including cancelled ones.
 	var running_mobs := nav_jobs.size()-(1 if nav_jobs.has("player") else 0)

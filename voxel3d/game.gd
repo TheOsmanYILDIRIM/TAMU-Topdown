@@ -1601,7 +1601,7 @@ func accept_player_path() -> void:
 func _physics_process(delta: float) -> void:
 	if not ready_world:
 		return
-	world.pump_navigation()
+	if paused_game or death: world.pump_navigation()
 	motion_previous = player.position
 	if is_instance_valid(enemy):
 		enemy_previous = enemy.position
@@ -1803,11 +1803,14 @@ func pump_sector_stream() -> void:
 	var wanted := desired_stream_pages()
 	prune_stream_pages(wanted)
 	window_visual_radius=visual_stream_radius()
-	var native_radius := ceili(minf(window_visual_radius,visual_radius_for_aspect(get_viewport().get_visible_rect().size.x/maxf(1.0,get_viewport().get_visible_rect().size.y))))
-	world.viewer.view_distance=native_radius
-	world.terrain.max_view_distance=ceili(float(native_radius)/S.VOXEL_M)+16
+	var size := get_viewport().get_visible_rect().size
+	# Keep a static preload margin, but draw only the useful screen footprint.
+	var native_radius := ceili(clampf(camera.size*maxf(1.0,size.x/maxf(1.0,size.y))*0.75+20.0,float(S.VIEW_M),window_visual_radius))
+	if world.viewer.view_distance!=native_radius: world.viewer.view_distance=native_radius
+	var terrain_limit := ceili(float(maxi(native_radius,ceili(MobConfig.SIM_FAR)))/S.VOXEL_M)+16
+	if world.terrain.max_view_distance!=terrain_limit: world.terrain.max_view_distance=terrain_limit
 	for target: World in stream_pages.values():
-		target.terrain.max_view_distance=world.terrain.max_view_distance
+		if target.terrain.max_view_distance!=terrain_limit: target.terrain.max_view_distance=terrain_limit
 	if stream_worker!=null and not stream_worker.is_alive():
 		var prepared: Variant=stream_worker.wait_to_finish()
 		stream_worker=null
@@ -1874,7 +1877,10 @@ func simulate_window(delta: float) -> void:
 	# Include static/cancelled workers until they actually finish.
 	for target: World in stream_pages.values():
 		if not peers.has(target): peers.append(target)
-	for target: World in peers: target.nav_peers=peers
+	for target: World in peers:
+		target.nav_peers=peers
+		# Reap completed workers from static pages without launching new jobs.
+		if not pages.has(target): target.pump_navigation(false)
 	var budget := {"ai":MobConfig.DECISIONS_PER_TICK,"paths":MobConfig.PATH_REQUESTS_PER_TICK}
 	window_simulated_pages=pages.size()
 	for i: int in range(pages.size()):
@@ -1884,7 +1890,7 @@ func simulate_window(delta: float) -> void:
 		var at := target.to_local(player.global_position)
 		if target!=world:
 			target.player_cell=target.cell_at(at)
-			target.pump_navigation()
+		target.pump_navigation()
 		runtime.shared_budget=budget
 		runtime.begin_step(delta,at)
 		hp=runtime.simulate(delta,at,hp)
