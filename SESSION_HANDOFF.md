@@ -318,7 +318,7 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 | C02 | Kabuk Sırtı / Orman Geyiği temel rig | source_committed | Kullanıcı onaylı V02 temel geyik, V03 hareket + V01 ölüm, V05 skin; Runtime bağlantısı ve 14/14 native Godot kontrolü + voxel smoke geçti; genel CI O01 yan adım testleri nedeniyle bloklu. Kabuk Sırtı Rotated V02 + UV Referans V02 kaynakları `tools/kabuk_sirti/` altında; skin V01 + animasyon V02 onaylı/kayıtlı, iki ölüm kaydedildi, Kabuk Sırtı runtime ve özel Godot/renderer + genel smoke testleri geçti; tam paket/cihaz açık. | SOHBET-VOX-C02 |
 | C03 | Taşkabuk | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
 | C04 | Yosun Gezginciği | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
-| C05 | İz Avcısı | source_committed | V04 özgün model/UV ve kullanıcı onaylı 34 animasyon/rota + kesintisiz akış kaynakları `tools/iz_avcisi/animations_approved.zip` içinde; 240 Hz yerel denetim raporları mevcut. Native rig, runtime ve cihaz açık. | SOHBET-VOX-C05 |
+| C05 | İz Avcısı | runtime_pending_verification | V04 özgün model/UV, 34 onaylı hareket; native rig bake ve mevcut Hunting içine sınırlı sürü baskısı/avcı bağlantısı eklendi. CI ve görsel/cihaz kabulü açık. | SOHBET-VOX-C05 |
 | C06 | Diken Omuz | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
 | C07 | Dere Pusucusu | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
 | C08 | Kırıkdiş | queued | Eski TAMU-K-K docs/bestiary konsept adayı; model/rig doğrulanmadı | — |
@@ -350,6 +350,10 @@ Durumlar: `queued`, `claimed`, `concept_review`, `concept_approved`, `modeling`,
 
 - Event: `tamu_vox_c05_approved_animations_20261212`. Kullanıcı V04 kedi yürüyüşleri, V05 dönüşler, V06 davranışları sonrası kesintisiz oyun-kamerası akışını görsel olarak onayladı ve GitHub kaydı istedi. Kaynak `tools/iz_avcisi/animations_approved.zip` (77.709 B, SHA256 `62d4512d62c0f4be8745c63ee1511e112f706e5556ae1f7e3a61a8cea9ed1cc3`, Git blob `916f7071dec8319859cbb221733d571095aa3db9`), 34 klip/rota + 18 s akış, düzenlenebilir Python, rig, render ve doğrulama betikleri. V04 özgün kaynak modeli ve boyalı paftalar değişmedi; 39/39 hücre/renk parmak izi eşleşti.
 - 240 Hz örneklem: 1053 düz hareket + 4074 dönüş + 10595 davranış + 1346 idle/listen + 4320 kesintisiz akış = 21388 poz; 741 parça çifti. İlk akış taramasındaki 14 sorunlu kare küçük sahneye özgü baş, hock, diz yönü ve kuyruk kökü düzeltmeleriyle giderildi. Son taramada yeni çift çakışması, parent temas kopması, incik/pati penetrasyonu ve basan pati kayması yok. 65 özgün örtüşen çift ayrı raporlanır; sürekli CCD değil. Dönüş swing IK clamp 3,483 mm, akış 1,304 mm. Orijinal paletle yerel render, gerçek Godot değil. Ölümde gövde yaklaşık 11 cm yüksek; beslenme/içme yükseltilmiş temas varsayar. Genel runtime geçiş/terrain IK, boyalı atlasın deformasyonu, native ArrayMesh/rig, canlı davranış bağlantısı, CI ve fiziksel Android doğrulaması açık. Mevcut kanonik Beyin görevi rev39 okundu; tam DirectSync snapshot doğrulanmadı, yeni görev veya receipt oluşturulmadı.
+
+#### C05 — ilk native avcı entegrasyonu (2026-12-12)
+
+- Tek mevcut Hunting otoritesine C05; Kabuk Sırtı yavrusu önceliği, yakın yetişkin varsa dış kanada baskı, ayrıldığında kovala/ısır, koruma dönerse isabet iptal. 0,35 s karar aralığı, 6 s baskı sınırı, 3 s geri çekilme; en fazla dört yerel komşu/kenar, yeni global yol isteği yok. Sürü tepkisi mevcut alarm/retreat/defend; avcı leşi ve doyması mevcut kayıt/hasar/yeme sisteminde. Doğal ayrılma her arazide garanti edilmez. 34 kaynak hareket native mesh/skin bankasına dönüştürülür, orijinal 512 UV/doku korunur; bel düzlem bölme ve ankraj/IK düzeltmesi. İlk hareket düz kuru eş-yükseklik hücreleri ile sınırlı; genel canlı geçiş/çakışma, gerçek Godot/CI/Android kabulü henüz doğrulanmadı.
 
 #### C02 — SOHBET-VOX-C02 (2026-12-11)
 

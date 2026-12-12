@@ -1,6 +1,11 @@
 extends Node3D
 ## Shared hunting runtime. Species supply approved bodies, groups and stats.
 const World = preload("res://voxel3d/world.gd")
+const C05Visual = preload("res://voxel3d/iz_avcisi.gd")
+const C05Tactics = preload("res://voxel3d/iz_avcisi_tactics.gd")
+const C05_ID := "surface:iz_avcisi:0"
+const C05_DIRS := [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]
+var c05_removed: Dictionary = {}
 const DECISION := 0.35
 const SMELL := 12.0
 const HEARING := 18.0
@@ -45,7 +50,7 @@ func threats() -> Dictionary:
 	for id: String in hunters:
 		var a: Dictionary=hunters[id]
 		if float(a["health"])<=0.0 or not is_instance_valid(a["body"]): continue
-		if a["mode"] in ["chase","intercept","strike","contest"]: result[id]=a["body"].position
+		if a["mode"] in ["chase","intercept","strike","contest","drive"]: result[id]=a["body"].position
 	return result
 
 func prey() -> Dictionary:
@@ -56,11 +61,11 @@ func prey() -> Dictionary:
 			if float(a["health"])<=0.0: continue
 			var body: Node3D=a["body"]
 			var vulnerability: float=population.prey_vulnerability(id) if population.has_method("prey_vulnerability") else 1.0-float(a["health"])/45.0
-			result[id]={"body":body,"vulnerability":vulnerability,"population":population}
+			result[id]={"body":body,"vulnerability":vulnerability,"population":population,"age":str(body.get_meta("age_class","adult")),"herd":str(body.get_meta("herd_id",""))}
 	return result
 
 func corpse_at(id: String) -> Vector3:
-	if hunters.has(id): return hunters[id]["body"].position
+	if hunters.has(id) and is_instance_valid(hunters[id]["body"]): return hunters[id]["body"].position
 	for population: Node in populations:
 		if population.animals.has(id): return population.animals[id]["body"].position
 	var record: Dictionary=carcasses[id]
@@ -85,7 +90,7 @@ func nearest_carcass(at: Vector3) -> String:
 	var result := ""
 	var ids: Array=carcasses.keys()
 	for id: String in hunters:
-		if int(hunters[id].get("portions",0))>0: ids.append(id)
+		if int(hunters[id].get("portions",0))>0 and not ids.has(id): ids.append(id)
 	for id: String in ids:
 		var pos := corpse_at(id)
 		var distance := at.distance_to(pos)
@@ -117,10 +122,12 @@ func actor_cell_taken(p: Vector2i,body: Node3D) -> bool:
 	for population: Node in populations:
 		for id: String in population.animals:
 			var animal: Dictionary=population.animals[id]
-			if float(animal["health"])>0.0 and animal["cell"]==p: return true
+			if float(animal["health"])>0.0:
+				if animal["cell"]==p: return true
+				if is_instance_valid(body) and body.get_meta("species_id",&"")==&"core:iz_avcisi" and (animal.get("target")==p or p in animal.get("route",[])): return true
 	for id: String in hunters:
 		var other: Dictionary=hunters[id]
-		if float(other["health"])>0.0 and other["body"]!=body and other["cell"]==p: return true
+		if float(other["health"])>0.0 and other["body"]!=body and (other["cell"]==p or other.get("edge")==p): return true
 	return false
 
 func approach_cell(at: Vector3,body: Node3D) -> Vector2i:
@@ -156,6 +163,7 @@ func plan(id: String,live: Dictionary,pack_targets: Dictionary,player_at: Vector
 	var a: Dictionary=hunters[id]
 	if float(a["health"])<=0.0 or not is_instance_valid(a["body"]): return
 	var at: Vector3=a["body"].position
+	if bool(a.get("c05",false)) and elapsed<float(a["anim_until"]): return
 	if float(a["sated_until"])>elapsed:
 		var nearby := nearest_carcass(at)
 		if not nearby.is_empty() and at.distance_to(corpse_at(nearby))<3.0: order(a,"sated","",away(at,corpse_at(nearby),3.0))
@@ -185,7 +193,8 @@ func plan(id: String,live: Dictionary,pack_targets: Dictionary,player_at: Vector
 		if at.distance_to(pos)<=REACH: stop(a,"eat",corpse)
 		else: order(a,"scavenge",corpse,pos)
 		return
-	if not bool(a["scavenger"]):
+	if bool(a.get("c05",false)) and not bool(a["scavenger"]) and c05_plan(id,a,live): return
+	if not bool(a["scavenger"]) and not bool(a.get("c05",false)):
 		var pack: String=a["pack"]
 		var target: String=pack_targets.get(pack,"") if not pack.is_empty() else ""
 		if not live.has(target) or at.distance_to(live[target]["body"].position)>SIGHT: target=choose_prey(at,live)
@@ -224,6 +233,15 @@ func hurt(id: String,damage: float,attacker: Vector3) -> bool:
 		a["mode"]="death"
 		body.set_meta("hunting_dead",true)
 		a["portions"]=2
+		if bool(a.get("c05",false)):
+			a["event_at"]=INF; a["serial"]=int(a["serial"])+1; a["anim_clip"]="death"; a["anim_until"]=INF
+			c05_removed[id]=true
+			var p := world.cell_at(body.position)
+			carcasses[id]={"cell":[p.x,p.y],"portions":2}
+	elif bool(a.get("c05",false)):
+		a["event_at"]=INF; a["serial"]=int(a["serial"])+1; a["anim_clip"]="hit_left" if int(a["serial"])%2==0 else "hit_right"; a["anim_until"]=elapsed+0.8
+		a["recover_until"]=elapsed+3.0; a["pressure_since"]=-1.0; a["locked"]=""
+		c05_order(a,"withdraw","",away(a["body"].position,attacker,3.0))
 	return true
 
 func eat(id: String,corpse: String) -> bool:
@@ -234,9 +252,12 @@ func eat(id: String,corpse: String) -> bool:
 	if hunters.has(corpse):
 		var remains: Dictionary=hunters[corpse]
 		remains["portions"]=int(remains["portions"])-1
+		if carcasses.has(corpse):
+			if int(remains["portions"])==0: carcasses.erase(corpse)
+			else: carcasses[corpse]["portions"]=remains["portions"]
 		if int(remains["portions"])==0:
 			var body: Node3D=remains["body"]
-			body.queue_free()
+			if is_instance_valid(body): body.queue_free()
 		a["sated_until"]=elapsed+MEAL
 		stop(a,"sated")
 		return true
@@ -312,6 +333,14 @@ func tick(dt: float,player_at: Vector3,player_health: float) -> float:
 		for id: String in hunters:
 			var a: Dictionary=hunters[id]
 			if float(a["health"])<=0.0 or elapsed<float(a["ready_at"]): continue
+			if bool(a.get("c05",false)):
+				if elapsed>=float(a["anim_until"]) and a["body"].position.distance_to(world.center(a["cell"]))<0.001:
+					var c05_target: String=a["target"]
+					if a["mode"]=="eat": c05_event(a,"feed",c05_target,1.1,2.8)
+					elif a["mode"]=="contest":
+						var rival_at: Vector3=player_at if c05_target=="player" else (hunters[c05_target]["body"].position if hunters.has(c05_target) and is_instance_valid(hunters[c05_target]["body"]) else Vector3(INF,INF,INF))
+						if a["body"].position.distance_to(rival_at)<=REACH: c05_event(a,"bite",c05_target,0.43,1.2)
+				continue
 			var at: Vector3=a["body"].position
 			var target: String=a["target"]
 			if a["mode"]=="eat":
@@ -327,5 +356,197 @@ func tick(dt: float,player_at: Vector3,player_health: float) -> float:
 					a["ready_at"]=elapsed+1.0
 	for id: String in hunters:
 		var a: Dictionary=hunters[id]
-		if float(a["health"])>0.0: move_agent(id,a,dt)
+		if bool(a.get("c05",false)):
+			if not is_instance_valid(a["body"]): continue
+			a["previous"]=a["body"].position; a["previous_yaw"]=a["yaw"]
+			if float(a["health"])>0.0:
+				damage+=c05_apply_event(id,a,player_at)
+				c05_move(a,dt)
+		elif float(a["health"])>0.0: move_agent(id,a,dt)
 	return damage
+
+# C05 is a single bounded local predator; use the existing prey, damage,
+# carcass, hearing, contest and satiety authority, not a second ecosystem.
+func spawn_c05(removed: Dictionary,protected: Vector2i) -> bool:
+	c05_removed=removed
+	if not C05Visual.load_source(): return false
+	var id := C05_ID
+	if removed.has(id) and not carcasses.has(id): return false
+	var p := Vector2i(999,999)
+	if carcasses.has(id):
+		var record: Dictionary=carcasses[id]
+		p=Vector2i(int(record["cell"][0]),int(record["cell"][1]))
+	else:
+		var live := prey(); var focus := Vector3.ZERO; var found := false
+		for key: String in live:
+			if not found or live[key]["age"]=="juvenile":
+				focus=live[key]["body"].position; found=true
+				if live[key]["age"]=="juvenile": break
+		if not found: return false
+		var origin := world.cell_at(focus); var best := -INF
+		for radius: int in range(6,13):
+			for x: int in range(-radius,radius+1):
+				for z: int in range(-radius,radius+1):
+					if maxi(absi(x),absi(z))!=radius: continue
+					var q := origin+Vector2i(x,z)
+					if q.distance_squared_to(protected)<25 or not c05_open(q): continue
+					var exits := 0
+					for d: Vector2i in C05_DIRS:
+						if c05_open(q+d) and world.can_travel(q,q+d) and world.height_at(q)==world.height_at(q+d): exits+=1
+					if exits==0: continue
+					var score := float(exits)*2.0-absf(world.center(q).distance_to(focus)-6.0)
+					if score>best: best=score; p=q
+			if p!=Vector2i(999,999): break
+	if not world.inside(p): return false
+	var body := StaticBody3D.new(); body.name="IzAvcisi"; body.collision_layer=2; body.collision_mask=0
+	world.objects_root.add_child(body); body.position=world.center(p)
+	if not register(id,body,"",false,85.0,2.2,22.0): body.queue_free(); return false
+	body.set_meta("species_id",&"core:iz_avcisi")
+	var pick := CollisionShape3D.new(); var box := BoxShape3D.new(); box.size=Vector3(0.74,1.25,1.55)
+	pick.shape=box; pick.position=Vector3(0,0.62,0.12); body.add_child(pick)
+	var visual := C05Visual.new(); body.add_child(visual); visual.reset_motion(body.position,0.0)
+	var a: Dictionary=hunters[id]
+	a.merge({"c05":true,"visual":visual,"previous":body.position,"previous_yaw":0.0,"yaw":0.0,"velocity":0.0,"edge":p,"last_cell":p,"edge_revision":world.nav_revision,"locked":"","pressure_since":-1.0,"recover_until":0.0,"serial":0,"anim_clip":"","anim_until":0.0,"event_at":INF,"event_target":"","event_kind":"","edge_checks":0,"decision_count":0},true)
+	if carcasses.has(id):
+		a["health"]=0.0; a["mode"]="death"; a["portions"]=int(carcasses[id]["portions"]); a["anim_clip"]="death"; a["anim_until"]=INF
+		body.collision_layer=0; body.set_meta("hunting_dead",true); world.objects.erase(id)
+		visual.clip="death"; visual.time=2.5; visual.event_serial=0; visual.blend=1.0; visual.pose=C05Visual.sample("death",2.5); visual.publish()
+	return true
+
+func c05_open(p: Vector2i,body: Node3D=null) -> bool:
+	return world.passable(p) and world.dry(p) and not world.reserved.has(p) and world.flat_patch(p) and not actor_cell_taken(p,body)
+
+func c05_order(a: Dictionary,mode: String,target: String,point: Vector3) -> void:
+	a["mode"]=mode; a["target"]=target; a["goal"]=world.cell_at(point)
+
+func c05_plan(_id: String,a: Dictionary,live: Dictionary) -> bool:
+	# False lets the shared noise/idle fallback run; carcass/contest is shared.
+	var body: Node3D=a["body"]; var at := body.position
+	a["decision_count"]=int(a["decision_count"])+1
+	if elapsed<float(a["recover_until"]):
+		if a["mode"]!="withdraw": stop(a,"withdraw")
+		return true
+	var target := C05Tactics.select(at,live,str(a["locked"]))
+	if target.is_empty(): a["locked"]=""; a["pressure_since"]=-1.0; return false
+	a["locked"]=target
+	var victim: Node3D=live[target]["body"]; var pos := victim.position
+	var guard := C05Tactics.guard(target,live)
+	if not guard.is_empty():
+		var adult: Node3D=live[guard]["body"]
+		if float(a["pressure_since"])<0.0: a["pressure_since"]=elapsed
+		var duration := elapsed-float(a["pressure_since"])
+		if duration>=C05Tactics.PRESSURE_TIME:
+			a["recover_until"]=elapsed+C05Tactics.RECOVERY; a["pressure_since"]=-1.0; a["locked"]=""
+			c05_order(a,"withdraw","",away(at,adult.position,3.0)); return true
+		var side := 1.0 if int(duration/2.0)%2==0 else -1.0
+		var flank := C05Tactics.flank(at,adult.position,pos,side)
+		c05_order(a,"stalk" if at.distance_to(adult.position)>3.6 else "drive",target,flank)
+		return true
+	a["pressure_since"]=-1.0
+	var gap := at.distance_to(pos)
+	if gap<=REACH and body.position.distance_to(world.center(a["cell"]))<0.001:
+		stop(a,"strike",target); c05_event(a,"bite",target,0.43,1.2)
+	else:
+		c05_order(a,"stalk" if gap>5.0 else "chase",target,pos)
+	return true
+
+func c05_event(a: Dictionary,clip: String,target: String,impact: float,duration: float) -> void:
+	a["serial"]=int(a["serial"])+1; a["anim_clip"]=clip; a["anim_until"]=elapsed+duration
+	a["event_kind"]=clip; a["event_target"]=target; a["event_at"]=elapsed+impact
+
+func c05_apply_event(id: String,a: Dictionary,player_at: Vector3) -> float:
+	if elapsed<float(a["event_at"]): return 0.0
+	a["event_at"]=INF
+	var target: String=a["event_target"]; var at: Vector3=a["body"].position
+	if a["event_kind"]=="feed": eat(id,target); return 0.0
+	if a["event_kind"]!="bite": return 0.0
+	if a["mode"]=="contest":
+		if target=="player" and at.distance_to(player_at)<=REACH: noise(at); return float(a["damage"])
+		if hunters.has(target) and is_instance_valid(hunters[target]["body"]) and at.distance_to(hunters[target]["body"].position)<=REACH: hurt(target,float(a["damage"]),at)
+		return 0.0
+	# One fresh bounded snapshot at impact: a returning adult cancels the bite.
+	var live := prey()
+	if live.has(target) and C05Tactics.guard(target,live).is_empty():
+		var victim: Dictionary=live[target]
+		if at.distance_to(victim["body"].position)<=REACH and victim["population"].hurt(target,float(a["damage"]),at).get("ok",false): noise(at)
+	return 0.0
+
+func c05_choose_edge(a: Dictionary) -> Vector2i:
+	var cell: Vector2i=a["cell"]; var goal: Vector2i=a["goal"]
+	var body: Node3D=a["body"]; var best := INF; var result := cell
+	if cell==goal: return cell
+	for d: Vector2i in C05_DIRS:
+		var q := cell+d
+		# Four bounded neighbor checks per completed edge, no A*/HPA requests.
+		a["edge_checks"]=int(a["edge_checks"])+1
+		if not c05_open(q,body) or world.height_at(q)!=world.height_at(cell) or not world.can_travel(cell,q): continue
+		var score := float(q.distance_squared_to(goal))+(1.5 if q==a["last_cell"] else 0.0)+absf(angle_difference(float(a["yaw"]),atan2(float(d.x),float(d.y))))*0.3
+		if score<best: best=score; result=q
+	# Never run endlessly in place around a blocked objective.
+	return result
+
+func c05_face(a: Dictionary,target: Vector3,dt: float) -> float:
+	var body: Node3D=a["body"]; var diff := target-body.position; diff.y=0.0
+	if diff.length_squared()<0.000001: return 0.0
+	var wanted := atan2(diff.x,diff.z); var angle := angle_difference(float(a["yaw"]),wanted)
+	a["yaw"]=wrapf(float(a["yaw"])+clampf(angle,-1.5*dt,1.5*dt),-PI,PI)
+	# Rotate the pick shape, not the separately animated visual/root.
+	var pick := body.get_child(0) as CollisionShape3D
+	if pick!=null: pick.rotation.y=float(a["yaw"]); pick.position=Basis(Vector3.UP,float(a["yaw"]))*Vector3(0,0.62,0.12)
+	return absf(angle)
+
+func c05_move(a: Dictionary,dt: float) -> void:
+	var body: Node3D=a["body"]; var cell: Vector2i=a["cell"]
+	var edge: Vector2i=a["edge"]; var centered := body.position.distance_to(world.center(cell))<0.001
+	if centered:
+		if a["mode"] in ["idle","strike","eat","death"] or elapsed<float(a["anim_until"]) or a["goal"]==cell:
+			a["velocity"]=0.0; a["edge"]=cell; body.set_meta("hunt_edge",cell)
+			var target: String=a["target"]
+			if world.objects.has(target): c05_face(a,world.objects[target].position,dt)
+			elif carcasses.has(target): c05_face(a,corpse_at(target),dt)
+			return
+		# Reuse the chosen edge while turning. A changed navigation revision
+		# invalidates only that edge. No repeated scan while blocked.
+		if edge==cell or int(a["edge_revision"])!=world.nav_revision:
+			if elapsed<float(a.get("next_edge_at",0.0)): return
+			edge=c05_choose_edge(a); a["edge"]=edge; body.set_meta("hunt_edge",edge); a["edge_revision"]=world.nav_revision
+			if edge==cell: a["velocity"]=0.0; a["next_edge_at"]=elapsed+DECISION; return
+	if edge==cell: return
+	if int(a["edge_revision"])!=world.nav_revision and not world.can_travel(cell,edge):
+		body.position=world.center(cell); a["edge"]=cell; a["velocity"]=0.0; return
+	if centered and actor_cell_taken(edge,body): a["edge"]=cell; body.set_meta("hunt_edge",cell); a["next_edge_at"]=elapsed+DECISION; return
+	var point := world.center(edge); var angle := c05_face(a,point,dt)
+	var speed := 2.2 if a["mode"] in ["chase","drive"] else (1.25 if a["mode"] in ["withdraw","contest","scavenge"] else (0.58 if a["mode"]=="stalk" else 0.85))
+	if angle>0.32: speed*=clampf(1.0-angle/1.0,0.0,1.0)
+	if centered and angle>0.65: speed=0.0
+	a["velocity"]=move_toward(float(a["velocity"]),speed,dt*2.4)
+	body.position=world.move_on_surface(body.position,point,minf(body.position.distance_to(point),float(a["velocity"])*dt))
+	if body.position.distance_to(point)<0.001:
+		body.position=point; a["last_cell"]=cell; a["cell"]=edge; body.set_meta("cell",edge)
+		a["edge_revision"]=world.nav_revision
+
+func render_c05(dt: float,alpha: float,paused: bool) -> void:
+	if paused or not hunters.has(C05_ID): return
+	var a: Dictionary=hunters[C05_ID]; var body: Node3D=a["body"]
+	if not is_instance_valid(body): return
+	var v: C05Visual=a["visual"]
+	if not is_instance_valid(v): return
+	var at: Vector3=a["previous"].lerp(body.position,alpha)
+	var yaw := lerp_angle(float(a["previous_yaw"]),float(a["yaw"]),alpha)
+	v.position=at-body.position
+	var requested := "idle"
+	if a["mode"]=="death": requested="death"
+	elif elapsed<float(a["anim_until"]): requested=str(a["anim_clip"])
+	else:
+		var speed := float(a["velocity"])
+		if speed>1.5: requested="gallop"
+		elif speed>0.93: requested="trot"
+		elif speed>0.08: requested="stalk" if a["mode"]=="stalk" else "walk"
+		elif a["mode"]=="drive": requested="threat"
+		elif a["mode"]=="watch" or a["mode"]=="investigate": requested="listen"
+	# No per-frame pose work for distant actors; resume on visibility.
+	if at.distance_squared_to(world.center(world.player_cell))>35.0*35.0:
+		v.visible=false; v.reset_motion(at,yaw); return
+	v.visible=true
+	if requested=="death" and v.clip=="death" and v.time>=2.5: return
+	v.advance(at,yaw,dt,requested,int(a["serial"]),Callable(world,"surface_y_at"))

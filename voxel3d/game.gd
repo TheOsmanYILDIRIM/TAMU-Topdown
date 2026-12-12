@@ -285,6 +285,7 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 		hunting=Hunting.new(); hunting.name="Hunting"; world.add_child(hunting)
 		if not state().has("carcasses"): state()["carcasses"]={}
 		hunting.setup(world,[armored_wildlife,wildlife],state()["carcasses"])
+		hunting.spawn_c05(state()["removed"],spawn)
 	world.rebuild_navigation()
 	world.rebuild_decor()
 	if VoxelTrees.baked.size()==VoxelTrees.BAKE_FAMILIES.size():
@@ -492,6 +493,7 @@ func render_motion(delta: float, fraction: float) -> void:
 		enemy_visual.position = enemy_pose-enemy.position
 	if is_instance_valid(wildlife): wildlife.render(delta,alpha,paused_game or death)
 	if is_instance_valid(armored_wildlife): armored_wildlife.render(delta,alpha,paused_game or death)
+	if is_instance_valid(hunting): hunting.render_c05(delta,alpha,paused_game or death)
 	update_camera(pose,delta)
 	if is_instance_valid(world.vegetation):
 		var actors: Dictionary={"player":pose}
@@ -955,6 +957,9 @@ func set_character_appearance(value: Dictionary) -> void:
 
 func resource_label(kind: String) -> String:
 	if kind=="woodland_deer": return "Orman Geyiği"
+	if kind=="hunter":
+		var hunter_body: Node3D=world.objects.get(selected)
+		if is_instance_valid(hunter_body) and hunter_body.get_meta("species_id",&"")==&"core:iz_avcisi": return "İz Avcısı"
 	if kind=="kabuk_sirti":
 		var animal: Node3D=world.objects.get(selected)
 		if is_instance_valid(animal) and animal.has_meta("age_class"):
@@ -1402,12 +1407,12 @@ func restore(data: Dictionary) -> Error:
 		if not record is Dictionary or not record.get("edits") is Dictionary or not record.get("removed") is Dictionary or not record.get("placed") is Array:
 			return ERR_INVALID_DATA
 		if record.has("carcasses"):
-			if not record.carcasses is Dictionary or record.carcasses.size()>7 or (r=="cave" and not record.carcasses.is_empty()): return ERR_INVALID_DATA
+			if not record.carcasses is Dictionary or record.carcasses.size()>8 or (r=="cave" and not record.carcasses.is_empty()): return ERR_INVALID_DATA
 			for id: Variant in record.carcasses:
 				if not id is String or not record.removed.has(id): return ERR_INVALID_DATA
 				var parts := String(id).split(":")
 				if parts.size()!=3 or parts[0]!="surface" or not parts[2].is_valid_int(): return ERR_INVALID_DATA
-				if not ((parts[1]=="kabuk_sirti" and exact_int(int(parts[2]),0,4)) or (parts[1]=="woodland_deer" and exact_int(int(parts[2]),0,1))): return ERR_INVALID_DATA
+				if not ((parts[1]=="kabuk_sirti" and exact_int(int(parts[2]),0,4)) or (parts[1]=="woodland_deer" and exact_int(int(parts[2]),0,1)) or (parts[1]=="iz_avcisi" and exact_int(int(parts[2]),0,0))): return ERR_INVALID_DATA
 				if String(id)!="surface:%s:%d"%[parts[1],int(parts[2])]: return ERR_INVALID_DATA
 				var corpse: Variant=record.carcasses[id]
 				if not corpse is Dictionary or not valid_cell(corpse.get("cell")) or not exact_int(corpse.get("portions"),1,3 if parts[1]=="kabuk_sirti" else 2): return ERR_INVALID_DATA

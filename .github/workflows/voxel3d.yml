@@ -16,13 +16,15 @@ jobs:
       - name: Bake native O01 source animations
         run: |
           set -euo pipefail
-          python -m pip install numpy scipy numba Pillow
+          python -m pip install numpy scipy numba Pillow opencv-python-headless
           python tools/bake_o01.py
           test -s voxel3d/data/o01_actions.zip
           python tools/bake_defense.py --check
           python tools/bake_ambient.py
           python tools/bake_kabuk_sirti.py
           test -s voxel3d/data/kabuk_sirti_animation.zip
+          python tools/bake_iz_avcisi.py
+          test -s voxel3d/data/iz_avcisi_animation.zip
       - name: Install verified Godot and Voxel Tools
         run: |
           archive=Godot_v4.7.2-stable_linux.x86_64.zip
@@ -50,6 +52,9 @@ jobs:
           timeout 75 godot --headless --path . -s res://voxel3d/tests/woodland_deer_test.gd 2>&1 | tee "$RUNNER_TEMP/woodland_deer.log"
           grep -F 'WOODLAND_DEER_FAILURES=0' "$RUNNER_TEMP/woodland_deer.log"
           if grep -E 'SCRIPT ERROR|Parse Error|FAIL:' "$RUNNER_TEMP/woodland_deer.log"; then exit 1; fi
+          timeout 100 godot --headless --path . -s res://voxel3d/tests/iz_avcisi_test.gd 2>&1 | tee "$RUNNER_TEMP/iz_avcisi.log"
+          grep -F 'C05_FAILURES=0' "$RUNNER_TEMP/iz_avcisi.log"
+          if grep -E 'SCRIPT ERROR|Parse Error|FAIL:' "$RUNNER_TEMP/iz_avcisi.log"; then exit 1; fi
           timeout 75 godot --headless --path . -s res://voxel3d/tests/smoke.gd 2>&1 | tee "$RUNNER_TEMP/smoke.log"
           grep -F 'TAMU_VOXEL_SMOKE_FAILURES=0' "$RUNNER_TEMP/smoke.log"
           timeout 90 godot --headless --path . -s res://voxel3d/tests/o01_action_test.gd 2>&1 | tee "$RUNNER_TEMP/o01_action.log"
@@ -162,7 +167,7 @@ jobs:
           git archive HEAD | tar -x -C "$RUNNER_TEMP/tamu-voxel"
           cp -a addons/zylann.voxel "$RUNNER_TEMP/tamu-voxel/addons/"
           cp -a voxel3d/baked "$RUNNER_TEMP/tamu-voxel/voxel3d/"
-          cp voxel3d/data/o01_actions.zip voxel3d/data/kabuk_sirti_animation.zip "$RUNNER_TEMP/tamu-voxel/voxel3d/data/"
+          cp voxel3d/data/o01_actions.zip voxel3d/data/kabuk_sirti_animation.zip voxel3d/data/iz_avcisi_animation.zip "$RUNNER_TEMP/tamu-voxel/voxel3d/data/"
           cd "$RUNNER_TEMP/tamu-voxel"
           zip -qr "$RUNNER_TEMP/TAMU-Voxel-3D.zip" .
           unzip -tq "$RUNNER_TEMP/TAMU-Voxel-3D.zip"
@@ -247,13 +252,15 @@ jobs:
       - name: Bake native O01 source animations for Android
         run: |
           set -euo pipefail
-          python -m pip install numpy scipy numba Pillow
+          python -m pip install numpy scipy numba Pillow opencv-python-headless
           python tools/bake_o01.py
           test -s voxel3d/data/o01_actions.zip
           python tools/bake_defense.py --check
           python tools/bake_ambient.py
           python tools/bake_kabuk_sirti.py
           test -s voxel3d/data/kabuk_sirti_animation.zip
+          python tools/bake_iz_avcisi.py
+          test -s voxel3d/data/iz_avcisi_animation.zip
       - name: Export and verify Android debug APK
         run: |
           set -euo pipefail
@@ -270,6 +277,7 @@ jobs:
           unzip -p "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" assets/voxel3d/data/o01_defense.zip | cmp - voxel3d/data/o01_defense.zip
           unzip -p "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" assets/voxel3d/data/o01_ambient.zip | cmp - voxel3d/data/o01_ambient.zip
           unzip -p "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" assets/voxel3d/data/kabuk_sirti_animation.zip | cmp - voxel3d/data/kabuk_sirti_animation.zip
+          unzip -p "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" assets/voxel3d/data/iz_avcisi_animation.zip | cmp - voxel3d/data/iz_avcisi_animation.zip
           if grep -E "assets/voxel3d/data/B0[123]_source.png(\\.import)?$" "$RUNNER_TEMP/tamu-apk-files.txt"; then exit 1; fi
           unzip -t "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" >/dev/null
           if unzip -Z1 "$RUNNER_TEMP/tamu-apk/TAMU-Voxel-debug.apk" | grep -E 'assets/voxel3d/(data|tests)/(A0[1-5]_|a0[1-5]_|oak_hybrid_0[1-5]\.json|oak_hybrid_06_scale_preview\.json)'; then

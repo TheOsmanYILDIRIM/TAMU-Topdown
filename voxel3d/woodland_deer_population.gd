@@ -38,7 +38,7 @@ func site_ok(p: Vector2i, except: String = "") -> bool:
 	for id: Variant in world.objects:
 		if id==except: continue
 		var o: Node3D = world.objects[id]
-		if is_instance_valid(o) and o.get_meta("cell",Vector2i(999,999))==p: return false
+		if is_instance_valid(o) and (o.get_meta("cell",Vector2i(999,999))==p or o.get_meta("hunt_edge",Vector2i(999,999))==p): return false
 	return true
 
 func food_at(p: Vector2i) -> bool:

@@ -105,6 +105,9 @@ func site_ok(p: Vector2i,except: String) -> bool:
 		if not is_instance_valid(obj): continue
 		var q: Vector2i=obj.get_meta("cell",Vector2i(999,999))
 		if maxi(absi(p.x-q.x),absi(p.y-q.y))<=1: return false
+		if obj.has_meta("hunt_edge"):
+			var edge: Vector2i=obj.get_meta("hunt_edge")
+			if maxi(absi(p.x-edge.x),absi(p.y-edge.y))<=1: return false
 	return true
 
 func food_at(p: Vector2i) -> bool:
