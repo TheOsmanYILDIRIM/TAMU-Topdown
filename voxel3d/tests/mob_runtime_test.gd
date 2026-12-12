@@ -223,6 +223,10 @@ func run() -> void:
 	check(not C.valid_live_record("surface:kabuk_sirti:1",bad_life,"surface",{}),"expired live record rejected")
 	# Deterministic new birth IDs, never reusing original slots, and bounded
 	# combined live/corpse capacity (corpses consume capacity until eaten).
+	var deer_life: Dictionary=C.SPECIES["core:woodland_deer"]
+	var age_a := C.life_initial_days(deer_life,"adult","surface:woodland_deer:0")
+	var age_b := C.life_initial_days(deer_life,"adult","surface:woodland_deer:1")
+	check(age_a!=age_b and C.life_stage(deer_life,age_a)=="adult" and C.life_stage(deer_life,age_b)=="adult","initial deer ages staggered within approved adult stage")
 	var newborn_id := C.birth_id("core:woodland_deer",0,3)
 	var newborn := C.newborn_record("core:woodland_deer",Vector2i(2,3),[0,0],3)
 	check(newborn_id=="surface:woodland_deer:b:0:3" and C.instance_group(newborn_id)=="surface:woodland_deer:herd:0" and C.valid_live_record(newborn_id,newborn,"surface",{}),"newborn stable ID and save schema")

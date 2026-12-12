@@ -309,12 +309,21 @@ static func life_stage(entry: Dictionary,days: int) -> String:
 	if days<int(limits["elder"]): return "adult"
 	return "old"
 
-static func life_initial_days(entry: Dictionary,age: String) -> int:
+static func life_initial_days(entry: Dictionary,age: String,id: String="") -> int:
 	var limits: Dictionary=entry["life"]
 	match age:
 		"juvenile": return 0
 		"old": return int(limits["elder"])
-		_: return int(limits["mature"])
+		_:
+			var mature := int(limits["mature"])
+			# Existing initial herds retain their stage, but not a synchronized
+			# birthday. Persist the chosen age once; never reseed saved life.
+			if entry.has("group_size") and not id.is_empty() and not is_birth_id(id):
+				var size := int(entry["group_size"])
+				var member := posmod(int(id.get_slice(":",2)),size)
+				var fraction := lerpf(0.5 if size==2 else 0.25,0.75,float(member)/float(maxi(size-1,1)))
+				return mature+floori(float(int(limits["elder"])-mature)*fraction)
+			return mature
 
 static func life_health(entry: Dictionary,age: String) -> float:
 	var factors: Dictionary=entry.get("age_health",{"juvenile":0.6,"adult":1.0,"old":0.75})

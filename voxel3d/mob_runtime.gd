@@ -1042,7 +1042,7 @@ func advance_life_actor(id: String,day: int,region: String) -> void:
 	var body: Node3D=a["body"]
 	var previous_age := str(a.get("age",body.get_meta("age_class","adult")))
 	if not a.has("life"):
-		a["life"]={"days":C.life_initial_days(entry,previous_age),"day":day}
+		a["life"]={"days":C.life_initial_days(entry,previous_age,id),"day":day}
 		a["age"]=previous_age; body.set_meta("age_class",previous_age)
 		life_updates+=1
 		return

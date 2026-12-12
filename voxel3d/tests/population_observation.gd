@@ -22,6 +22,7 @@ var deer_peak_speed := 0.0
 var deer_escape_min_gap := INF
 var deer_hit_trace: Array=[]
 var last_hp: Dictionary={}
+var last_age: Dictionary={}
 
 func _initialize() -> void:
 	call_deferred("run")
@@ -70,9 +71,10 @@ func event_sample(game: Node3D,measure_modes: bool=false) -> void:
 					if a["target"]==a["cell"]: deer_escape_blocked+=1
 					deer_peak_speed=maxf(deer_peak_speed,float(a["speed"]))
 					deer_escape_min_gap=minf(deer_escape_min_gap,gap)
-				if last_hp.has(id) and hp<float(last_hp[id]):
+				var age := str(a.get("age",a["body"].get_meta("age_class","adult")))
+				if last_hp.has(id) and hp<float(last_hp[id]) and last_age.get(id)==age:
 					deer_hit_trace.append({"id":id,"seconds":float(ticks)*DT,"hp":hp,"mode":mode,"speed":float(a["speed"]),"gap":gap if is_finite(gap) else -1.0,"cell":C.cell_data(a["cell"]),"target":C.cell_data(a["target"])})
-				last_hp[id]=hp
+				last_hp[id]=hp; last_age[id]=age
 			if not modes.has(sp): modes[sp]={}
 			modes[sp][mode]=int(modes[sp].get(mode,0))+1
 	for id: String in last_live:
@@ -138,6 +140,7 @@ func run() -> void:
 				distance=minf(distance,game.world.center(p).distance_squared_to(a["body"].position))
 			if distance>best: best=distance; parking=p
 	game.player.position=game.world.center(parking); game.world.player_cell=parking
+	game.observe_births=true
 	game.clock.day=1; game.clock.time_of_day=0.0; game.clock.day_length_sec=day_seconds
 	first_live=initial.duplicate()
 	last_live=initial
@@ -192,7 +195,7 @@ func run() -> void:
 		produced+=C.corpse_limit(id,"surface")
 		if event_totals.has(sp): event_totals[sp][deaths[id]["cause"]]+=1
 	var consumed: int=initial_portions+produced-portions(game)-int(game.hunting.decayed_portions)
-	var result := {"label":label,"planned_days":days,"actual_days":float(ticks)*DT/day_seconds,"day_seconds":day_seconds,"physics_hz":60,"ticks":ticks,"initial":initial_count,"final":species_counts(live(game)),"births":born,"deaths":deaths,"events":event_totals,"modes_actor_seconds":modes,"corpse_portions_produced":produced,"corpse_portions_consumed":consumed,"corpse_portions_decayed":game.hunting.decayed_portions,"water_field_work":game.mob_runtime.water_work,"water_peak_usec":game.mob_runtime.water_peak_usec,"deer_escape_samples":deer_escape_samples,"deer_escape_blocked":deer_escape_blocked,"deer_peak_speed":deer_peak_speed,"deer_escape_min_gap":deer_escape_min_gap if is_finite(deer_escape_min_gap) else -1.0,"deer_hit_trace":deer_hit_trace,"remaining_portions":portions(game),"remaining_corpses":game.hunting.carcasses.size(),"dormant":game.dormant_mobs.size(),"wall_ms":float(Time.get_ticks_usec()-start_usec)/1000.0,"peak_decisions":game.mob_runtime.peak_decisions,"peak_workers":game.world.nav_peak_mob_workers,"total_decisions":game.mob_runtime.total_decisions,"total_paths":game.mob_runtime.total_paths,"failures":failures,"extinct":last_live.is_empty() and game.dormant_mobs.is_empty(),"daily":daily}
+	var result := {"label":label,"planned_days":days,"actual_days":float(ticks)*DT/day_seconds,"day_seconds":day_seconds,"physics_hz":60,"ticks":ticks,"initial":initial_count,"final":species_counts(live(game)),"births":born,"deaths":deaths,"events":event_totals,"birth_outcomes":game.birth_outcomes,"modes_actor_seconds":modes,"corpse_portions_produced":produced,"corpse_portions_consumed":consumed,"corpse_portions_decayed":game.hunting.decayed_portions,"water_field_work":game.mob_runtime.water_work,"water_peak_usec":game.mob_runtime.water_peak_usec,"deer_escape_samples":deer_escape_samples,"deer_escape_blocked":deer_escape_blocked,"deer_peak_speed":deer_peak_speed,"deer_escape_min_gap":deer_escape_min_gap if is_finite(deer_escape_min_gap) else -1.0,"deer_hit_trace":deer_hit_trace,"remaining_portions":portions(game),"remaining_corpses":game.hunting.carcasses.size(),"dormant":game.dormant_mobs.size(),"wall_ms":float(Time.get_ticks_usec()-start_usec)/1000.0,"peak_decisions":game.mob_runtime.peak_decisions,"peak_workers":game.world.nav_peak_mob_workers,"total_decisions":game.mob_runtime.total_decisions,"total_paths":game.mob_runtime.total_paths,"failures":failures,"extinct":last_live.is_empty() and game.dormant_mobs.is_empty(),"daily":daily}
 	if consumed<0 or game.mob_runtime.peak_decisions>C.DECISIONS_PER_TICK or game.world.nav_peak_mob_workers>C.MAX_MOB_NAV_WORKERS:
 		failures+=1; push_error("FAIL: invariant budget or corpse accounting")
 	result["failures"]=failures
