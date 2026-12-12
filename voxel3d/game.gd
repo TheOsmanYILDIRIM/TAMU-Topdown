@@ -157,6 +157,21 @@ var preview_build_record: Dictionary={}
 var preview_build_rng := RandomNumberGenerator.new()
 var preview_held: Array[Vector2i]=[]
 var preview_peak_slice_usec := 0
+var preview_stage_peaks: Dictionary={}
+var preview_stage_total: Dictionary={}
+var preview_stage_calls: Dictionary={}
+var preview_fallen_attempt := 0
+var preview_fallen_site := 0
+var preview_branch_parents: Array=[]
+var preview_branch_records: Array=[]
+var preview_branch_saved := false
+var preview_branch_initialized := false
+var stream_last_frame := -1
+var stream_peak_pump_usec := 0
+var stream_peak_publish_usec := 0
+var stream_peak_ecology_usec := 0
+var stream_peak_prune_usec := 0
+const STATIC_SLICE_USEC := 2000
 var seam_direction := Vector2i.ZERO
 var seam_after := Vector2i(999,999)
 var hp: float = 100.0
@@ -242,6 +257,9 @@ func reset_preview_builder() -> void:
 	preview_build_page=null
 	preview_build_stage=0; preview_build_cursor=0
 	preview_build_record.clear(); preview_held.clear()
+	preview_fallen_attempt=0; preview_fallen_site=0
+	preview_branch_parents.clear(); preview_branch_records=[]
+	preview_branch_initialized=false; preview_branch_saved=false
 
 func sync_stream_neighbors() -> void:
 	if not is_instance_valid(world): return
@@ -662,56 +680,60 @@ func populate_fallen(protected: Vector2i,target: World=null,page_record: Diction
 
 # Persistent branch placements are initialized once per surface save, after
 # all trees/buildings. Harvesting the parent does not delete loose branches.
+func branch_parents(target: World) -> Array:
+	var parents: Array=target.objects.values()
+	parents=parents.filter(func(body: Node3D) -> bool: return body.has_meta("fallen_source") or body.has_meta("voxel_tree_v2"))
+	parents.sort_custom(func(a: Node3D,b: Node3D):
+		if a.has_meta("fallen_source")!=b.has_meta("fallen_source"): return a.has_meta("fallen_source")
+		return str(a.get_meta("id"))<str(b.get_meta("id")))
+	return parents
+
 func populate_branches(target: World=null,page_record: Dictionary={}) -> void:
 	if target==null: target=world; page_record=state()
 	if page_record.has("branches"):
 		for record: Dictionary in page_record["branches"]:
 			if not page_record["removed"].has(record["id"]): target.spawn_branch(record)
 		return
-	var records: Array = []
-	var parents: Array = target.objects.values()
-	# Fallen trees get first choice of nearby patches; standing trees are sparse.
-	parents.sort_custom(func(a: Node3D,b: Node3D):
-		if a.has_meta("fallen_source")!=b.has_meta("fallen_source"): return a.has_meta("fallen_source")
-		return str(a.get_meta("id"))<str(b.get_meta("id")))
-	for body: Node3D in parents:
-		var fallen := body.has_meta("fallen_source")
-		if not fallen and not body.has_meta("voxel_tree_v2"): continue
-		var parent := str(body.get_meta("id"))
-		var family := str(body.get_meta("fallen_source" if fallen else "voxel_tree_v2"))
-		var origin: Vector2i = body.get_meta("cell")
-		if not fallen and origin!=Vector2i(2,0) and posmod(origin.x*31+origin.y*17,3)!=0: continue
-		var bases: Array = body.get_meta("fallen_cells") if fallen else [origin]
-		var options: Array[Vector2i] = []
-		for base: Vector2i in bases:
-			for dx: int in range(-2,3):
-				for dz: int in range(-2,3):
-					var delta := Vector2i(dx,dz)
-					if delta.length_squared()<1 or delta.length_squared()>5: continue
-					var q := base+delta
-					if q.length()<3.5 or not target.inside(q) or options.has(q): continue
-					options.append(q)
-		options.sort_custom(func(a: Vector2i,b: Vector2i):
-			var da := 1000
-			var db := 1000
-			for base: Vector2i in bases:
-				da=mini(da,(a-base).length_squared())
-				db=mini(db,(b-base).length_squared())
-			if da!=db: return da<db
-			var ha := posmod(a.x*73+a.y*101+origin.x*17,997)
-			var hb := posmod(b.x*73+b.y*101+origin.x*17,997)
-			if ha!=hb: return ha<hb
-			return a.x<b.x if a.x!=b.x else a.y<b.y)
-		var count := 0
-		for q: Vector2i in options:
-			if not target.branch_site(q): continue
-			var style := posmod(q.x*19+q.y*31,2)
-			var record := {"id":"surface:branch:%d:%d" % [q.x,q.y],"x":q.x,"z":q.y,"family":family,"style":style,"turn":posmod(q.x*23+q.y*41,8),"parent":parent}
-			if target.spawn_branch(record)==null: continue
-			records.append(record)
-			count+=1
-			if count>=(3 if fallen else 1): break
+	var records: Array=[]
+	for body: Node3D in branch_parents(target): populate_parent_branches(target,body,records)
 	page_record["branches"]=records
+
+func populate_parent_branches(target: World,body: Node3D,records: Array) -> void:
+	var fallen := body.has_meta("fallen_source")
+	if not fallen and not body.has_meta("voxel_tree_v2"): return
+	var parent := str(body.get_meta("id"))
+	var family := str(body.get_meta("fallen_source" if fallen else "voxel_tree_v2"))
+	var origin: Vector2i = body.get_meta("cell")
+	if not fallen and origin!=Vector2i(2,0) and posmod(origin.x*31+origin.y*17,3)!=0: return
+	var bases: Array = body.get_meta("fallen_cells") if fallen else [origin]
+	var distances: Dictionary={}
+	for base: Vector2i in bases:
+		for dx: int in range(-2,3):
+			for dz: int in range(-2,3):
+				var delta := Vector2i(dx,dz)
+				if delta.length_squared()<1 or delta.length_squared()>5: continue
+				var q := base+delta
+				if q.length()<3.5 or not target.inside(q): continue
+				distances[q]=mini(int(distances.get(q,1000)),delta.length_squared())
+	var options: Array=distances.keys()
+	options.sort_custom(func(a: Vector2i,b: Vector2i):
+		var da := int(distances[a])
+		var db := int(distances[b])
+		if da!=db: return da<db
+		var ha := posmod(a.x*73+a.y*101+origin.x*17,997)
+		var hb := posmod(b.x*73+b.y*101+origin.x*17,997)
+		if ha!=hb: return ha<hb
+		return a.x<b.x if a.x!=b.x else a.y<b.y)
+	var count := 0
+	for q: Vector2i in options:
+		if not target.branch_site(q): continue
+		var style := posmod(q.x*19+q.y*31,2)
+		var record := {"id":"surface:branch:%d:%d" % [q.x,q.y],"x":q.x,"z":q.y,"family":family,"style":style,"turn":posmod(q.x*23+q.y*41,8),"parent":parent}
+		if target.spawn_branch(record)==null: continue
+		records.append(record)
+		count+=1
+		if count>=(3 if fallen else 1): break
+
 
 func spawn_resource(p: Vector2i, kind: String, family_override: String = "") -> void:
 	spawn_resource_in(world,state(),region,p,kind,family_override)
@@ -811,7 +833,8 @@ func render_motion(delta: float, fraction: float) -> void:
 		mob_runtime.render(delta,alpha,paused_game or death)
 		mob_runtime.shared_budget={}
 	if not paused_game and not death:
-		for target: World in stream_pages.values():
+		for target: World in window_pages():
+			if target==world: continue
 			if target.ecology.is_empty(): continue
 			var runtime: MobRuntime=target.ecology["runtime"]
 			runtime.shared_budget=render_budget
@@ -830,7 +853,7 @@ func render_motion(delta: float, fraction: float) -> void:
 		visibility_timer = 0.0
 		world.update_tree_visibility(camera.position,pose)
 		for target: World in stream_pages.values():
-			target.update_tree_visibility(camera.position,pose)
+			if page_distance_sq(target.sector)<=36.0: target.update_tree_visibility(camera.position,pose)
 
 ## Directional, range-limited events from actual hostile movement/windup.
 ## Terrain occlusion is sampled in physics time, not per render frame.
@@ -1800,8 +1823,14 @@ func request_sector_preview(d: Vector2i) -> void:
 
 func pump_sector_stream() -> void:
 	if legacy_generation: return
+	# Multiple catch-up physics ticks must not each spend a full streaming budget.
+	var frame := Engine.get_process_frames()
+	if frame==stream_last_frame: return
+	stream_last_frame=frame
+	var pump_start := Time.get_ticks_usec()
 	var wanted := desired_stream_pages()
 	prune_stream_pages(wanted)
+	stream_peak_prune_usec=maxi(stream_peak_prune_usec,Time.get_ticks_usec()-pump_start)
 	window_visual_radius=visual_stream_radius()
 	var size := get_viewport().get_visible_rect().size
 	# Keep a static preload margin, but draw only the useful screen footprint.
@@ -1817,6 +1846,7 @@ func pump_sector_stream() -> void:
 		if stream_worker_epoch==stream_epoch and prepared is Dictionary and wanted.has(stream_worker_sector) and stream_pages.size()<MAX_STREAM_PREVIEWS:
 			var d := stream_worker_sector-active_sector
 			if d!=Vector2i.ZERO:
+				var publish_start := Time.get_ticks_usec()
 				var target := World.new()
 				target.position=Vector3(d.x,0,d.y)*S.SECTOR_METRES
 				add_child(target)
@@ -1829,6 +1859,7 @@ func pump_sector_stream() -> void:
 				preview_build_stage=0; preview_build_cursor=0
 				stream_prepared_count+=1
 				stream_peak_pages=maxi(stream_peak_pages,stream_pages.size())
+				stream_peak_publish_usec=maxi(stream_peak_publish_usec,Time.get_ticks_usec()-publish_start)
 	if is_instance_valid(preview_build_page):
 		advance_preview_static()
 		if preview_build_page.static_ready: reset_preview_builder()
@@ -1841,7 +1872,10 @@ func pump_sector_stream() -> void:
 	else:
 		sector_preview=null
 		sync_stream_neighbors()
+	var ecology_start := Time.get_ticks_usec()
 	update_window_membership()
+	stream_peak_ecology_usec=maxi(stream_peak_ecology_usec,Time.get_ticks_usec()-ecology_start)
+	stream_peak_pump_usec=maxi(stream_peak_pump_usec,Time.get_ticks_usec()-pump_start)
 
 # Only the circle determines live ecology. Prepare at most one additional
 # page per tick; far page data and visual resources never run AI.
@@ -1933,17 +1967,73 @@ func tick_neighbor_calendar(day: int) -> void:
 # Static objects are generated ahead of entry. No preview mobs or pick
 # collisions; the active provider registry is still the sole AI authority.
 
+# Each candidate uses the original order, seed, terrain and geometry.
+# A failed fallen-tree search is resumed rather than scanning 196 sites
+# in one main-thread call.
+func advance_preview_fallen(target: World,began: int) -> bool:
+	var anchors: Array[Vector2i]=[Vector2i(-9,-8),Vector2i(9,-8),Vector2i(-9,8),Vector2i(9,8)]
+	var offsets: Array[int]=[0,-1,1,-2,2,-3,3]
+	var tested := 0
+	while preview_build_cursor<4 and (tested==0 or (tested<8 and Time.get_ticks_usec()-began<STATIC_SLICE_USEC)):
+		var slot := preview_build_cursor
+		var id := "surface:fallen_tree:%d"%slot
+		if preview_build_record["removed"].has(id):
+			preview_build_cursor+=1; preview_fallen_attempt=0; preview_fallen_site=0
+			continue
+		var anchor := anchors[slot]
+		var species: String=["oak","pine","birch","willow"][slot]
+		var family := VoxelTrees.Hybrid.variant(anchor,species)
+		var adult_index := posmod(anchor.x*31+anchor.y*47,5)
+		if species=="oak": family=VoxelTrees.Hybrid.OAK_VARIANTS[adult_index]
+		if species=="pine": family=VoxelTrees.Hybrid.PINE_VARIANTS[adult_index]
+		var turn := posmod(slot+preview_fallen_attempt,4)
+		var columns := VoxelTrees.fallen_projection(family,turn)
+		var at := anchor+Vector2i(offsets[int(preview_fallen_site/7)],offsets[preview_fallen_site%7])
+		var layout := target.fallen_layout(at,columns,Vector2i(999,999))
+		tested+=1
+		if not layout.is_empty():
+			target.spawn_fallen(id,at,family,turn,layout)
+			preview_build_cursor+=1; preview_fallen_attempt=0; preview_fallen_site=0
+		else:
+			preview_fallen_site+=1
+			if preview_fallen_site>=49:
+				preview_fallen_site=0; preview_fallen_attempt+=1
+				if preview_fallen_attempt>=4:
+					preview_build_cursor+=1; preview_fallen_attempt=0
+	return preview_build_cursor>=4
+
+func advance_preview_branches(target: World,began: int) -> bool:
+	if not preview_branch_initialized:
+		preview_branch_initialized=true
+		preview_branch_saved=preview_build_record.has("branches")
+		preview_branch_parents=preview_build_record["branches"].duplicate() if preview_branch_saved else branch_parents(target)
+		preview_branch_records=[]
+		preview_build_cursor=0
+	var count := 0
+	while preview_build_cursor<preview_branch_parents.size() and (count==0 or (count<4 and Time.get_ticks_usec()-began<STATIC_SLICE_USEC)):
+		if preview_branch_saved:
+			var record: Dictionary=preview_branch_parents[preview_build_cursor]
+			if not preview_build_record["removed"].has(record["id"]): target.spawn_branch(record)
+		else:
+			populate_parent_branches(target,preview_branch_parents[preview_build_cursor],preview_branch_records)
+		preview_build_cursor+=1; count+=1
+	if preview_build_cursor<preview_branch_parents.size(): return false
+	if not preview_branch_saved: preview_build_record["branches"]=preview_branch_records
+	target.prepared_branches=preview_build_record.get("branches",[]).duplicate(true)
+	return true
+
 func advance_preview_static() -> void:
 	var target := preview_build_page
 	var began := Time.get_ticks_usec()
-	match preview_build_stage:
+	var stage := preview_build_stage
+	match stage:
 		0:
 			target.batch_static=true
 			populate_start_resources(target,preview_build_record,region)
 			preview_build_stage=1; preview_build_cursor=0
 		1:
 			var count := 0
-			while preview_build_cursor<95 and count<8 and (count==0 or Time.get_ticks_usec()-began<2500):
+			while preview_build_cursor<95 and count<8 and (count==0 or Time.get_ticks_usec()-began<STATIC_SLICE_USEC):
 				populate_random_resource(target,preview_build_record,region,preview_build_rng,preview_build_cursor)
 				preview_build_cursor+=1; count+=1
 			if preview_build_cursor>=95: preview_build_stage=2; preview_build_cursor=0
@@ -1958,27 +2048,29 @@ func advance_preview_static() -> void:
 				preview_held=hold_saved_branches(target,preview_build_record)
 				preview_build_stage=3; preview_build_cursor=0
 		3:
-			if region=="surface" and preview_build_cursor<4:
-				populate_fallen(Vector2i(999,999),target,preview_build_record,preview_build_cursor,preview_build_cursor+1)
-				preview_build_cursor+=1
-			else:
+			if region!="surface" or advance_preview_fallen(target,began):
 				for p: Vector2i in preview_held: target.reserved.erase(p)
 				preview_held.clear()
+				preview_build_cursor=0
 				preview_build_stage=4
 		4:
-			if region=="surface": populate_branches(target,preview_build_record)
-			target.prepared_branches=preview_build_record.get("branches",[]).duplicate(true)
-			if VoxelTrees.baked.size()==VoxelTrees.BAKE_FAMILIES.size(): target.refresh_tree_impostors()
-			preview_build_stage=5
+			if region!="surface" or advance_preview_branches(target,began): preview_build_stage=5
 		5:
-			target.rebuild_decor(Vector2i(999,999),0,true)
+			if VoxelTrees.baked.size()==VoxelTrees.BAKE_FAMILIES.size(): target.refresh_tree_impostors()
 			preview_build_stage=6
 		6:
+			target.rebuild_decor(Vector2i(999,999),0,true)
+			preview_build_stage=7
+		7:
 			if target.advance_decor_build():
 				target.set_pick_enabled(false)
 				target.static_ready=true
-				preview_build_stage=7
-	preview_peak_slice_usec=maxi(preview_peak_slice_usec,Time.get_ticks_usec()-began)
+				preview_build_stage=8
+	var elapsed := Time.get_ticks_usec()-began
+	preview_peak_slice_usec=maxi(preview_peak_slice_usec,elapsed)
+	preview_stage_peaks[stage]=maxi(int(preview_stage_peaks.get(stage,0)),elapsed)
+	preview_stage_total[stage]=int(preview_stage_total.get(stage,0))+elapsed
+	preview_stage_calls[stage]=int(preview_stage_calls.get(stage,0))+1
 
 func request_sector_path(outside: Vector2i) -> void:
 	var d := boundary_direction(outside)

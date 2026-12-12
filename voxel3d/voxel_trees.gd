@@ -47,6 +47,7 @@ static func spawn(root: Node3D, family: String) -> MeshInstance3D:
 # and break only ground-facing protrusions near its underside. Disconnected
 # broken tips are removed. Geometry stays on the original 5cm integer lattice.
 static var fallen_cache: Dictionary = {}
+static var fallen_projection_cache: Dictionary = {}
 
 static func fallen_basis(turn: int) -> Basis:
 	return Basis(Vector3.UP,posmod(turn,4)*PI*0.5)*Basis(Vector3.FORWARD,PI*0.5)
@@ -114,6 +115,8 @@ static func fallen_mesh(family: String) -> ArrayMesh:
 	return fallen_cache[family]["mesh"]
 
 static func fallen_projection(family: String, turn: int) -> Dictionary:
+	var key := family+":"+str(posmod(turn,4))
+	if fallen_projection_cache.has(key): return fallen_projection_cache[key]
 	var rotation := fallen_basis(turn)
 	var columns: Dictionary = {}
 	for cell: Vector3i in fallen_cells(family):
@@ -124,6 +127,7 @@ static func fallen_projection(family: String, turn: int) -> Dictionary:
 			var prev: Vector2 = columns[col]
 			span=Vector2(minf(prev.x,span.x),maxf(prev.y,span.y))
 		columns[col]=span
+	fallen_projection_cache[key]=columns
 	return columns
 
 static func spawn_fallen(root: Node3D, family: String, turn: int, lift: float) -> MeshInstance3D:
@@ -150,7 +154,9 @@ static func branch_data(family: String, style: int) -> Dictionary:
 	for row: Array in original["wood_voxels"]:
 		var c := Vector3i(int(row[0]),int(row[1]),int(row[2]))
 		if not kept.has(c): candidates[c]=true
-	if candidates.is_empty(): return {}
+	if candidates.is_empty():
+		branch_cache[key]={}
+		return {}
 	var ordered: Array = candidates.keys()
 	ordered.sort_custom(func(a: Vector3i,b: Vector3i): return a.x>b.x if a.x!=b.x else (a.z>b.z if a.z!=b.z else a.y>b.y))
 	var best: Dictionary = {}
@@ -191,7 +197,9 @@ static func branch_data(family: String, style: int) -> Dictionary:
 			best=cells
 			best_low=lo
 			best_high=hi
-	if best.size()<4: return {}
+	if best.size()<4:
+		branch_cache[key]={}
+		return {}
 	var extent := best_high-best_low+Vector3i.ONE
 	# The smallest dimension faces up, making the twig lie on its side.
 	var pose := Basis.IDENTITY

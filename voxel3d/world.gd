@@ -61,6 +61,14 @@ var prepared_branches: Array=[]
 var pick_enabled := true
 var batch_static := false
 var decoration_base_count := 0
+var decor_build_pending := false
+var decor_build_cursor := 0
+var decor_build_rng := RandomNumberGenerator.new()
+var decor_build_batches: Dictionary={}
+var decor_build_keys: Array=[]
+var decor_publish_cursor := 0
+var decor_build_changed := Vector2i(999,999)
+var decor_build_extent := 0
 var water: MeshInstance3D
 var grass_material: ShaderMaterial
 var tree_batch_root: Node3D
@@ -837,50 +845,80 @@ func rebuild_decor(changed: Vector2i = Vector2i(999,999), extent: int = 0, incre
 	decor_root.name="GroundDetail"
 	add_child(decor_root)
 	decoration_count=0
-	var batches: Dictionary={}
-	var rng:=RandomNumberGenerator.new()
-	rng.seed=sector_seed+501
-	for attempt: int in range(1900):
-		var p:=Vector2i(rng.randi_range(-39,39),rng.randi_range(-39,39))
-		if p.length()<2.5 or not passable(p) or reserved.has(p) or not dry(p): continue
-		var position_xz:=S.nav_center(p)+Vector2(rng.randf_range(-0.27,0.27),rng.randf_range(-0.27,0.27))
-		var voxel:=S.voxel_at(Vector3(position_xz.x,0,position_xz.y))
-		var h:=voxel_height(voxel)
-		if not generator.surface_type(voxel,h) in [1,6,8]: continue
-		var kind: String="flowers" if attempt%11==0 else ("mushrooms" if attempt%31==0 else "grass")
-		var tile:=Vector2i(floori(position_xz.x/12.8),floori(position_xz.y/12.8))
-		var key: String=kind+":"+str(tile)
-		var scale_value:=rng.randf_range(0.7,1.15)
-		var basis:=Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3.ONE*scale_value)
-		if kind=="grass" and not generator.legacy: continue
-		if not batches.has(key): batches[key]={"kind":kind,"transforms":[]}
-		batches[key].transforms.append(Transform3D(basis,Vector3(position_xz.x,h*S.VOXEL_M,position_xz.y)))
-		decoration_count+=1
-	for data: Variant in batches.values():
-		var mm:=MultiMesh.new()
-		mm.transform_format=MultiMesh.TRANSFORM_3D
-		mm.mesh=Models.get_mesh(data.kind)
-		mm.instance_count=data.transforms.size()
-		for i: int in range(mm.instance_count): mm.set_instance_transform(i,data.transforms[i])
-		var node:=MultiMeshInstance3D.new()
-		node.multimesh=mm
-		node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		decor_root.add_child(node)
+	decor_build_batches={}
+	decor_build_keys=[]
+	decor_build_cursor=0; decor_publish_cursor=0
+	decor_build_rng.seed=sector_seed+501
+	decor_build_changed=changed; decor_build_extent=extent
+	decor_build_pending=true
+	if not incremental:
+		while not advance_base_decor(1000000000,1900,1000): pass
+		if is_instance_valid(vegetation):
+			while not vegetation.advance_build(100,1000000000): pass
+		decoration_count=decoration_base_count+(vegetation.plant_count if is_instance_valid(vegetation) else 0)
+
+func sample_base_decor(attempt: int) -> void:
+	var p:=Vector2i(decor_build_rng.randi_range(-39,39),decor_build_rng.randi_range(-39,39))
+	if p.length()<2.5 or not passable(p) or reserved.has(p) or not dry(p): return
+	var position_xz:=S.nav_center(p)+Vector2(decor_build_rng.randf_range(-0.27,0.27),decor_build_rng.randf_range(-0.27,0.27))
+	var voxel:=S.voxel_at(Vector3(position_xz.x,0,position_xz.y))
+	var h:=voxel_height(voxel)
+	if not generator.surface_type(voxel,h) in [1,6,8]: return
+	var kind: String="flowers" if attempt%11==0 else ("mushrooms" if attempt%31==0 else "grass")
+	var tile:=Vector2i(floori(position_xz.x/12.8),floori(position_xz.y/12.8))
+	var key: String=kind+":"+str(tile)
+	var scale_value:=decor_build_rng.randf_range(0.7,1.15)
+	var basis:=Basis(Vector3.UP,decor_build_rng.randf_range(0,TAU)).scaled(Vector3.ONE*scale_value)
+	if kind=="grass" and not generator.legacy: return
+	if not decor_build_batches.has(key): decor_build_batches[key]={"kind":kind,"transforms":[]}
+	decor_build_batches[key].transforms.append(Transform3D(basis,Vector3(position_xz.x,h*S.VOXEL_M,position_xz.y)))
+	decoration_count+=1
+
+func publish_base_decor(data: Dictionary) -> void:
+	var mm:=MultiMesh.new()
+	mm.transform_format=MultiMesh.TRANSFORM_3D
+	mm.mesh=Models.get_mesh(data.kind)
+	mm.instance_count=data.transforms.size()
+	for i: int in range(mm.instance_count): mm.set_instance_transform(i,data.transforms[i])
+	var node:=MultiMeshInstance3D.new()
+	node.multimesh=mm
+	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	decor_root.add_child(node)
+
+func advance_base_decor(budget_usec: int=2000,max_samples: int=128,max_batches: int=4) -> bool:
+	if not decor_build_pending: return true
+	var began := Time.get_ticks_usec()
+	var count := 0
+	while decor_build_cursor<1900 and count<max_samples and (count==0 or Time.get_ticks_usec()-began<budget_usec):
+		sample_base_decor(decor_build_cursor)
+		decor_build_cursor+=1; count+=1
+	if decor_build_cursor<1900: return false
+	if decor_build_keys.is_empty(): decor_build_keys=decor_build_batches.keys()
+	count=0
+	while decor_publish_cursor<decor_build_keys.size() and count<max_batches and (count==0 or Time.get_ticks_usec()-began<budget_usec):
+		publish_base_decor(decor_build_batches[decor_build_keys[decor_publish_cursor]])
+		decor_publish_cursor+=1; count+=1
+	if decor_publish_cursor<decor_build_keys.size(): return false
 	decoration_base_count=decoration_count
+	decor_build_batches.clear(); decor_build_keys.clear()
+	decor_build_pending=false
 	if not generator.legacy:
-		if changed==Vector2i(999,999) or not is_instance_valid(vegetation):
+		if decor_build_changed==Vector2i(999,999) or not is_instance_valid(vegetation):
 			if is_instance_valid(vegetation): vegetation.free()
 			vegetation=Vegetation.new()
 			vegetation.name="VegetationB01B02B03"
 			add_child(vegetation)
-			vegetation.build(self,incremental)
+			vegetation.build(self,true)
 		else:
-			vegetation.rebuild_near(changed,extent)
-		decoration_count+=vegetation.plant_count
+			vegetation.rebuild_near(decor_build_changed,decor_build_extent)
+	return true
 
 func advance_decor_build() -> bool:
+	if decor_build_pending:
+		advance_base_decor()
+		return false
 	if not is_instance_valid(vegetation): return true
-	var done := vegetation.advance_build()
+	var done := vegetation.advance_build(1,2000)
 	decoration_count=decoration_base_count+vegetation.plant_count
 	return done
 

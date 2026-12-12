@@ -722,8 +722,10 @@ func verify_sector_stream(game) -> void:
 		for target: World in game.stream_pages.values():
 			check(target.viewer==null and not target.pick_enabled,"neighbor pages have no independent viewer")
 	game.world.player_cell=Vector2i(-39,-39); game.player.position=game.world.center(game.world.player_cell)
+	await process_frame
 	game.pump_sector_stream()
 	check(not game.stream_pages.has(Vector2i.ONE),"distant visual page is evicted by player-centered radius")
+	print("TAMU_STREAM_PROFILE ",JSON.stringify({"slice_peak_usec":game.preview_peak_slice_usec,"stage_peak_usec":game.preview_stage_peaks,"stage_total_usec":game.preview_stage_total,"stage_calls":game.preview_stage_calls,"pump_peak_usec":game.stream_peak_pump_usec,"publish_peak_usec":game.stream_peak_publish_usec,"ecology_peak_usec":game.stream_peak_ecology_usec,"prune_peak_usec":game.stream_peak_prune_usec,"pages":game.stream_prepared_count}))
 	check(game.window_peak_decisions<=4 and game.window_peak_paths<=1 and game.window_peak_poses<=16,"global scheduler budget stays fixed")
 
 
