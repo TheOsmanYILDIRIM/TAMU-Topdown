@@ -183,6 +183,8 @@ Kabul: mevcut animasyon ve düz zemin kalitesi gerilemez; geçersiz hücreye gir
 
 **A4 yaşlanma ve doğal ölüm:** Özgün TAMU-K-K `b2668ec` bestiary ve `scripts/mob_definition.gd` tür rolü/needs tanımlıyor, yaşam süresi/üreme değeri yok. Bu nedenle oyun günü cinsinden geçici denge: geyik 6/30/42, Kabuk 10/45/60, İz Avcısı 8/36/48 (erişkin/yaşlı/doğal ölüm; kanon değil, yeniden ayarlanabilir). V4 mevcut kayıtlarına opsiyonel `life:{days,day}`; eski kayıtlar aynen geçerli, slot ve ID sabit, yaşa göre HP oranı korunur. Game clock değişiminde mevcut registry üzerinden en fazla bir birey/tick; normal karelerde aging taraması yok; büyük gün atlaması O(1). Doğal ölüm gerçek provider'ın aynı ceset/removed yoluna girer, yapay darbe, zırh hasarı veya saldırı sesi oluşturmaz. Testler eski ID ile juvenile→adult→old, yara oranı, geçersiz yaş save, tek ölüm ve leş. Yeni yaş modelleri ve doğum/generation ID henüz açık; dormant nüfus tam simülasyonu A5. CI açık. 
 
+**CI düzeltmesi:** `c88ee44` [48993090432](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48993090432) import hatası: life helper fonksiyonları uzak mob_config dosyasında eksik kaldı. Fonksiyonlar capture/validation önüne açıkça eklendi. Yeniden gerçek Godot doğrulaması gerekli. A3 son entegrasyon `80b7db1` [48991441686](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48991441686) masaüstü ve Android workflow tam başarılı. A4 ortak ekoloji `c3b5dd4` [48992654865](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48992654865) headless başarılı.
+
 Kabul: oyuncuya bağlı olmayan doğal yaşam; ölçülebilir düşük karar maliyeti; mevcut avlanma/leş kayıtlarında regresyon yok.
 
 ## 5. Bölgesel simülasyon

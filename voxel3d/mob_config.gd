@@ -227,6 +227,47 @@ static func valid_live_id(id: String,region: String,counts: Dictionary) -> bool:
 	if species=="core:legacy_enemy": return true
 	return int(id.get_slice(":",2))<configured_slots(species,counts)
 
+# Provisional calendar life policy, no individual timers.
+static func life_stage(entry: Dictionary,days: int) -> String:
+	var limits: Dictionary=entry["life"]
+	if days<int(limits["mature"]): return "juvenile"
+	if days<int(limits["elder"]): return "adult"
+	return "old"
+
+static func life_initial_days(entry: Dictionary,age: String) -> int:
+	var limits: Dictionary=entry["life"]
+	match age:
+		"juvenile": return 0
+		"old": return int(limits["elder"])
+		_: return int(limits["mature"])
+
+static func life_health(entry: Dictionary,age: String) -> float:
+	var factors: Dictionary=entry.get("age_health",{"juvenile":0.6,"adult":1.0,"old":0.75})
+	return float(entry["health"])*float(factors.get(age,1.0))
+
+static func valid_life(entry: Dictionary,value: Variant) -> bool:
+	if not entry.has("life") or not value is Dictionary or value.size()!=2: return false
+	for key: String in ["days","day"]:
+		var lower := 1.0 if key=="day" else 0.0
+		var upper := 2147483647.0 if key=="day" else float(entry["life"]["death"])-1.0
+		if not finite_between(value.get(key),lower,upper) or floorf(float(value[key]))!=float(value[key]): return false
+	return true
+
+static func life_advance(entry: Dictionary,life: Dictionary,day: int) -> Dictionary:
+	var days := int(life["days"])+maxi(0,day-int(life["day"]))
+	if days>=int(entry["life"]["death"]): return {}
+	return {"days":days,"day":maxi(day,int(life["day"]))}
+
+static func restore_life(id: String,a: Dictionary,record: Dictionary,region: String="surface") -> void:
+	if not record.has("life"): return
+	var entry: Dictionary=SPECIES[instance_species(id,region)]
+	if not valid_life(entry,record["life"]): return
+	a["life"]=record["life"].duplicate(true)
+	var age := life_stage(entry,int(a["life"]["days"]))
+	a["age"]=age
+	var body: Node3D=a["body"]
+	body.set_meta("age_class",age)
+
 static func capture_actor(id: String,a: Dictionary,region: String,shared_home: Vector2i=Vector2i.ZERO,elapsed: float=0.0) -> Dictionary:
 	var species := instance_species(id,region)
 	if species.is_empty() or float(a.get("health",0.0))<=0.0 or not a.get("cell") is Vector2i: return {}
