@@ -252,7 +252,7 @@ func plan(id: String,live: Dictionary,pack_targets: Dictionary,player_at: Vector
 		if at.distance_to(pos)<=REACH: stop(a,"eat",corpse)
 		else: order(a,"scavenge",corpse,pos)
 		return
-	if bool(a.get("c05",false)) and not bool(a["scavenger"]) and float(a.get("hunger",C.HUNT_INITIAL_HUNGER))>=C.HUNT_BREED_HUNGER and c05_plan(id,a,live): return
+	if bool(a.get("c05",false)) and not bool(a["scavenger"]) and a.get("age","adult")!="juvenile" and float(a.get("hunger",C.HUNT_INITIAL_HUNGER))>=C.HUNT_BREED_HUNGER and c05_plan(id,a,live): return
 	if not bool(a["scavenger"]) and not bool(a.get("c05",false)):
 		var pack: String=a["pack"]
 		var target: String=pack_targets.get(pack,"") if not pack.is_empty() else ""
@@ -358,7 +358,18 @@ func eat(id: String,corpse: String) -> bool:
 func feed_reserve(a: Dictionary) -> void:
 	a["sated_until"]=elapsed+MEAL
 	if bool(a.get("c05",false)):
-		a["hunger"]=maxf(0.0,float(a.get("hunger",C.HUNT_INITIAL_HUNGER))-C.HUNT_MEAL_RELIEF)
+		var relief := C.HUNT_MEAL_RELIEF
+		# Share only the consumed portion, not invented food. One nearby cub
+		# can receive a fraction; this runs only on a successful meal.
+		if a.get("age","adult")=="adult":
+			for child: Dictionary in hunters.values():
+				if child==a or not bool(child.get("c05",false)) or child.get("age","adult")!="juvenile" or float(child["health"])<=0.0 or not is_instance_valid(child["body"]): continue
+				if child["body"].position.distance_squared_to(a["body"].position)>16.0: continue
+				var share := minf(0.2,float(child.get("hunger",C.HUNT_INITIAL_HUNGER)))
+				child["hunger"]=maxf(0.0,float(child.get("hunger",C.HUNT_INITIAL_HUNGER))-share)
+				relief-=share
+				break
+		a["hunger"]=maxf(0.0,float(a.get("hunger",C.HUNT_INITIAL_HUNGER))-relief)
 		a.erase("hunt_window_until"); a.erase("hunt_rest_until")
 
 func advance_hunter_need(id: String,a: Dictionary,dt: float) -> void:
@@ -608,15 +619,15 @@ func c05_plan(_id: String,a: Dictionary,live: Dictionary) -> bool:
 	# A failed hunt must not restart indefinitely by switching prey IDs.
 	# During this calm interval the shared carcass/feeding path remains available.
 	if elapsed<float(a.get("hunt_rest_until",0.0)):
-		if a["mode"]!="withdraw" or a["goal"]==a["cell"]: stop(a,"idle")
-		return true
+		if a["mode"]=="withdraw" and a["goal"]!=a["cell"] and elapsed<float(a.get("hunt_rest_started",0.0))+3.0: return true
+		return false
 	var avoided := str(a.get("avoid_target",""))
 	var target := C05Tactics.select(at,live,str(a["locked"]),avoided if elapsed<float(a.get("avoid_until",0.0)) else "")
 	if target.is_empty(): a["locked"]=""; a["pressure_since"]=-1.0; a.erase("pursuit_since"); return false
 	var victim_at: Vector3=live[target]["body"].position
 	if not a.has("hunt_window_until"): a["hunt_window_until"]=elapsed+C.C05_HUNT_WINDOW
 	if elapsed>=float(a["hunt_window_until"]):
-		a.erase("hunt_window_until"); a["hunt_rest_until"]=elapsed+lerpf(C.C05_HUNT_REST,12.0,clampf((float(a.get("hunger",C.HUNT_INITIAL_HUNGER))-0.65)/0.35,0.0,1.0))
+		a.erase("hunt_window_until"); a["hunt_rest_started"]=elapsed; a["hunt_rest_until"]=elapsed+lerpf(C.C05_HUNT_REST,12.0,clampf((float(a.get("hunger",C.HUNT_INITIAL_HUNGER))-0.65)/0.35,0.0,1.0))
 		a["locked"]=""; a["pressure_since"]=-1.0; a.erase("pursuit_since")
 		a["event_at"]=INF
 		c05_order(a,"withdraw","",away(at,victim_at,C.C05_ARMOR_RETREAT)); return true

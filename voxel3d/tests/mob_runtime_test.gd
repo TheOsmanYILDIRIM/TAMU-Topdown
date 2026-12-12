@@ -609,6 +609,41 @@ func run() -> void:
 				check(game.wildlife.animals[born]["age"]=="juvenile" and game.try_birth(game.wildlife,3).is_empty(),"one birth per herd/day")
 				var birth_save: Dictionary=JSON.parse_string(JSON.stringify(game.snapshot()))
 				check(game.restore(birth_save)==OK and game.wildlife.animals.has(born) and game.wildlife.animals[born]["age"]=="juvenile","newborn identity and age survive actual JSON save load")
+	# Real carnivore birth, through the same provider, capacity and save path.
+	var first_hunter := "surface:iz_avcisi:0"
+	var mate_id := "surface:iz_avcisi:1"
+	check(game.hunting.hunters.has(first_hunter),"actual predator parent exists")
+	if game.hunting.hunters.has(first_hunter):
+		var parent: Dictionary=game.hunting.hunters[first_hunter]
+		var legal := false
+		var mate_cell := Vector2i.ZERO
+		for x: int in range(-35,36):
+			if legal: break
+			for z: int in range(-35,36):
+				var site := Vector2i(x,z)
+				if game.world.center(site).distance_to(game.player.position)<C.HUNT_SIGHT+4.0: continue
+				if not game.hunting.c05_open(site) or not game.hunting.c05_open(site+Vector2i.RIGHT) or not game.hunting.c05_open(site+Vector2i.DOWN): continue
+				game.mob_runtime.release_traversal(game.world,parent,first_hunter)
+				parent["cell"]=site; parent["goal"]=site; parent["edge"]=site; parent["body"].position=game.world.center(site); parent["body"].set_meta("cell",site); parent["body"].set_meta("hunt_edge",site)
+				mate_cell=site+Vector2i.RIGHT; legal=true; break
+		check(legal,"actual legal predator breeding habitat")
+		if legal:
+			game.state()["mob_counts"]={"core:iz_avcisi":2}
+			check(game.hunting.spawn_c05(game.state()["removed"],game.world.player_cell,1,{"cell":C.cell_data(mate_cell),"health":C.C05_HEALTH,"satiety":0.0,"hunger":0.9}),"actual second parent restored")
+			if game.hunting.hunters.has(mate_id):
+				game.clock.day=7
+				for member: String in [first_hunter,mate_id]:
+					var a: Dictionary=game.hunting.hunters[member]
+					a["age"]="adult"; a["health"]=C.C05_HEALTH; a["hunger"]=0.9; a["mode"]="idle"; a["life"]={"days":8,"day":7}
+				game.mob_runtime.begin_step(0.0,game.player.position)
+				check(game.try_hunter_birth(7).is_empty(),"hungry adults cannot breed")
+				for member: String in [first_hunter,mate_id]: game.hunting.feed_reserve(game.hunting.hunters[member])
+				var child_id: String=game.try_hunter_birth(7)
+				check(child_id==predator_child and game.hunting.hunters.has(child_id),"fed adult pair creates actual carnivore juvenile")
+				if not child_id.is_empty():
+					check(game.try_hunter_birth(7).is_empty(),"one predator birth per eligible day")
+					var predator_save: Dictionary=JSON.parse_string(JSON.stringify(game.snapshot()))
+					check(game.restore(predator_save)==OK and game.hunting.hunters.has(child_id) and game.hunting.hunters[child_id]["age"]=="juvenile" and is_equal_approx(float(game.hunting.hunters[mate_id]["hunger"]),0.3),"carnivore offspring and hunger survive actual JSON save load")
 	# Real native life advancement: initialize, mature a wounded juvenile,
 	# expire once with the same persistent corpse path, no artificial damage.
 	var life_id := "surface:kabuk_sirti:1"
