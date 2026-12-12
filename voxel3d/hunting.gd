@@ -183,10 +183,12 @@ func approach_cell(at: Vector3,body: Node3D) -> Vector2i:
 	for z: int in range(-2,3):
 		for x: int in range(-2,3):
 			var q := p+Vector2i(x,z)
-			if not world.passable(q) or not world.dry(q) or actor_cell_taken(q,body): continue
 			var pos := world.center(q)
 			var gap := pos.distance_to(at)
-			if gap<1.0 or gap>REACH: continue
+			if gap<0.65 or gap>REACH: continue
+			if str(body.get_meta("species_id",""))=="core:iz_avcisi":
+				if not c05_open(q,body): continue
+			elif not world.passable(q) or not world.dry(q) or actor_cell_taken(q,body): continue
 			var score := pos.distance_to(body.position)
 			if score<best: best=score; result=q
 	return result
@@ -281,12 +283,29 @@ func plan(id: String,live: Dictionary,pack_targets: Dictionary,player_at: Vector
 		# goal until reached; the normal four-edge planner owns movement.
 		if a["mode"]=="patrol" and a["goal"]!=a["cell"] and elapsed<float(a.get("patrol_until",0.0)): return
 		var cell: Vector2i=a["cell"]
-		var offset := posmod(int(elapsed/12.0)+int(a["decision_count"]),4)
+		# A persistent heading covers territory instead of reselecting an
+		# unrelated short direction every decision. Local scent uses the
+		# same already bounded prey snapshot; no whole-map query.
+		var scent := ""
+		var scent_gap := SMELL*SMELL
+		if float(a.get("hunger",C.HUNT_INITIAL_HUNGER))>=C.HUNT_BREED_HUNGER and a.get("age","adult")!="juvenile":
+			for prey_id: String in live:
+				var victim: Dictionary=live[prey_id]
+				if C05Tactics.healthy_deer(victim) or C05Tactics.armored_adult(victim) or not C05Tactics.guard(prey_id,live).is_empty(): continue
+				if prey_id==str(a.get("avoid_target","")) and elapsed<float(a.get("avoid_until",0.0)): continue
+				var distance := at.distance_squared_to(victim["body"].position)
+				if distance<scent_gap: scent_gap=distance; scent=prey_id
+		if not scent.is_empty():
+			var hint: Vector3=live[scent]["body"].position
+			var destination := approach_cell(hint,a["body"])
+			if destination!=cell:
+				c05_order(a,"patrol","",world.center(destination)); a["patrol_until"]=elapsed+15.0; return
+		var offset := posmod(int(a.get("patrol_heading",0)),4)
 		for j: int in range(4):
 			var d: Vector2i=C.DIRECTIONS[posmod(offset+j,4)]
-			var q := cell+d*4
+			var q := cell+d*8
 			if not world.inside(q) or not c05_open(cell+d,a["body"]): continue
-			c05_order(a,"patrol","",world.center(q)); a["patrol_until"]=elapsed+12.0; return
+			c05_order(a,"patrol","",world.center(q)); a["patrol_heading"]=posmod(offset+j+1,4); a["patrol_until"]=elapsed+20.0; return
 		stop(a,"idle")
 	else: stop(a,"idle")
 
@@ -676,11 +695,17 @@ func c05_plan(_id: String,a: Dictionary,live: Dictionary) -> bool:
 		else: stop(a,"aim",target)
 	else:
 		c05_order(a,"stalk" if gap>C.C05_STALK_DETECT else "chase",target,pos)
+		# The prey owns its cell. Choose a legal attack position instead of
+		# asking the local planner or HPA to enter an occupied destination.
+		if gap<=6.0:
+			var approach := approach_cell(pos,body)
+			if approach!=a["cell"]: a["goal"]=approach
 	return true
 
 func c05_event(a: Dictionary,clip: String,target: String,impact: float,duration: float) -> void:
 	a["serial"]=int(a["serial"])+1; a["anim_clip"]=clip; a["anim_until"]=elapsed+duration
 	a["event_kind"]=clip; a["event_target"]=target; a["event_at"]=elapsed+impact
+	if clip=="bite": a["bite_attempts"]=int(a.get("bite_attempts",0))+1
 
 func c05_apply_event(id: String,a: Dictionary,player_at: Vector3) -> float:
 	if elapsed<float(a["event_at"]): return 0.0
@@ -698,6 +723,7 @@ func c05_apply_event(id: String,a: Dictionary,player_at: Vector3) -> float:
 		var victim: Dictionary=live[target]
 		if at.distance_to(victim["body"].position)<=REACH and c05_aligned(a,victim["body"].position) and victim["population"].hurt(target,float(a["damage"]),at).get("ok",false):
 			a["pursuit_since"]=elapsed
+			a["successful_bites"]=int(a.get("successful_bites",0))+1
 			noise(at)
 	return 0.0
 

@@ -23,6 +23,7 @@ var deer_escape_min_gap := INF
 var deer_hit_trace: Array=[]
 var last_hp: Dictionary={}
 var last_age: Dictionary={}
+var hunter_bites: Dictionary={}
 
 func _initialize() -> void:
 	call_deferred("run")
@@ -61,6 +62,8 @@ func event_sample(game: Node3D,measure_modes: bool=false) -> void:
 		if measure_modes:
 			var sp := C.instance_species(id,"surface")
 			var mode := str(a.get("state",a.get("mode","idle")))
+			if sp=="core:iz_avcisi":
+				hunter_bites[id]={"attempts":int(a.get("bite_attempts",0)),"hits":int(a.get("successful_bites",0)),"hunger":float(a.get("hunger",C.HUNT_INITIAL_HUNGER))}
 			if sp=="core:woodland_deer":
 				var hp := float(a["health"])
 				var gap := INF
@@ -195,7 +198,7 @@ func run() -> void:
 		produced+=C.corpse_limit(id,"surface")
 		if event_totals.has(sp): event_totals[sp][deaths[id]["cause"]]+=1
 	var consumed: int=initial_portions+produced-portions(game)-int(game.hunting.decayed_portions)
-	var result := {"label":label,"planned_days":days,"actual_days":float(ticks)*DT/day_seconds,"day_seconds":day_seconds,"physics_hz":60,"ticks":ticks,"initial":initial_count,"final":species_counts(live(game)),"births":born,"deaths":deaths,"events":event_totals,"birth_outcomes":game.birth_outcomes,"modes_actor_seconds":modes,"corpse_portions_produced":produced,"corpse_portions_consumed":consumed,"corpse_portions_decayed":game.hunting.decayed_portions,"water_field_work":game.mob_runtime.water_work,"water_peak_usec":game.mob_runtime.water_peak_usec,"deer_escape_samples":deer_escape_samples,"deer_escape_blocked":deer_escape_blocked,"deer_peak_speed":deer_peak_speed,"deer_escape_min_gap":deer_escape_min_gap if is_finite(deer_escape_min_gap) else -1.0,"deer_hit_trace":deer_hit_trace,"remaining_portions":portions(game),"remaining_corpses":game.hunting.carcasses.size(),"dormant":game.dormant_mobs.size(),"wall_ms":float(Time.get_ticks_usec()-start_usec)/1000.0,"peak_decisions":game.mob_runtime.peak_decisions,"peak_workers":game.world.nav_peak_mob_workers,"total_decisions":game.mob_runtime.total_decisions,"total_paths":game.mob_runtime.total_paths,"failures":failures,"extinct":last_live.is_empty() and game.dormant_mobs.is_empty(),"daily":daily}
+	var result := {"label":label,"planned_days":days,"actual_days":float(ticks)*DT/day_seconds,"day_seconds":day_seconds,"physics_hz":60,"ticks":ticks,"initial":initial_count,"final":species_counts(live(game)),"births":born,"deaths":deaths,"events":event_totals,"birth_outcomes":game.birth_outcomes,"hunter_bites":hunter_bites,"modes_actor_seconds":modes,"corpse_portions_produced":produced,"corpse_portions_consumed":consumed,"corpse_portions_decayed":game.hunting.decayed_portions,"water_field_work":game.mob_runtime.water_work,"water_peak_usec":game.mob_runtime.water_peak_usec,"deer_escape_samples":deer_escape_samples,"deer_escape_blocked":deer_escape_blocked,"deer_peak_speed":deer_peak_speed,"deer_escape_min_gap":deer_escape_min_gap if is_finite(deer_escape_min_gap) else -1.0,"deer_hit_trace":deer_hit_trace,"remaining_portions":portions(game),"remaining_corpses":game.hunting.carcasses.size(),"dormant":game.dormant_mobs.size(),"wall_ms":float(Time.get_ticks_usec()-start_usec)/1000.0,"peak_decisions":game.mob_runtime.peak_decisions,"peak_workers":game.world.nav_peak_mob_workers,"total_decisions":game.mob_runtime.total_decisions,"total_paths":game.mob_runtime.total_paths,"failures":failures,"extinct":last_live.is_empty() and game.dormant_mobs.is_empty(),"daily":daily}
 	if consumed<0 or game.mob_runtime.peak_decisions>C.DECISIONS_PER_TICK or game.world.nav_peak_mob_workers>C.MAX_MOB_NAV_WORKERS:
 		failures+=1; push_error("FAIL: invariant budget or corpse accounting")
 	result["failures"]=failures
