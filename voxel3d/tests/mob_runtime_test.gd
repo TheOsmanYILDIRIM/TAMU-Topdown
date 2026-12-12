@@ -35,6 +35,8 @@ class FixtureWorld extends Node:
 		return not wet.has(p)
 	func height_at(p: Vector2i) -> int:
 		return int(heights.get(p,0))
+	func center(p: Vector2i) -> Vector3:
+		return Vector3((float(p.x)+0.5)*C.S.NAV_M,float(height_at(p))*C.S.VOXEL_M,(float(p.y)+0.5)*C.S.NAV_M)
 	func can_travel(_a: Vector2i,_b: Vector2i) -> bool:
 		travel_calls+=1
 		return allowed
@@ -166,6 +168,15 @@ func run() -> void:
 	check(not R.terrain_edge(terrain,origin,diagonal,"core:iz_avcisi",terrain_runtime),"HPA diagonal cannot cut a wet corner")
 	terrain.wet.clear(); terrain.nav_revision+=1
 	check(R.terrain_edge(terrain,origin,diagonal,"core:iz_avcisi",terrain_runtime),"legal dry diagonal restored")
+	terrain.heights[east]=1; terrain.heights[Vector2i(2,0)]=1; terrain.nav_revision+=1
+	var span := terrain_runtime.ledge_span(terrain,origin,east,"core:woodland_deer")
+	check(not span.is_empty() and span.get("rise")==1 and span.get("start")==Vector2i.LEFT and span.get("end")==Vector2i(2,0),"single riser has safe level approach and exit")
+	check(not terrain_runtime.ledge_span(terrain,east,origin,"core:woodland_deer").is_empty(),"single riser descending geometry")
+	check(terrain_runtime.ledge_span(terrain,origin,diagonal,"core:woodland_deer").is_empty(),"diagonal riser refused")
+	check(terrain_runtime.ledge_span(terrain,origin,east,"core:kabuk_sirti").is_empty(),"wide body rejects asymmetric relief")
+	terrain.blocked[Vector2i(2,0)]=true; terrain.nav_revision+=1
+	check(terrain_runtime.ledge_span(terrain,origin,east,"core:woodland_deer").is_empty() and not terrain_runtime.ledge_span_clear(terrain,span,"core:woodland_deer",""),"edited exit invalidates cached macro edge")
+	terrain.blocked.clear(); terrain.heights.clear(); terrain.nav_revision+=1
 	var reservation_actor := actor(Vector3(1,0,0),east)
 	reservation_actor["body"].set_meta("species_id",&"core:kabuk_sirti")
 	reservation_actor["target"]=Vector2i(2,0)

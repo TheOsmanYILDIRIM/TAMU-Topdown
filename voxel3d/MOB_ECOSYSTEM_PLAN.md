@@ -140,6 +140,8 @@ Kabul: eski gameplay/save korunur; kayıt ve nüfus işlemleri merkezi; sabit t�
 
 **Kontrollü adım ölçümü / düzeltme:** `5057683` [48985188602](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48985188602) derleme başarılı, strict geyik testi başarısız: gömülme <0.00000006 m (önceki 0.180 m'den iyileşme), fakat reach 0.02545 m. 5 mm kapısı değiştirilmedi. Gerçek bacak boylarıyla iki yönlü analitik tarama, ön/arka pitch ve küçük yan roll, 3 cm crouch, stagger 0.04 ile sıfır öngörülen reach aşımı; yeni Godot doğrulaması gerekli. Diğer adaylar ve video bu hata nedeniyle henüz çalışmadı.
 
+**A3 tek basamak arazi kapısı:** Ortak MobRuntime içinde revision-cache'li `ledge_span`: yalnız cardinal, tam 1 voxel yükseklik farkı, düz yaklaşma/çıkış, türün yan footprint genişliği boyunca aynı iki seviye, ince su kontrolü, mevcut nav kenarları. Dört hücrelik geçiş geometrisi ve üç hedef hücre, gerçek canlı rezervasyonlar ayrı ve anlık. Çapraz/çok basamak/asimetrik geniş koridor ve engel edit'i reddedilir. Henüz canlı macro hareketi etkin değildir; gerçek rig ve görsel kabul tamamlandıktan sonra aynı kapı kullanılacak. Kabuk Sırtı'nın 35 cm bacak erişiminde mevcut ortak temas denemesinin kaynak ölçülü matematik taraması yaklaşık %29 uzama/kısalma öngördü; bu nedenle mevcut GPU rig zorlanmadı, özel kısa bacak geçişi gerekecek. Yeni CI açık.
+
 Kabul: mevcut animasyon ve düz zemin kalitesi gerilemez; geçersiz hücreye giriş olmaz; kullanıcı onaylı yeni arazi hareketi.
 
 ## 4. Doğal ekosistem ve yaşam döngüsü

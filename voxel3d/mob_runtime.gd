@@ -43,6 +43,7 @@ var render_focus := Vector3.ZERO
 var edge_cache: Dictionary = {}
 var flat_cache: Dictionary = {}
 var terrain_site_cache: Dictionary = {}
+var ledge_cache: Dictionary = {}
 var granted: Dictionary = {}
 var render_granted: Dictionary = {}
 var cursor := 0
@@ -248,7 +249,7 @@ func sync_revision(world: Node) -> void:
 	if cache_revision!=int(world.nav_revision) or cache_object_revision!=int(world.object_revision):
 		cache_revision=int(world.nav_revision); cache_object_revision=int(world.object_revision)
 		edge_cache.clear(); flat_cache.clear()
-		terrain_site_cache.clear()
+		terrain_site_cache.clear(); ledge_cache.clear()
 
 func travel(world: Node,a: Vector2i,b: Vector2i) -> bool:
 	sync_revision(world)
@@ -579,6 +580,58 @@ static func terrain_edge(world: Node,a: Vector2i,b: Vector2i,species: String,run
 	# approved flat-ground profiles additionally require the destination
 	# footprint to be level. Keep player HPA and its cache independent.
 	return runtime.travel(world,a,b) if runtime!=null else world.can_travel(a,b)
+
+# A controlled ledge pose is only valid for a single straight 20 cm
+# riser, with a level approach and exit for the complete quadruped.
+# Return the bounded macro-edge geometry; do not enable new live profiles
+# merely because the player navigation can cross the step.
+func ledge_span(world: Node,a: Vector2i,b: Vector2i,species: String) -> Dictionary:
+	var direction := b-a
+	if absi(direction.x)+absi(direction.y)!=1: return {}
+	sync_revision(world)
+	var radius := int(C.movement_profile(species)["radius"])
+	var key := Vector4i(a.x,a.y,b.x,b.y)
+	if not ledge_cache.has(radius): ledge_cache[radius]={}
+	var cache: Dictionary=ledge_cache[radius]
+	if cache.has(key): return cache[key]
+	var span := probe_ledge_span(world,a,b,radius)
+	if cache.size()>=256: cache.clear()
+	cache[key]=span
+	return span
+
+func probe_ledge_span(world: Node,a: Vector2i,b: Vector2i,radius: int) -> Dictionary:
+	if not world.inside(a) or not world.inside(b): return {}
+	var h0: int=world.height_at(a); var h1: int=world.height_at(b)
+	if absi(h0-h1)!=1: return {}
+	var direction := b-a
+	var side := Vector2i(-direction.y,direction.x)
+	for lateral: int in range(-radius,radius+1):
+		var previous := a-direction+side*lateral
+		for i: int in range(-1,3):
+			var p := a+direction*i+side*lateral
+			if not world.passable(p) or not world.dry(p) or world.reserved.has(p) or not flat(world,p): return {}
+			if int(world.height_at(p))!=(h0 if i<=0 else h1): return {}
+			if i>-1 and not travel(world,previous,p): return {}
+			# Fine liquid coverage matters even when the centre is dry.
+			if world.has_method("wet_voxel"):
+				var v := p*C.S.NAV_VOXELS
+				for z: int in range(C.S.NAV_VOXELS):
+					for x: int in range(C.S.NAV_VOXELS):
+						if world.wet_voxel(v+Vector2i(x,z)): return {}
+			previous=p
+	var start: Vector3=world.center(a-direction); var finish: Vector3=world.center(b+direction)
+	var origin: Vector3=(world.center(a)+world.center(b))*0.5
+	origin.y=minf(start.y,finish.y)
+	var route: Array[Vector2i]=[a,b,b+direction]
+	return {"start":a-direction,"end":b+direction,"origin":origin,"yaw":atan2(float(direction.x),float(direction.y)),"route":route,"rise":h1-h0,"revision":world.nav_revision}
+
+# Check the live reservations separately from cached geometry. All cells
+# of a macro edge must be free before an actor can begin a traversal.
+func ledge_span_clear(world: Node,span: Dictionary,species: String,id: String) -> bool:
+	if span.is_empty() or int(span["revision"])!=int(world.nav_revision): return false
+	for p: Vector2i in span["route"]:
+		if mob_occupied(world,p,species,id): return false
+	return true
 
 static func within_cells(a: Vector2i,b: Vector2i,radius: int) -> bool:
 	return maxi(absi(a.x-b.x),absi(a.y-b.y))<=radius
