@@ -42,6 +42,7 @@ var static_index_builds := 0
 var render_focus := Vector3.ZERO
 var edge_cache: Dictionary = {}
 var flat_cache: Dictionary = {}
+var terrain_site_cache: Dictionary = {}
 var granted: Dictionary = {}
 var render_granted: Dictionary = {}
 var cursor := 0
@@ -247,6 +248,7 @@ func sync_revision(world: Node) -> void:
 	if cache_revision!=int(world.nav_revision) or cache_object_revision!=int(world.object_revision):
 		cache_revision=int(world.nav_revision); cache_object_revision=int(world.object_revision)
 		edge_cache.clear(); flat_cache.clear()
+		terrain_site_cache.clear()
 
 func travel(world: Node,a: Vector2i,b: Vector2i) -> bool:
 	sync_revision(world)
@@ -522,3 +524,81 @@ static func detach_live(world: Node,actors: Dictionary,id: String) -> bool:
 	if body is CollisionObject3D: body.collision_layer=0
 	body.queue_free()
 	return true
+
+# Geometry is cached per species and world revision. Player/actor reservations
+# are always checked live, never cached with the terrain.
+static func terrain_site(world: Node,p: Vector2i,species: String,runtime: RefCounted=null) -> bool:
+	var profile := C.movement_profile(species)
+	if runtime!=null:
+		runtime.sync_revision(world)
+		var key := Vector3i(p.x,p.y,int(profile["radius"])*16+int(profile["max_relief"])*2+int(profile["dry_only"]))
+		if runtime.terrain_site_cache.has(key): return bool(runtime.terrain_site_cache[key])
+		var ok := probe_terrain_site(world,p,profile,runtime)
+		if runtime.terrain_site_cache.size()>=C.FLAT_CACHE_LIMIT: runtime.terrain_site_cache.clear()
+		runtime.terrain_site_cache[key]=ok
+		return ok
+	return probe_terrain_site(world,p,profile,null)
+
+static func probe_terrain_site(world: Node,p: Vector2i,profile: Dictionary,runtime: RefCounted=null) -> bool:
+	if not world.inside(p): return false
+	var radius := int(profile["radius"])
+	var relief := int(profile["max_relief"])
+	var h: int=world.height_at(p)
+	for z: int in range(-radius,radius+1):
+		for x: int in range(-radius,radius+1):
+			var q := p+Vector2i(x,z)
+			if not world.passable(q) or (bool(profile["dry_only"]) and not world.dry(q)) or world.reserved.has(q): return false
+			if absi(int(world.height_at(q))-h)>relief: return false
+			# Fine voxel support, not merely the coarse navigation centre.
+			if relief==0:
+				if not (runtime.flat(world,q) if runtime!=null else world.flat_patch(q)): return false
+			else:
+				var base := q*C.S.NAV_VOXELS
+				for vz: int in range(C.S.NAV_VOXELS):
+					for vx: int in range(C.S.NAV_VOXELS):
+						if absi(int(world.voxel_height(base+Vector2i(vx,vz)))-h)>relief: return false
+	return true
+
+static func terrain_edge(world: Node,a: Vector2i,b: Vector2i,species: String,runtime: RefCounted=null) -> bool:
+	var profile := C.movement_profile(species)
+	if a==b or maxi(absi(a.x-b.x),absi(a.y-b.y))!=1: return false
+	if not terrain_site(world,b,species,runtime): return false
+	if absi(int(world.height_at(a))-int(world.height_at(b)))>int(profile["max_step"]): return false
+	# Existing navigation validates the fine columns along the edge. The
+	# approved flat-ground profiles additionally require the destination
+	# footprint to be level. Keep player HPA and its cache independent.
+	return runtime.travel(world,a,b) if runtime!=null else world.can_travel(a,b)
+
+static func within_cells(a: Vector2i,b: Vector2i,radius: int) -> bool:
+	return maxi(absi(a.x-b.x),absi(a.y-b.y))<=radius
+
+# Shared dynamic reservation: current centre, next target, pending edge and
+# short planned segment. No new per-mob process or per-frame route search.
+func mob_occupied(world: Node,p: Vector2i,species: String,except: String) -> bool:
+	var radius := int(C.movement_profile(species)["radius"])
+	if within_cells(p,world.player_cell,radius): return true
+	if object_near(world,p,radius,except): return true
+	# Existing buckets include all categories. Padding covers the longest
+	# bounded three-cell herbivore segment plus one cell of movement.
+	var padding := radius+C.KABUK_SEGMENT+2
+	var lo := object_key(p-Vector2i.ONE*padding); var hi := object_key(p+Vector2i.ONE*padding)
+	for z: int in range(lo.y,hi.y+1):
+		for x: int in range(lo.x,hi.x+1):
+			for id: String in actor_cell_buckets.get(Vector2i(x,z),[]):
+				if id==except or not records.has(id): continue
+				var actor: Dictionary=records[id]
+				if float(actor.get("health",0.0))<=0.0: continue
+				var body: Variant=actor.get("body")
+				if not is_instance_valid(body): continue
+				var other_species := str(body.get_meta("species_id",""))
+				var clearance := maxi(radius,int(C.movement_profile(other_species)["radius"]))
+				if within_cells(p,body.get_meta("cell",Vector2i(999,999)),clearance): return true
+				var target: Variant=actor.get("target")
+				if target is Vector2i and within_cells(p,target,clearance): return true
+				var edge: Variant=actor.get("edge")
+				if edge is Vector2i and within_cells(p,edge,clearance): return true
+				# Do not scan arbitrary HPA routes; only the native short segment.
+				if actor.get("route") is Array:
+					for q: Vector2i in actor["route"]:
+						if within_cells(p,q,clearance): return true
+	return false

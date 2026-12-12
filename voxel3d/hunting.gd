@@ -506,7 +506,11 @@ func c05_spawn_clear(p: Vector2i) -> bool:
 	return true
 
 func c05_open(p: Vector2i,body: Node3D=null) -> bool:
-	return world.passable(p) and world.dry(p) and not world.reserved.has(p) and flat(p) and not actor_cell_taken(p,body)
+	if not Runtime.terrain_site(world,p,"core:iz_avcisi",runtime if runtime!=null and runtime.initialized else null): return false
+	if runtime!=null and runtime.initialized:
+		var except := str(body.get_meta("id","")) if is_instance_valid(body) else ""
+		return not runtime.mob_occupied(world,p,"core:iz_avcisi",except)
+	return not actor_cell_taken(p,body)
 
 func c05_order(a: Dictionary,mode: String,target: String,point: Vector3) -> void:
 	a["mode"]=mode; a["target"]=target; a["goal"]=world.cell_at(point)
@@ -580,7 +584,7 @@ func c05_choose_edge(a: Dictionary) -> Vector2i:
 		var q := cell+d
 		# Four bounded neighbor checks per completed edge, no A*/HPA requests.
 		a["edge_checks"]=int(a["edge_checks"])+1
-		if not c05_open(q,body) or world.height_at(q)!=world.height_at(cell) or not travel(cell,q): continue
+		if not c05_open(q,body) or not Runtime.terrain_edge(world,cell,q,"core:iz_avcisi",runtime if runtime!=null and runtime.initialized else null): continue
 		var score := float(q.distance_squared_to(goal))+(1.5 if q==a["last_cell"] else 0.0)+absf(angle_difference(float(a["yaw"]),atan2(float(d.x),float(d.y))))*0.3
 		if score<best: best=score; result=q
 	# Never run endlessly in place around a blocked objective.
@@ -617,9 +621,9 @@ func c05_move(a: Dictionary,dt: float) -> void:
 			edge=c05_choose_edge(a); a["edge"]=edge; body.set_meta("hunt_edge",edge); a["edge_revision"]=world.nav_revision
 			if edge==cell: a["velocity"]=0.0; a["next_edge_at"]=elapsed+DECISION; return
 	if edge==cell: return
-	if int(a["edge_revision"])!=world.nav_revision and not travel(cell,edge):
-		body.position=world.center(cell); a["edge"]=cell; a["velocity"]=0.0; return
-	if centered and actor_cell_taken(edge,body): a["edge"]=cell; body.set_meta("hunt_edge",cell); a["next_edge_at"]=elapsed+DECISION; return
+	if int(a["edge_revision"])!=world.nav_revision and not Runtime.terrain_edge(world,cell,edge,"core:iz_avcisi",runtime if runtime!=null and runtime.initialized else null):
+		body.position=world.center(cell); a["edge"]=cell; body.set_meta("hunt_edge",cell); a["velocity"]=0.0; return
+	if centered and not c05_open(edge,body): a["edge"]=cell; body.set_meta("hunt_edge",cell); a["next_edge_at"]=elapsed+DECISION; return
 	var point := world.center(edge); var angle := c05_face(a,point,dt)
 	var speed := C.C05_RUN if a["mode"] in ["chase","drive"] else (C.C05_TROT if a["mode"] in ["withdraw","contest","scavenge"] else (C.C05_STALK if a["mode"]=="stalk" else C.C05_WALK))
 	if angle>0.32: speed*=clampf(1.0-angle/1.0,0.0,1.0)

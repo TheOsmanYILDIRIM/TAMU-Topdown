@@ -10,6 +10,19 @@ class FixtureWorld extends Node:
 	var travel_calls := 0
 	var flat_calls := 0
 	var allowed := true
+	var player_cell := Vector2i(99,99)
+	var reserved: Dictionary={}
+	var heights: Dictionary={}
+	var blocked: Dictionary={}
+	var wet: Dictionary={}
+	func inside(p: Vector2i) -> bool:
+		return absi(p.x)<20 and absi(p.y)<20
+	func passable(p: Vector2i) -> bool:
+		return inside(p) and not blocked.has(p)
+	func dry(p: Vector2i) -> bool:
+		return not wet.has(p)
+	func height_at(p: Vector2i) -> int:
+		return int(heights.get(p,0))
 	func can_travel(_a: Vector2i,_b: Vector2i) -> bool:
 		travel_calls+=1
 		return allowed
@@ -124,6 +137,29 @@ func run() -> void:
 	check(lod.drawn("hidden") and lod.consume_wake("hidden"),"wake resets stale visual anchors")
 	check(not lod.consume_wake("hidden"),"wake consumed once")
 	check(lod.nearby_ids(Vector3.ZERO,8.0,"prey")==["near"],"spatial query exact local result")
+	var terrain := FixtureWorld.new(); root.add_child(terrain)
+	var terrain_runtime := R.new()
+	var origin := Vector2i.ZERO; var east := Vector2i.RIGHT
+	check(R.terrain_site(terrain,origin,"core:woodland_deer",terrain_runtime) and R.terrain_site(terrain,origin,"core:kabuk_sirti",terrain_runtime),"shared level terrain accepts both approved footprints")
+	terrain.blocked[Vector2i(1,1)]=true; terrain.nav_revision+=1
+	check(R.terrain_site(terrain,origin,"core:woodland_deer",terrain_runtime) and not R.terrain_site(terrain,origin,"core:kabuk_sirti",terrain_runtime),"wide footprint rejects narrow passage after revision")
+	terrain.blocked.clear(); terrain.wet[east]=true; terrain.nav_revision+=1
+	check(not R.terrain_edge(terrain,origin,east,"core:iz_avcisi",terrain_runtime),"dry-only edge rejects water")
+	terrain.wet.clear(); terrain.heights[east]=1; terrain.nav_revision+=1
+	check(not R.terrain_edge(terrain,origin,east,"core:woodland_deer",terrain_runtime),"unapproved 20cm step remains gated")
+	terrain.heights.clear(); terrain.nav_revision+=1
+	check(R.terrain_edge(terrain,origin,east,"core:woodland_deer",terrain_runtime),"terrain revision restores legal edge")
+	var reservation_actor := actor(Vector3(1,0,0),east)
+	reservation_actor["body"].set_meta("species_id",&"core:kabuk_sirti")
+	reservation_actor["target"]=Vector2i(2,0)
+	reservation_actor["route"]=[Vector2i(2,0),Vector2i(3,0)]
+	terrain.objects["wide"]=reservation_actor["body"]
+	terrain_runtime.register_source({"wide":reservation_actor},"herbivore","prey")
+	terrain_runtime.begin_step(0.0,Vector3.ZERO)
+	check(terrain_runtime.mob_occupied(terrain,Vector2i(3,1),"core:iz_avcisi","") and not terrain_runtime.mob_occupied(terrain,Vector2i(3,1),"core:iz_avcisi","wide"),"shared route clearance and self exclusion")
+	reservation_actor["route"].clear(); reservation_actor["target"]=east
+	check(not terrain_runtime.mob_occupied(terrain,Vector2i(3,1),"core:iz_avcisi",""),"reservation changes visible in same tick")
+	reservation_actor["body"].queue_free(); terrain.queue_free()
 	var w := FixtureWorld.new(); root.add_child(w)
 	var near: Node3D=small["near"]["body"]; w.objects["near"]=near
 	var stone := Node3D.new(); root.add_child(stone); stone.set_meta("cell",Vector2i(5,5)); w.objects["stone"]=stone

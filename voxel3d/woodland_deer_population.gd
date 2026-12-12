@@ -47,6 +47,8 @@ func setup(target: World,consumed: Dictionary,protected: Vector2i,seed_value: in
 		spawn(id,p)
 
 func site_ok(p: Vector2i, except: String = "") -> bool:
+	if not Runtime.terrain_site(world,p,mob_species(),runtime if runtime!=null and runtime.initialized else null): return false
+	if runtime!=null and runtime.initialized: return not runtime.mob_occupied(world,p,mob_species(),except)
 	if not world.passable(p) or not world.dry(p) or world.reserved.has(p) or p==world.player_cell: return false
 	var ids: Array=runtime.nearby_ids(world.center(p),3.2,"prey") if runtime!=null and runtime.initialized else animals.keys()
 	for id: Variant in ids:
@@ -125,9 +127,6 @@ func choose_neighbor(id: String,a: Dictionary,mode: String,player_at: Vector3) -
 	for d: Vector2i in DIRECTIONS:
 		var q := p+d
 		if not site_ok(q,id) or not travel(p,q): continue
-		# The initial rig's confirmed locomotion is flat ground. Use only flat
-		# cells of equal height rather than claiming unverified stepped-terrain IK.
-		if not flat(q) or world.height_at(p)!=world.height_at(q): continue
 		var target := world.center(q)
 		var value := rng.randf()*0.2
 		match mode:
@@ -300,7 +299,7 @@ func consume_carcass(id: String) -> bool:
 	return true
 
 func travel(a: Vector2i,b: Vector2i) -> bool:
-	return runtime.travel(world,a,b) if runtime!=null and runtime.initialized else world.can_travel(a,b)
+	return Runtime.terrain_edge(world,a,b,mob_species(),runtime if runtime!=null and runtime.initialized else null)
 
 func flat(p: Vector2i) -> bool:
 	return runtime.flat(world,p) if runtime!=null and runtime.initialized else world.flat_patch(p)

@@ -2,7 +2,7 @@
 
 - Dal: `experiment/voxel-3d`
 - Başlangıç: 2026-12-12
-- Durum: Aşama 1 tamamlandı; Aşama 2 başladı (katalog/kimlik ve save ön adımı; CI ve tam nüfus kabulü açık).
+- Durum: Aşama 1 tamamlandı; Aşama 2 uygulaması CI başarılı, bilinmeyen biyoloji ve tam yeni tür kabulü açık; Aşama 3 ortak arazi/hareket başladı.
 - Mevcut kanonik proje görevi: `tamu-topdown-bootstrap`. Bu dosya geliştirme kontrol listesi; ayrı Beyin görevi değildir.
 - Son güncelleme: 2026-12-12
 
@@ -110,6 +110,8 @@ Hazır projeler zorunlu bağımlılık değildir. Animalia/Creatura, TerraFirmaC
 
 Kabul: eski gameplay/save korunur; kayıt ve nüfus işlemleri merkezi; sabit tür/birey whitelist koduna bağımlılık kalmaz.
 
+**A2 doğrulama:** `2ce7a5d8b6e2b84e7bba39aa16abc8a5d6e80e58` [48979749158](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48979749158) tam workflow başarılı. Mevcut türler ve merkezî registry/ID/spawn-save regresyonları geçti. Yeni türün gerçek model/sağlayıcı entegrasyonu ve bilinmeyen biyolojik parametreler açık; sentetik profil testi gerçek yeni tür değildir.
+
 ## 3. Ortak hareket ve arazi uyumu
 
 Öncelik: çok yüksek. Bağımlılık: 2. Referans: prosedürel dört ayaklı hareket ve mevcut HPA*.
@@ -119,6 +121,8 @@ Kabul: eski gameplay/save korunur; kayıt ve nüfus işlemleri merkezi; sabit t�
 - [ ] Yerel dört komşu seçimlerini koru; gerektiğinde sınırlı HPA* yardımı. Takılıp kalan hedef için yeniden karar/geri çekilme.
 - [ ] Sürü ve avcı ortak rezervasyon/çarpışma kurallarını kullanır; oyuncu rotası mob kotasından bağımsız kalır.
 - [ ] Test: düz/eğim/basamak/dar geçit, engel değişimi, 30/60 FPS, yakın/uzak geçiş, pati kayması/gömülme, canlı mesh çakışması ve gerçek oyun görünümü.
+
+**A3 başlangıç:** Mevcut onaylı türlerin düz arazi profili (geyik/avcı 0, Kabuk Sırtı 1 nav hücresi yarıçapı), su, relief ve basamak sınırı katalogda. Revision cache'li ortak terrain site/edge kontrolü, fine voxel desteği, canlı oyuncu/aktör/hedef/kenar/kısa rota rezervasyonu eklendi. Geyik, Kabuk Sırtı, İz Avcısı canlı hareketi ortak kapıya bağlı; başlangıç yerleştirme davranışı korunmaya çalışıldı. Henüz yeni basamak/eğim animasyonu açılmadı: Kabuk Sırtı baked mesh, geyik/avcı mevcut IK yetenekleri ayrı ölçülmeli. Oyuncu HPA ve genel avcı yolu değişmedi. Sentetik Godot dar geçit/su/revision/rezervasyon testleri eklendi; bu commit CI açık. Fiziksel cihaz ve görsel kabul açık.
 
 Kabul: mevcut animasyon ve düz zemin kalitesi gerilemez; geçersiz hücreye giriş olmaz; kullanıcı onaylı yeni arazi hareketi.
 

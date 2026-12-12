@@ -106,6 +106,8 @@ func setup(target: World,consumed: Dictionary,protected: Vector2i,seed_value: in
 		if not removed.has(member_id): spawn(member_id,slots[i])
 
 func site_ok(p: Vector2i,except: String) -> bool:
+	if not Runtime.terrain_site(world,p,mob_species(),runtime if runtime!=null and runtime.initialized else null): return false
+	if runtime!=null and runtime.initialized: return not runtime.mob_occupied(world,p,mob_species(),except)
 	if not world.inside(p): return false
 	# Reserve other living members' route footprints, not just their last
 	# reached centers; movement remains on the existing validated grid.
@@ -305,7 +307,7 @@ func choose_neighbor(id: String,a: Dictionary,player_at: Vector3,mode: String) -
 	var origin := world.center(p)
 	for d: Vector2i in DIRECTIONS:
 		var q := p+d
-		if not site_ok(q,id) or not travel(p,q) or world.height_at(p)!=world.height_at(q): continue
+		if not site_ok(q,id) or not travel(p,q): continue
 		var pos := world.center(q); var value := rng.randf()*0.25
 		var wanted := atan2(float(d.x),float(d.y))
 		value-=absf(angle_difference(float(a["yaw"]),wanted))*0.26
@@ -331,7 +333,7 @@ func plan_segment(id: String,a: Dictionary,first: Vector2i,player_at: Vector3) -
 		var from := p
 		for i: int in range(MAX_SEGMENT):
 			var q := from+direction
-			if not site_ok(q,id) or not travel(from,q) or world.height_at(q)!=world.height_at(p): break
+			if not site_ok(q,id) or not travel(from,q): break
 			if a["state"]=="retreat" and danger(world.center(q),player_at)>=danger(world.center(from),player_at)-0.0001: break
 			route.append(q); from=q
 			if a["state"]=="food" and food_at(q): break
@@ -391,7 +393,7 @@ func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {},hurt_preda
 		var route: Array=a["route"]
 		var from: Vector2i=a["cell"]
 		var to: Vector2i=a["target"]
-		if to!=from and (not site_ok(to,id) or not travel(from,to) or world.height_at(from)!=world.height_at(to)):
+		if to!=from and (not site_ok(to,id) or not travel(from,to)):
 			# Abort blocked route without crossing the obstacle. Return to the
 			# last safe centre, turning on the already validated flat footprint.
 			route.clear(); route.append(from); a["target"]=from; to=from; a["velocity"]=0.0
@@ -413,7 +415,7 @@ func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {},hurt_preda
 					# Consume remaining distance across same-direction waypoints.
 					while not route.is_empty() and travel>0.0000001:
 						to=route[0]; point=world.center(to)
-						if to!=a["cell"] and (not site_ok(to,id) or not travel(a["cell"],to) or world.height_at(a["cell"])!=world.height_at(to)):
+						if to!=a["cell"] and (not site_ok(to,id) or not travel(a["cell"],to)):
 							route.clear(); a["target"]=a["cell"]; a["velocity"]=0.0; break
 						var edge := Vector2(point.x-body.position.x,point.z-body.position.z).length()
 						var step := minf(travel,edge)
@@ -550,7 +552,7 @@ func consume_carcass(id: String) -> bool:
 	return true
 
 func travel(a: Vector2i,b: Vector2i) -> bool:
-	return runtime.travel(world,a,b) if runtime!=null and runtime.initialized else world.can_travel(a,b)
+	return Runtime.terrain_edge(world,a,b,mob_species(),runtime if runtime!=null and runtime.initialized else null)
 
 func flat(p: Vector2i) -> bool:
 	return runtime.flat(world,p) if runtime!=null and runtime.initialized else world.flat_patch(p)
