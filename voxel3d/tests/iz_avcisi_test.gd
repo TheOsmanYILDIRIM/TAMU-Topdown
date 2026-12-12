@@ -1,4 +1,5 @@
 extends SceneTree
+const C = preload("res://voxel3d/mob_config.gd")
 const Visual = preload("res://voxel3d/iz_avcisi.gd")
 const Tactics = preload("res://voxel3d/iz_avcisi_tactics.gd")
 const Hunting = preload("res://voxel3d/hunting.gd")
@@ -118,6 +119,15 @@ func run() -> void:
 	check(Tactics.guard("calf",live).is_empty(),"separated juvenile is vulnerable")
 	live.erase("calf")
 	check(Tactics.select(Vector3.ZERO,live,"calf")!="calf","dead target lock expires")
+	adult.set_meta("species_id","core:woodland_deer")
+	adult.position=Vector3(0,0,6)
+	var healthy := {"adult":live["adult"]}
+	check(Tactics.select(Vector3.ZERO,healthy,"").is_empty() and Tactics.select(Vector3.ZERO,healthy,"adult").is_empty(),"fast healthy adult is not pursued across long distance")
+	adult.position=Vector3(0,0,2)
+	check(Tactics.select(Vector3.ZERO,healthy,"")=="adult","close adult ambush remains possible")
+	adult.position=Vector3(0,0,6)
+	healthy["adult"]["health"]=C.DEER_HEALTH*0.5
+	check(Tactics.select(Vector3.ZERO,healthy,"")=="adult","injured adult remains vulnerable")
 	adult.queue_free(); calf.queue_free(); old.queue_free(); visual.queue_free()
 	# Existing real world and actual herd: no placeholder mesh, same prey/carcass authority.
 	var world := World.new(); root.add_child(world); world.setup(20261205,false,{},false)

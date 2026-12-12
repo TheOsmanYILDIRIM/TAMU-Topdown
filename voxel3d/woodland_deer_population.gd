@@ -196,7 +196,33 @@ func choose_neighbor(id: String,a: Dictionary,mode: String,player_at: Vector3) -
 			_:
 				value+=rng.randf()
 		if value>score: score=value; best=q
+	# Only if immediate choices cannot gain distance, try a small bounded
+	# escape lookahead. This is not a global search or a per-frame path job.
+	if mode=="flee" and (best==p or world.center(best).distance_to(player_at)<=world.center(p).distance_to(player_at)+0.15):
+		var exit := escape_exit(id,p,player_at)
+		if exit!=p: return exit
 	return best
+
+func escape_exit(id: String,start: Vector2i,danger: Vector3) -> Vector2i:
+	var queue: Array[Vector2i]=[start]
+	var first: Dictionary={start:start}
+	var depth: Dictionary={start:0}
+	var result := start
+	var best := world.center(start).distance_to(danger)
+	var cursor := 0
+	while cursor<queue.size() and cursor<24:
+		var p := queue[cursor]; cursor+=1
+		var level := int(depth[p])
+		if level>=4: continue
+		for d: Vector2i in DIRECTIONS:
+			var q := p+d
+			if first.has(q) or not travel(p,q) or not site_ok(q,id): continue
+			if queue.size()>=24: break
+			first[q]=q if p==start else first[p]
+			depth[q]=level+1; queue.append(q)
+			var score := world.center(q).distance_to(danger)-float(level+1)*0.12
+			if score>best: best=score; result=first[q]
+	return result
 
 # Port the original data/behavior split: real-second hunger, thirst, energy,
 # timid threat memory, graze/drink, home and herd. Local bounded movement only.
@@ -338,6 +364,8 @@ func hurt(id: String,damage: float,attacker: Vector3) -> Dictionary:
 		expire_life(id)
 		return {"ok":true,"dead":true}
 	raise_flight(a,attacker)
+	a["decision"]=C.HERB_DECISION
+	if runtime!=null: runtime.signal_threat(attacker)
 	return {"ok":true,"dead":false}
 
 func expire_life(id: String) -> bool:

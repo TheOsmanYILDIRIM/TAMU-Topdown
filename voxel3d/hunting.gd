@@ -572,7 +572,9 @@ func c05_plan(_id: String,a: Dictionary,live: Dictionary) -> bool:
 		return true
 	var avoided := str(a.get("avoid_target",""))
 	var target := C05Tactics.select(at,live,str(a["locked"]),avoided if elapsed<float(a.get("avoid_until",0.0)) else "")
-	if target.is_empty(): a["locked"]=""; a["pressure_since"]=-1.0; return false
+	if target.is_empty(): a["locked"]=""; a["pressure_since"]=-1.0; a.erase("pursuit_since"); return false
+	if target!=str(a["locked"]) or not a.has("pursuit_since"):
+		a["pursuit_since"]=elapsed
 	a["locked"]=target
 	var victim: Node3D=live[target]["body"]; var pos := victim.position
 	var guard := C05Tactics.guard(target,live)
@@ -597,6 +599,14 @@ func c05_plan(_id: String,a: Dictionary,live: Dictionary) -> bool:
 		return true
 	a["pressure_since"]=-1.0
 	var gap := at.distance_to(pos)
+	# A healthy deer that escaped the ambush is allowed to get away. Other
+	# prey still have a longer, bounded pursuit window. Close successful
+	# attacks reset the window; the calf-pressure timer is separate.
+	var pursuit_limit := 5.0 if C05Tactics.healthy_deer(live[target]) else 14.0
+	if gap>REACH and elapsed-float(a.get("pursuit_since",elapsed))>=pursuit_limit:
+		a["avoid_target"]=target; a["avoid_until"]=elapsed+45.0; a["locked"]=""; a.erase("pursuit_since")
+		a["recover_until"]=elapsed+C05Tactics.RECOVERY
+		c05_order(a,"withdraw","",away(at,pos,3.0)); return true
 	if gap<=REACH and body.position.distance_to(world.center(a["cell"]))<0.001:
 		if c05_aligned(a,pos):
 			stop(a,"strike",target); c05_event(a,"bite",target,C.C05_BITE_IMPACT,C.C05_BITE_DURATION)
@@ -623,7 +633,9 @@ func c05_apply_event(id: String,a: Dictionary,player_at: Vector3) -> float:
 	var live := prey(at)
 	if live.has(target) and C05Tactics.guard(target,live).is_empty():
 		var victim: Dictionary=live[target]
-		if at.distance_to(victim["body"].position)<=REACH and c05_aligned(a,victim["body"].position) and victim["population"].hurt(target,float(a["damage"]),at).get("ok",false): noise(at)
+		if at.distance_to(victim["body"].position)<=REACH and c05_aligned(a,victim["body"].position) and victim["population"].hurt(target,float(a["damage"]),at).get("ok",false):
+			a["pursuit_since"]=elapsed
+			noise(at)
 	return 0.0
 
 func c05_choose_edge(a: Dictionary) -> Vector2i:

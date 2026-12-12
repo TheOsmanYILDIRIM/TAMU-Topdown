@@ -7,19 +7,32 @@ const SIGHT = C.HUNT_SIGHT
 const PRESSURE_TIME = C.PRESSURE_TIME
 const RECOVERY = C.RECOVERY
 
+# A healthy adult deer is a faster animal, not a profitable long chase.
+# Close ambushes remain possible and injured adults remain vulnerable.
+static func healthy_deer(victim: Dictionary) -> bool:
+	var body: Node3D=victim["body"]
+	return str(body.get_meta("species_id",""))=="core:woodland_deer" and victim["age"]=="adult" and float(victim.get("health",C.DEER_HEALTH))>=C.DEER_HEALTH*0.75
+
+static func eligible(id: String,victim: Dictionary,at: Vector3,live: Dictionary,avoided: String,locked: bool) -> bool:
+	var body: Node3D=victim["body"]
+	var distance := at.distance_squared_to(body.position)
+	if distance>SIGHT*SIGHT: return false
+	if id==avoided and (victim["age"]!="juvenile" or not guard(id,live).is_empty()): return false
+	if healthy_deer(victim) and distance>pow(4.5 if locked else 2.8,2): return false
+	# A strong armored adult is not a substitute for an isolated calf.
+	if str(body.get_meta("species_id",""))=="core:kabuk_sirti" and victim["age"]!="juvenile" and float(victim.get("health",C.KABUK_HEALTH))>C.KABUK_HEALTH*0.45: return false
+	return true
+
 static func select(at: Vector3,live: Dictionary,locked: String,avoided: String="") -> String:
-	if live.has(locked) and at.distance_squared_to(live[locked]["body"].position)<=SIGHT*SIGHT: return locked
+	if live.has(locked) and eligible(locked,live[locked],at,live,avoided,true): return locked
 	var best := -INF; var result := ""
 	for id: String in live:
 		var victim: Dictionary=live[id]; var body: Node3D=victim["body"]
-		if id==avoided and not guard(id,live).is_empty(): continue
+		if not eligible(id,victim,at,live,avoided,false): continue
 		var d := at.distance_squared_to(body.position)
-		if d>SIGHT*SIGHT: continue
-		var score := float(victim["vulnerability"])+(0.9 if victim["age"]=="juvenile" else 0.0)-d/(SIGHT*SIGHT)*0.5
-		# Do not substitute an uninjured armored adult for a failed calf.
-		if is_instance_valid(victim.get("population")) and victim["population"].has_method("mob_species") and victim["population"].mob_species()=="core:kabuk_sirti" and victim["age"]!="juvenile":
-			score-=1.1
-			if float(victim.get("health",C.KABUK_HEALTH))>C.KABUK_HEALTH*0.45: continue
+		var score := float(victim["vulnerability"])+(0.9 if victim["age"]=="juvenile" else (0.45 if victim["age"]=="old" else 0.0))-d/(SIGHT*SIGHT)*0.5
+		if healthy_deer(victim): score-=0.8
+		if str(body.get_meta("species_id",""))=="core:kabuk_sirti" and victim["age"]!="juvenile": score-=1.1
 		if score>best or (is_equal_approx(score,best) and id<result): best=score; result=id
 	return result
 
