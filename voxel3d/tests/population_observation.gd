@@ -1,0 +1,190 @@
+extends SceneTree
+# Observation harness only. Real world, providers, Hunting, HPA dispatcher,
+# scheduler, game calendar, birth and death functions; no model of their own.
+const C = preload("res://voxel3d/mob_config.gd")
+const DT := 1.0/60.0
+const SPECIES := ["core:woodland_deer","core:kabuk_sirti","core:iz_avcisi"]
+var failures := 0
+var seen: Dictionary={}
+var last_live: Dictionary={}
+var natural: Dictionary={}
+var born: Dictionary={}
+var deaths: Dictionary={}
+var modes: Dictionary={}
+var daily: Array=[]
+var first_live: Dictionary={}
+var last_portions := 0
+var start_usec := 0
+var ticks := 0
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func live(game: Node3D) -> Dictionary:
+	var out: Dictionary={}
+	for provider: Node in game.prey_groups:
+		for id: String in provider.animals:
+			var a: Dictionary=provider.animals[id]
+			if float(a["health"])>0.0 and is_instance_valid(a["body"]): out[id]=a
+	for id: String in game.hunting.hunters:
+		var a: Dictionary=game.hunting.hunters[id]
+		if float(a["health"])>0.0 and is_instance_valid(a["body"]): out[id]=a
+	return out
+
+func species_counts(actors: Dictionary) -> Dictionary:
+	var result: Dictionary={}
+	for sp: String in SPECIES: result[sp]={"live":0,"juvenile":0,"adult":0,"old":0}
+	for id: String in actors:
+		var sp := C.instance_species(id,"surface")
+		if not result.has(sp): continue
+		var row: Dictionary=result[sp]
+		var a: Dictionary=actors[id]
+		var age := str(a.get("age",a["body"].get_meta("age_class","adult")))
+		row["live"]+=1
+		row[age]=int(row.get(age,0))+1
+	return result
+
+func event_sample(game: Node3D,measure_modes: bool=false) -> void:
+	var actors := live(game)
+	for id: String in actors:
+		var a: Dictionary=actors[id]
+		if not seen.has(id):
+			seen[id]=true
+			if not first_live.has(id): born[id]=game.clock.day
+		if measure_modes:
+			var sp := C.instance_species(id,"surface")
+			var mode := str(a.get("state",a.get("mode","idle")))
+			if not modes.has(sp): modes[sp]={}
+			modes[sp][mode]=int(modes[sp].get(mode,0))+1
+	for id: String in last_live:
+		if not actors.has(id):
+			if deaths.has(id):
+				failures+=1
+				push_error("FAIL: duplicate death "+id)
+			deaths[id]={"day":game.clock.day,"cause":"natural" if natural.has(id) else "combat"}
+	last_live=actors
+
+func portions(game: Node3D) -> int:
+	var amount := 0
+	for record: Dictionary in game.hunting.carcasses.values(): amount+=int(record["portions"])
+	return amount
+
+func tally(game: Node3D,day: int) -> Dictionary:
+	var actors := live(game)
+	var save: Dictionary=game.capture_mob_state()
+	var counts: Dictionary=game.state().get("mob_counts",{})
+	var corpses: Dictionary=game.hunting.carcasses
+	var row := {"day":day,"seconds":float(ticks)*DT,"population":species_counts(actors),"dormant":game.dormant_mobs.size(),"corpses":corpses.size(),"portions":portions(game),"births":born.size(),"deaths":deaths.size(),"natural":natural.size(),"decisions":game.mob_runtime.total_decisions,"paths":game.mob_runtime.total_paths}
+	if not C.valid_mob_state(save,"surface",counts,game.state()["removed"]) or not C.valid_population_records(save["actors"],corpses,"surface",counts):
+		failures+=1; push_error("FAIL: invalid population save day "+str(day))
+	for id: String in actors:
+		var body: Node3D=actors[id]["body"]
+		if not game.world.inside(game.world.cell_at(body.position)) or not body.position.is_finite():
+			failures+=1; push_error("FAIL: actor outside world "+id)
+	daily.append(row)
+	print("POP_DAY ",JSON.stringify(row))
+	return row
+
+func run() -> void:
+	var args := OS.get_cmdline_user_args()
+	var label := args[0] if args.size()>0 else "normal"
+	var days := int(args[1]) if args.size()>1 else 7
+	var day_seconds := float(args[2]) if args.size()>2 else 480.0
+	var dense := args.size()>3 and args[3]=="dense"
+	var game: Node3D=load("res://voxel3d/main.tscn").instantiate()
+	root.add_child(game)
+	game.set_process(false); game.set_physics_process(false)
+	await process_frame
+	if dense:
+		game.state()["mob_counts"]={"core:woodland_deer":4,"core:kabuk_sirti":10,"core:iz_avcisi":2}
+		game.switch_region("surface",Vector2i.ZERO,false)
+	# Exclude only the unrelated non-biological enemy, not any animal policy.
+	if is_instance_valid(game.enemy):
+		game.world.objects.erase(str(game.enemy.get_meta("id")))
+		game.enemy.free(); game.enemy=null
+	game.enemy_records.clear()
+	for index: int in range(game.mob_runtime.sources.size()-1,-1,-1):
+		if game.mob_runtime.sources[index]["category"]=="enemy": game.mob_runtime.sources.remove_at(index)
+	# Park the passive player at the legal point farthest from the initial animals.
+	var initial := live(game)
+	var best := -1.0
+	var parking: Vector2i=game.world.player_cell
+	for z: int in range(-39,40):
+		for x: int in range(-39,40):
+			if maxi(absi(x),absi(z))<35: continue
+			var p := Vector2i(x,z)
+			if not game.world.passable(p) or not game.world.dry(p) or game.world.reserved.has(p): continue
+			var distance := INF
+			for a: Dictionary in initial.values():
+				distance=minf(distance,game.world.center(p).distance_squared_to(a["body"].position))
+			if distance>best: best=distance; parking=p
+	game.player.position=game.world.center(parking); game.world.player_cell=parking
+	game.clock.day=1; game.clock.time_of_day=0.0; game.clock.day_length_sec=day_seconds
+	first_live=initial.duplicate()
+	last_live=initial
+	for id: String in initial: seen[id]=true
+	last_portions=portions(game)
+	var initial_portions := last_portions
+	var initial_count := species_counts(initial)
+	print("POP_CONFIG ",JSON.stringify({"label":label,"days":days,"day_seconds":day_seconds,"dt":DT,"world_m":[64,64],"seed":game.SEED,"parking":[parking.x,parking.y],"initial":initial_count,"dense":dense,"dormant":game.dormant_mobs.size()}))
+	if initial.is_empty():
+		push_error("FAIL: no real native actors spawned"); quit(1); return
+	start_usec=Time.get_ticks_usec()
+	tally(game,0)
+	var total_ticks := roundi(float(days)*day_seconds/DT)
+	var tick_per_day := roundi(day_seconds/DT)
+	# Never enlarge movement dt to speed up the run. Headless, no render or
+	# player survival/harvest/UI work. Keep the existing worker dispatcher.
+	for i: int in range(total_ticks):
+		game.world.pump_navigation()
+		game.mob_runtime.begin_step(DT,game.player.position)
+		game.mob_runtime.simulate(DT,game.player.position,100.0)
+		game.clock.tick(DT)
+		ticks+=1
+		if game.mob_runtime.life_day!=game.clock.day or game.mob_runtime.life_cursor<game.mob_runtime.life_queue.size():
+			var before := live(game)
+			game.mob_runtime.tick_life(game.clock.day,"surface")
+			for id: String in before:
+				if float(before[id]["health"])<=0.0: natural[id]=game.clock.day
+			event_sample(game)
+		elif game.birth_day!=game.clock.day or game.birth_cursor<game.prey_groups.size():
+			game.tick_births(game.clock.day)
+			event_sample(game)
+		if ticks%60==0: event_sample(game,true)
+		if ticks%tick_per_day==0:
+			event_sample(game)
+			tally(game,ticks/tick_per_day)
+		# Release queued nodes and let the native workers make progress.
+		if ticks%600==0: await process_frame
+		# There is no immigration or corpse decay in the tested code. Once
+		# every actor is dead and no dormant actor exists, no future birth
+		# or consumption is possible. Record this as early extinction, not
+		# simulated future ticks.
+		if ticks%60==0 and last_live.is_empty() and game.dormant_mobs.is_empty(): break
+	event_sample(game)
+	var produced := 0
+	var event_totals: Dictionary={}
+	for sp: String in SPECIES: event_totals[sp]={"births":0,"natural":0,"combat":0}
+	for id: String in born:
+		var sp := C.instance_species(id,"surface")
+		if event_totals.has(sp): event_totals[sp]["births"]+=1
+	for id: String in deaths:
+		var sp := C.instance_species(id,"surface")
+		produced+=C.corpse_limit(id,"surface")
+		if event_totals.has(sp): event_totals[sp][deaths[id]["cause"]]+=1
+	var consumed := initial_portions+produced-portions(game)
+	var result := {"label":label,"planned_days":days,"actual_days":float(ticks)*DT/day_seconds,"day_seconds":day_seconds,"physics_hz":60,"ticks":ticks,"initial":initial_count,"final":species_counts(live(game)),"births":born,"deaths":deaths,"events":event_totals,"modes_actor_seconds":modes,"corpse_portions_produced":produced,"corpse_portions_consumed":consumed,"remaining_portions":portions(game),"remaining_corpses":game.hunting.carcasses.size(),"dormant":game.dormant_mobs.size(),"wall_ms":float(Time.get_ticks_usec()-start_usec)/1000.0,"peak_decisions":game.mob_runtime.peak_decisions,"peak_workers":game.world.nav_peak_mob_workers,"total_decisions":game.mob_runtime.total_decisions,"total_paths":game.mob_runtime.total_paths,"failures":failures,"extinct":last_live.is_empty() and game.dormant_mobs.is_empty(),"daily":daily}
+	if consumed<0 or game.mob_runtime.peak_decisions>C.DECISIONS_PER_TICK or game.world.nav_peak_mob_workers>C.MAX_MOB_NAV_WORKERS:
+		failures+=1; push_error("FAIL: invariant budget or corpse accounting")
+	result["failures"]=failures
+	var output := OS.get_environment("TAMU_POPULATION_OUT")
+	if not output.is_empty():
+		var f := FileAccess.open(output,FileAccess.WRITE)
+		if f!=null: f.store_string(JSON.stringify(result,"\t")); f.close()
+		else: failures+=1; push_error("FAIL: cannot write report")
+	var compact := result.duplicate()
+	compact.erase("daily")
+	print("POP_RESULT ",JSON.stringify(compact))
+	print("POPULATION_FAILURES=",failures)
+	game.queue_free(); await process_frame
+	quit(0 if failures==0 else 1)

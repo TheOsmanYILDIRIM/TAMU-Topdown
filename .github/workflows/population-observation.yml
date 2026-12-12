@@ -1,0 +1,75 @@
+name: Native population observation
+on:
+  push:
+    branches: ['experiment/voxel-3d']
+    paths:
+      - 'voxel3d/tests/population_observation.gd'
+      - '.github/workflows/population-observation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  observe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: normal-week
+            days: 7
+            seconds: 480
+            density: default
+          - label: normal-long
+            days: 65
+            seconds: 480
+            density: default
+          - label: compressed-dense
+            days: 65
+            seconds: 30
+            density: dense
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Bake native O01 source animations
+        run: |
+          set -euo pipefail
+          python -m pip install numpy scipy numba Pillow opencv-python-headless
+          python tools/bake_o01.py
+          test -s voxel3d/data/o01_actions.zip
+          python tools/bake_defense.py --check
+          python tools/bake_ambient.py
+          python tools/bake_kabuk_sirti.py
+          test -s voxel3d/data/kabuk_sirti_animation.zip
+          python tools/bake_iz_avcisi.py
+          test -s voxel3d/data/iz_avcisi_animation.zip
+      - name: Install verified Godot and Voxel Tools
+        run: |
+          archive=Godot_v4.7.2-stable_linux.x86_64.zip
+          curl -fL --retry 3 -o "$RUNNER_TEMP/$archive" "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/$archive"
+          echo "9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65  $RUNNER_TEMP/$archive" | sha512sum -c
+          unzip -q "$RUNNER_TEMP/$archive" -d "$RUNNER_TEMP/godot-bin"
+          mv "$RUNNER_TEMP/godot-bin/Godot_v4.7.2-stable_linux.x86_64" "$RUNNER_TEMP/godot-bin/godot"
+          chmod +x "$RUNNER_TEMP/godot-bin/godot"
+          echo "$RUNNER_TEMP/godot-bin" >> "$GITHUB_PATH"
+          bash voxel3d/install_voxel.sh
+      - name: Headless import
+        run: |
+          set -euo pipefail
+          timeout 75 godot --headless --editor --path . --import 2>&1 | tee "$RUNNER_TEMP/import.log"
+          if grep -E 'SCRIPT ERROR|Parse Error|Failed loading resource' "$RUNNER_TEMP/import.log"; then exit 1; fi
+      - name: Observe real native population
+        run: |
+          set -euo pipefail
+          mkdir -p population-results
+          export TAMU_POPULATION_OUT="$PWD/population-results/${{ matrix.label }}.json"
+          timeout 1050 godot --headless --path . -s res://voxel3d/tests/population_observation.gd -- ${{ matrix.label }} ${{ matrix.days }} ${{ matrix.seconds }} ${{ matrix.density }} 2>&1 | tee "population-results/${{ matrix.label }}.log"
+          grep -F 'POPULATION_FAILURES=0' "population-results/${{ matrix.label }}.log"
+          if grep -E 'SCRIPT ERROR|Parse Error|FAIL:' "population-results/${{ matrix.label }}.log"; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: TAMU-population-${{ matrix.label }}
+          path: population-results/
+          if-no-files-found: warn
