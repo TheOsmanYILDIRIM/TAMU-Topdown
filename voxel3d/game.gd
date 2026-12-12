@@ -1544,17 +1544,23 @@ func try_birth(provider: Node,day: int) -> String:
 	if parents.size()<2: return birth_outcome(species,"parents_unready")
 	var pair_close := false
 	var site_found := false
+	var pair_distance := float(entry["life"].get("birth_distance",MobConfig.GUARD_RADIUS))
+	var site_radius := int(entry["life"].get("birth_radius",3))
+	var offsets: Array[Vector2i]=[]
+	for direction: Vector2i in MobConfig.DIRECTIONS: offsets.append(direction)
+	if site_radius>3: offsets.append_array([Vector2i(1,1),Vector2i(-1,1),Vector2i(-1,-1),Vector2i(1,-1)])
 	for first: int in range(parents.size()):
 		var mother: Dictionary=provider.animals[parents[first]]
 		var origin: Vector2i=mother["cell"]
 		for second: int in range(first+1,parents.size()):
 			var other: Dictionary=provider.animals[parents[second]]
-			if mother["body"].position.distance_squared_to(other["body"].position)>MobConfig.GUARD_RADIUS*MobConfig.GUARD_RADIUS: continue
+			if mother["body"].position.distance_squared_to(other["body"].position)>pair_distance*pair_distance: continue
 			pair_close=true
 			var home: Array=actors[parents[first]]["home"]
-			for radius: int in range(1,4):
-				for d: Vector2i in MobConfig.DIRECTIONS:
+			for radius: int in range(1,site_radius+1):
+				for d: Vector2i in offsets:
 					var p := origin+d*radius
+					if site_radius>3 and world.center(p).distance_squared_to(mother["body"].position)>pair_distance*pair_distance: continue
 					if not provider.site_ok(p,id) or not world.flat_patch(p) or not provider.food_at(p): continue
 					if world.center(p).distance_to(player.position)<=float(entry["alert"]): continue
 					site_found=true
