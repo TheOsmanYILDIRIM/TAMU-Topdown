@@ -171,6 +171,19 @@ func run() -> void:
 	var remains := {"dead":{"cell":[0,0],"portions":2}}
 	check(C.take_corpse_portion(remains,"dead") and int(remains["dead"]["portions"])==1,"one meal consumes exactly one canonical portion")
 	check(C.take_corpse_portion(remains,"dead") and remains.is_empty() and not C.take_corpse_portion(remains,"dead"),"exhausted corpse cannot be consumed twice")
+	# Optional age record preserves legacy IDs and exact health validation.
+	var life_entry: Dictionary=C.SPECIES["core:kabuk_sirti"]
+	var life := {"days":0,"day":1}
+	check(C.valid_life(life_entry,life) and C.life_stage(life_entry,0)=="juvenile","life record begins juvenile")
+	var mature := C.life_advance(life_entry,life,11)
+	check(C.life_stage(life_entry,int(mature["days"]))=="adult" and C.life_advance(life_entry,mature,11)==mature,"age follows game day once")
+	check(C.life_stage(life_entry,int(C.life_advance(life_entry,mature,46)["days"]))=="old","elder stage uses same calendar")
+	check(C.life_advance(life_entry,mature,1000000).is_empty(),"large day jump expires in one bounded calculation")
+	var old_record := {"cell":[0,0],"home":[0,0],"health":90.0,"age":"old","plates":[],"life":{"days":45,"day":46}}
+	old_record["plates"].resize(14); old_record["plates"].fill(24.0)
+	check(C.valid_live_record("surface:kabuk_sirti:1",old_record,"surface",{}),"juvenile slot may mature and age without changing identity")
+	var bad_life := old_record.duplicate(true); bad_life["life"]["days"]=60
+	check(not C.valid_live_record("surface:kabuk_sirti:1",bad_life,"surface",{}),"expired live record rejected")
 	# New land creature admission: both directions must exist on its actual
 	# visual implementation. Legacy placeholder is the only existing exception.
 	for species: String in C.SPECIES:
@@ -506,6 +519,25 @@ func run() -> void:
 	check(player_token>=0 and (game.world.nav_jobs.has("player") or game.world.nav_results.has("player")),"player route not blocked by mob queue")
 	for i: int in range(12): game.world.cancel_path("mob_fixture_%d"%i)
 	game.world.cancel_path("player")
+	# Real native life advancement: initialize, mature a wounded juvenile,
+	# expire once with the same persistent corpse path, no artificial damage.
+	var life_id := "surface:kabuk_sirti:1"
+	if game.armored_wildlife.animals.has(life_id):
+		var calf: Dictionary=game.armored_wildlife.animals[life_id]
+		game.mob_runtime.begin_step(0.0,game.player.position)
+		calf["life"]={"days":0,"day":1}; calf["health"]=36.0
+		game.mob_runtime.advance_life_actor(life_id,11,"surface")
+		check(calf["age"]=="adult" and is_equal_approx(float(calf["health"]),60.0),"real juvenile matures preserving wound fraction")
+		var aged: Dictionary=game.armored_wildlife.capture_live_record(life_id)
+		check(C.valid_live_record(life_id,aged,"surface",{}) and aged["life"]["days"]==10,"actual aged actor record validates")
+		game.mob_runtime.advance_life_actor(life_id,46,"surface")
+		check(calf["age"]=="old" and is_equal_approx(float(calf["health"]),45.0),"real adult becomes elder")
+		game.mob_runtime.advance_life_actor(life_id,61,"surface")
+		check(float(calf["health"])==0.0 and game.state()["removed"].has(life_id) and game.hunting.carcasses.has(life_id),"natural death uses canonical corpse and removed ID")
+		var corpse: Dictionary=game.hunting.carcasses[life_id].duplicate(true)
+		game.mob_runtime.advance_life_actor(life_id,62,"surface")
+		check(game.hunting.carcasses[life_id]==corpse,"natural death cannot create a second corpse")
+	else: check(false,"actual juvenile fixture available")
 	var previous: R=game.mob_runtime
 	game.switch_region("cave",Vector2i.ZERO)
 	check(game.mob_runtime!=previous and game.mob_runtime.sources.size()==1,"region switch drops old population providers")

@@ -181,6 +181,7 @@ func restore_live(id: String,record: Dictionary) -> bool:
 	var visual: Visual=a["visual"]
 	for index: int in range(plates.size()):
 		if plates[index]<=0.0: visual.detach_plate(index)
+	C.restore_life(id,a,record)
 	return true
 
 func capture_live_record(id: String) -> Dictionary:
@@ -543,12 +544,21 @@ func hurt(id: String,damage: float,attacker: Vector3) -> Dictionary:
 	a["health"]=maxf(0.0,a["health"]-damage)
 	raise_alarm(attacker)
 	if a["health"]<=0.0:
-		if runtime!=null: runtime.release_traversal(world,a,id)
-		change(a,"death","death_collapse"); a["route"].clear(); a["velocity"]=0.0; removed[id]=true; world.objects.erase(id); body.collision_layer=0
-		var corpse_cell := world.cell_at(body.position)
-		carcasses[id]={"cell":[corpse_cell.x,corpse_cell.y],"portions":3}
-		visual.die(int(a["death_alternative"])); return {"ok":true,"dead":true}
+		expire_life(id)
+		return {"ok":true,"dead":true}
 	return {"ok":true,"dead":false}
+
+func expire_life(id: String) -> bool:
+	if not animals.has(id) or removed.has(id): return false
+	var a: Dictionary=animals[id]
+	a["health"]=0.0
+	if runtime!=null: runtime.release_traversal(world,a,id)
+	var body: StaticBody3D=a["body"]; var visual: Visual=a["visual"]
+	change(a,"death","death_collapse"); a["route"].clear(); a["velocity"]=0.0; removed[id]=true; world.objects.erase(id); body.collision_layer=0
+	var corpse_cell := world.cell_at(body.position)
+	carcasses[id]={"cell":C.cell_data(corpse_cell),"portions":C.corpse_limit(id,"surface")}
+	visual.die(int(a["death_alternative"]))
+	return true
 
 # A dead body is not a harvestable object. Restore only its pose and food.
 func restore_carcass(id: String,record: Dictionary) -> void:

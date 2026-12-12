@@ -253,29 +253,37 @@ func hurt(id: String,damage: float,attacker: Vector3) -> bool:
 	a["health"]=maxf(0.0,float(a["health"])-damage)
 	noise(attacker)
 	if float(a["health"])<=0.0:
-		world.cancel_path("hunt:"+id)
-		if runtime!=null: runtime.release_traversal(world,a,id)
-		a.erase("detour")
-		world.objects.erase(id)
-		var body: Node3D=a["body"]
-		if body is CollisionObject3D: body.collision_layer=0
-		a["mode"]="death"
-		body.set_meta("hunting_dead",true)
-		a["portions"]=2
-		if bool(a.get("c05",false)):
-			a["event_at"]=INF; a["serial"]=int(a["serial"])+1; a["anim_clip"]="death"; a["anim_until"]=INF
-		var species := C.instance_species(id,"surface")
-		if not species.is_empty() and C.SPECIES[species]["category"]=="hunter":
-			c05_removed[id]=true
-			var portions := C.corpse_limit(id,"surface")
-			a["portions"]=portions
-			if portions>0:
-				var p := world.cell_at(body.position)
-				carcasses[id]={"cell":[p.x,p.y],"portions":portions}
+		expire_life(id)
 	elif bool(a.get("c05",false)):
 		a["event_at"]=INF; a["serial"]=int(a["serial"])+1; a["anim_clip"]="hit_left" if int(a["serial"])%2==0 else "hit_right"; a["anim_until"]=elapsed+0.8
 		a["recover_until"]=elapsed+3.0; a["pressure_since"]=-1.0; a["locked"]=""
 		c05_order(a,"withdraw","",away(a["body"].position,attacker,3.0))
+	return true
+
+func expire_life(id: String) -> bool:
+	if not hunters.has(id): return false
+	var a: Dictionary=hunters[id]
+	if a.get("mode")=="death": return false
+	a["health"]=0.0
+	world.cancel_path("hunt:"+id)
+	if runtime!=null: runtime.release_traversal(world,a,id)
+	a.erase("detour")
+	world.objects.erase(id)
+	var body: Node3D=a["body"]
+	if body is CollisionObject3D: body.collision_layer=0
+	a["mode"]="death"
+	body.set_meta("hunting_dead",true)
+	a["portions"]=2
+	if bool(a.get("c05",false)):
+		a["event_at"]=INF; a["serial"]=int(a["serial"])+1; a["anim_clip"]="death"; a["anim_until"]=INF
+	var species := C.instance_species(id,"surface")
+	if not species.is_empty() and C.SPECIES[species]["category"]=="hunter":
+		c05_removed[id]=true
+		var portions := C.corpse_limit(id,"surface")
+		a["portions"]=portions
+		if portions>0:
+			var p := world.cell_at(body.position)
+			carcasses[id]={"cell":[p.x,p.y],"portions":portions}
 	return true
 
 func eat(id: String,corpse: String) -> bool:
@@ -471,6 +479,7 @@ func spawn_c05(removed: Dictionary,protected: Vector2i,slot: int=0,live_record: 
 	elif not live_record.is_empty():
 		a["health"]=float(live_record["health"])
 		a["sated_until"]=elapsed+float(live_record["satiety"])
+		C.restore_life(id,a,live_record)
 	return true
 
 # One shared hunter source. New native hunters register a constructor

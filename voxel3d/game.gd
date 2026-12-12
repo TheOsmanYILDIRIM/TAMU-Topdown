@@ -1352,6 +1352,8 @@ func _physics_process(delta: float) -> void:
 		mob_runtime.begin_step(delta,player.position)
 	if mob_runtime!=null: hp=mob_runtime.simulate(delta,player.position,hp)
 	clock.tick(delta)
+	if mob_runtime!=null and not legacy_generation and (mob_runtime.life_day!=clock.day or mob_runtime.life_cursor<mob_runtime.life_queue.size()):
+		mob_runtime.tick_life(clock.day,region)
 	needs.tick(delta)
 	if needs.hunger<=0 or needs.thirst<=0:
 		hp = maxf(0,hp-delta*2.0*(int(needs.hunger<=0)+int(needs.thirst<=0)))
@@ -1436,6 +1438,7 @@ func materialize_mob(id: String,record: Dictionary) -> bool:
 	if not mob_runtime.activate_record(id,record,region,state().get("mob_counts",{}),state()["removed"]): return false
 	dormant_mobs.erase(id)
 	mob_runtime.begin_step(0.0,player.position)
+	mob_runtime.advance_life_actor(id,clock.day,region)
 	return true
 
 func hibernate_mob(id: String) -> bool:
@@ -1508,6 +1511,9 @@ func restore(data: Dictionary) -> Error:
 		var counts: Variant=record.get("mob_counts",{})
 		if not MobConfig.valid_counts(counts,r): return ERR_INVALID_DATA
 		if record.has("mob_state") and (legacy_generation or not MobConfig.valid_mob_state(record.mob_state,r,counts,record.removed)): return ERR_INVALID_DATA
+		if record.has("mob_state"):
+			for actor_record: Dictionary in record.mob_state.actors.values():
+				if actor_record.has("life") and not MobConfig.finite_between(data.clock.get("day"),float(actor_record["life"]["day"]),2147483647.0): return ERR_INVALID_DATA
 		if record.has("carcasses"):
 			if not record.carcasses is Dictionary or record.carcasses.size()>MobConfig.configured_corpse_capacity(r,counts): return ERR_INVALID_DATA
 			for id: Variant in record.carcasses:

@@ -69,6 +69,10 @@ var cache_object_revision := -1
 var initialized := false
 var sense_due: Dictionary = {}
 var lifecycle_locked := false
+var life_day := -1
+var life_queue: Array[String]=[]
+var life_cursor := 0
+var life_updates := 0
 
 func register_source(actors: Dictionary,profile: String,category: String,pose_managed: bool=true,tick: Callable=Callable(),draw: Callable=Callable(),threats: Callable=Callable(),hurt: Callable=Callable(),species: String="",owner: Node=null,group: String="") -> void:
 	sources.append({"actors":actors,"profile":profile,"category":category,"pose":pose_managed,"tick":tick,"draw":draw,"threats":threats,"hurt":hurt,"species":species,"owner":owner,"group":group})
@@ -952,3 +956,45 @@ func draw_traversal(a: Dictionary,at: Vector3) -> bool:
 	visual.terrain_pose("step_up" if int(span["rise"])>0 else "step_down",base,origin,float(m["yaw"]),Callable(m["ground"],"floor_at"),str(m["gait"]))
 	a["terrain_drawn"]=true
 	return true
+
+# The calendar only creates work at day changes. One actor is processed per
+# physics tick, using the existing registry and provider death authority.
+# No individual timers, nodes, or per-frame aging loops.
+func tick_life(day: int,region: String) -> void:
+	if lifecycle_locked or day<1: return
+	if day!=life_day:
+		life_day=day; life_queue=ids.duplicate(); life_cursor=0
+	if life_cursor>=life_queue.size(): return
+	var id := life_queue[life_cursor]; life_cursor+=1
+	advance_life_actor(id,day,region)
+
+func advance_life_actor(id: String,day: int,region: String) -> void:
+	if not records.has(id): return
+	var a: Dictionary=records[id]
+	if float(a.get("health",0.0))<=0.0 or not is_instance_valid(a.get("body")): return
+	var species := C.instance_species(id,region)
+	if species.is_empty(): return
+	var entry: Dictionary=C.SPECIES[species]
+	if not entry.has("life"): return
+	var owner: Variant=profiles[id].get("owner")
+	if not is_instance_valid(owner) or not owner.has_method("expire_life"): return
+	var body: Node3D=a["body"]
+	var previous_age := str(a.get("age",body.get_meta("age_class","adult")))
+	if not a.has("life"):
+		a["life"]={"days":C.life_initial_days(entry,previous_age),"day":day}
+		a["age"]=previous_age; body.set_meta("age_class",previous_age)
+		life_updates+=1
+		return
+	var life: Dictionary=a["life"]
+	if day<=int(life["day"]): return
+	var next := C.life_advance(entry,life,day)
+	life_updates+=1
+	if next.is_empty():
+		owner.expire_life(id)
+		return
+	var age := C.life_stage(entry,int(next["days"]))
+	a["life"]=next
+	if age!=previous_age:
+		# Preserve wound fraction; growth is not a free full heal.
+		a["health"]=clampf(float(a["health"])*C.life_health(entry,age)/C.life_health(entry,previous_age),0.00001,C.life_health(entry,age))
+		a["age"]=age; body.set_meta("age_class",age)

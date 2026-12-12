@@ -106,13 +106,13 @@ const PRIORITY_RADIUS := 10.0
 const FRUSTUM_MARGIN := 3.0
 const PRIORITY_STATES := ["alert","flee","retreat","defend","hit","chase","intercept","strike","contest","drive","aim","stalk","eat","scavenge","withdraw","investigate","windup"]
 
-# Stable species catalog. Only confirmed current gameplay tuning; no invented
-# lifespan, breeding, biome or population-growth data. Initial slots are not
+# Stable species catalog. Life days are provisional gameplay tuning, not
+# canonical biological lifespan. Initial slots are not
 # ecological carrying capacities. Preserve existing V3/V4 save IDs.
 const SPECIES := {
-	"core:woodland_deer": {"key":"woodland_deer","movement":{"step_lead":2,"step_span":0.95,"radius":0,"max_step":0,"max_relief":0,"dry_only":true},"label":"Orman Geyiği","provider_script":"res://voxel3d/woodland_deer_population.gd","provider_name":"WoodlandDeerPopulation","seed_offset":202,"hunt_priority":1,"xp":15,"diet":"herbivore","temperament":"timid","social":true,"bravery":0.18,"speeds":{"walk":DEER_WALK,"trot":DEER_TROT,"run":DEER_RUN},"alert":DEER_ALERT,"panic":DEER_PANIC,"memory":DEER_MEMORY,"visual_script":"res://voxel3d/woodland_deer.gd","region":"surface","initial_slots":DEER_COUNT,"slot_limit":DEER_COUNT*2,"group_size":DEER_COUNT,"corpse_portions":2,"profile":"herbivore","category":"prey","health":DEER_HEALTH,"save_profile":"grazer","policy":"core:herd_herbivore"},
-	"core:kabuk_sirti": {"key":"kabuk_sirti","movement":{"step_lead":2,"step_span":1.15,"radius":1,"max_step":0,"max_relief":0,"dry_only":true},"label":"Kabuk Sırtı","provider_script":"res://voxel3d/kabuk_sirti_population.gd","provider_name":"KabukSirtiPopulation","seed_offset":203,"hunt_priority":0,"xp":25,"diet":"herbivore","temperament":"defensive","social":true,"bravery":0.75,"habitat":"streamside","speeds":KABUK_SPEEDS,"alert":KABUK_ALERT,"panic":KABUK_PANIC,"memory":KABUK_MEMORY,"visual_script":"res://voxel3d/kabuk_sirti.gd","region":"surface","initial_slots":KABUK_COUNT,"slot_limit":KABUK_COUNT*2,"group_size":KABUK_COUNT,"corpse_portions":3,"profile":"herbivore","category":"prey","health":KABUK_HEALTH,"save_profile":"armored","age_cycle":KABUK_AGES,"age_health":KABUK_AGE_HEALTH,"plate_count":14,"plate_health":KABUK_PLATE_HEALTH,"shared_home":true,"policy":"core:defensive_herbivore"},
-	"core:iz_avcisi": {"key":"iz_avcisi","movement":{"step_lead":3,"step_span":1.5,"radius":0,"max_step":0,"max_relief":0,"dry_only":true},"label":"İz Avcısı","diet":"carnivore","habitat":"deep_forest","speeds":{"walk":C05_WALK,"stalk":C05_STALK,"trot":C05_TROT,"run":C05_RUN},"sight":HUNT_SIGHT,"hearing":HUNT_HEARING,"smell":HUNT_SMELL,"visual_script":"res://voxel3d/iz_avcisi.gd","region":"surface","initial_slots":1,"slot_limit":2,"corpse_portions":2,"profile":"hunter","category":"hunter","health":C05_HEALTH,"save_profile":"hunter","satiety_cap":HUNT_MEAL,"spawn_method":"spawn_c05"},
+	"core:woodland_deer": {"key":"woodland_deer","life":{"mature":6,"elder":30,"death":42},"movement":{"step_lead":2,"step_span":0.95,"radius":0,"max_step":0,"max_relief":0,"dry_only":true},"label":"Orman Geyiği","provider_script":"res://voxel3d/woodland_deer_population.gd","provider_name":"WoodlandDeerPopulation","seed_offset":202,"hunt_priority":1,"xp":15,"diet":"herbivore","temperament":"timid","social":true,"bravery":0.18,"speeds":{"walk":DEER_WALK,"trot":DEER_TROT,"run":DEER_RUN},"alert":DEER_ALERT,"panic":DEER_PANIC,"memory":DEER_MEMORY,"visual_script":"res://voxel3d/woodland_deer.gd","region":"surface","initial_slots":DEER_COUNT,"slot_limit":DEER_COUNT*2,"group_size":DEER_COUNT,"corpse_portions":2,"profile":"herbivore","category":"prey","health":DEER_HEALTH,"save_profile":"grazer","policy":"core:herd_herbivore"},
+	"core:kabuk_sirti": {"key":"kabuk_sirti","life":{"mature":10,"elder":45,"death":60},"movement":{"step_lead":2,"step_span":1.15,"radius":1,"max_step":0,"max_relief":0,"dry_only":true},"label":"Kabuk Sırtı","provider_script":"res://voxel3d/kabuk_sirti_population.gd","provider_name":"KabukSirtiPopulation","seed_offset":203,"hunt_priority":0,"xp":25,"diet":"herbivore","temperament":"defensive","social":true,"bravery":0.75,"habitat":"streamside","speeds":KABUK_SPEEDS,"alert":KABUK_ALERT,"panic":KABUK_PANIC,"memory":KABUK_MEMORY,"visual_script":"res://voxel3d/kabuk_sirti.gd","region":"surface","initial_slots":KABUK_COUNT,"slot_limit":KABUK_COUNT*2,"group_size":KABUK_COUNT,"corpse_portions":3,"profile":"herbivore","category":"prey","health":KABUK_HEALTH,"save_profile":"armored","age_cycle":KABUK_AGES,"age_health":KABUK_AGE_HEALTH,"plate_count":14,"plate_health":KABUK_PLATE_HEALTH,"shared_home":true,"policy":"core:defensive_herbivore"},
+	"core:iz_avcisi": {"key":"iz_avcisi","life":{"mature":8,"elder":36,"death":48},"movement":{"step_lead":3,"step_span":1.5,"radius":0,"max_step":0,"max_relief":0,"dry_only":true},"label":"İz Avcısı","diet":"carnivore","habitat":"deep_forest","speeds":{"walk":C05_WALK,"stalk":C05_STALK,"trot":C05_TROT,"run":C05_RUN},"sight":HUNT_SIGHT,"hearing":HUNT_HEARING,"smell":HUNT_SMELL,"visual_script":"res://voxel3d/iz_avcisi.gd","region":"surface","initial_slots":1,"slot_limit":2,"corpse_portions":2,"profile":"hunter","category":"hunter","health":C05_HEALTH,"save_profile":"hunter","satiety_cap":HUNT_MEAL,"spawn_method":"spawn_c05"},
 	"core:legacy_enemy": {"key":"enemy","region":"","initial_slots":1,"corpse_portions":0,"profile":"enemy","category":"enemy","health":ENEMY_HEALTH,"save_profile":"legacy"}
 }
 
@@ -232,6 +232,7 @@ static func capture_actor(id: String,a: Dictionary,region: String,shared_home: V
 	if species.is_empty() or float(a.get("health",0.0))<=0.0 or not a.get("cell") is Vector2i: return {}
 	var entry: Dictionary=SPECIES[species]
 	var result := {"cell":cell_data(a["cell"]),"health":float(a["health"])}
+	if a.has("life") and valid_life(entry,a["life"]): result["life"]=a["life"].duplicate(true)
 	match entry["save_profile"]:
 		"grazer":
 			result.merge({"home":cell_data(a["home"]),"hunger":float(a["hunger"]),"thirst":float(a["thirst"]),"energy":float(a["energy"])})
@@ -250,24 +251,28 @@ static func valid_live_record(id: String,record: Variant,region: String,counts: 
 static func valid_profile_record(entry: Dictionary,slot: int,record: Dictionary) -> bool:
 	if not valid_saved_cell(record.get("cell")): return false
 	var maximum := float(entry["health"])
+	var extra := int(record.has("life"))
+	if extra>0:
+		if not valid_life(entry,record["life"]): return false
+		maximum=life_health(entry,life_stage(entry,int(record["life"]["days"])))
 	match entry["save_profile"]:
 		"grazer":
-			if record.size()!=6 or not valid_saved_cell(record.get("home")): return false
+			if record.size()!=6+extra or not valid_saved_cell(record.get("home")): return false
 			for key: String in ["hunger","thirst","energy"]:
 				if not finite_between(record.get(key),0.0,1.0): return false
 		"armored":
-			if record.size()!=5 or not valid_saved_cell(record.get("home")): return false
+			if record.size()!=5+extra or not valid_saved_cell(record.get("home")): return false
 			var cycle: Array=entry["age_cycle"]
 			if cycle.is_empty(): return false
-			var age: String=cycle[posmod(slot,cycle.size())]
+			var age: String=life_stage(entry,int(record["life"]["days"])) if extra>0 else cycle[posmod(slot,cycle.size())]
 			if record.get("age")!=age: return false
-			maximum*=float(entry["age_health"][age])
+			if extra==0: maximum*=float(entry["age_health"][age])
 			var plates: Variant=record.get("plates")
 			if not plates is Array or plates.size()!=int(entry["plate_count"]): return false
 			for value: Variant in plates:
 				if not finite_between(value,0.0,float(entry["plate_health"])): return false
 		"hunter":
-			if record.size()!=3 or not finite_between(record.get("satiety"),0.0,float(entry["satiety_cap"])): return false
+			if record.size()!=3+extra or not finite_between(record.get("satiety"),0.0,float(entry["satiety_cap"])): return false
 		"legacy":
 			if record.size()!=2 or not finite_between(record.get("health"),1.0,maximum) or floorf(float(record["health"]))!=float(record["health"]): return false
 		_: return false
