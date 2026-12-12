@@ -291,7 +291,8 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 		hunting=Hunting.new(); hunting.name="Hunting"; world.add_child(hunting)
 		if not state().has("carcasses"): state()["carcasses"]={}
 		hunting.setup(world,[armored_wildlife,wildlife],state()["carcasses"])
-		hunting.spawn_c05(state()["removed"],spawn)
+		for slot: int in range(MobConfig.configured_slots("core:iz_avcisi",state().get("mob_counts",{}))):
+			hunting.spawn_c05(state()["removed"],spawn,slot)
 	setup_mob_runtime()
 	world.rebuild_navigation()
 	world.rebuild_decor()
@@ -1405,11 +1406,13 @@ func restore(data: Dictionary) -> Error:
 		var record: Variant = data.regions.get(r)
 		if not record is Dictionary or not record.get("edits") is Dictionary or not record.get("removed") is Dictionary or not record.get("placed") is Array:
 			return ERR_INVALID_DATA
+		var counts: Variant=record.get("mob_counts",{})
+		if not MobConfig.valid_counts(counts,r): return ERR_INVALID_DATA
 		if record.has("carcasses"):
-			if not record.carcasses is Dictionary or record.carcasses.size()>MobConfig.initial_corpse_capacity(r): return ERR_INVALID_DATA
+			if not record.carcasses is Dictionary or record.carcasses.size()>MobConfig.configured_corpse_capacity(r,counts): return ERR_INVALID_DATA
 			for id: Variant in record.carcasses:
 				if not id is String or not record.removed.has(id): return ERR_INVALID_DATA
-				var limit := MobConfig.corpse_limit(String(id),r)
+				var limit := MobConfig.configured_corpse_limit(String(id),r,counts)
 				if limit<=0: return ERR_INVALID_DATA
 				var corpse: Variant=record.carcasses[id]
 				if not corpse is Dictionary or not valid_cell(corpse.get("cell")) or not exact_int(corpse.get("portions"),1,limit): return ERR_INVALID_DATA

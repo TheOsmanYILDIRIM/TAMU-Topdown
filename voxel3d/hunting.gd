@@ -402,12 +402,13 @@ func tick(dt: float,player_at: Vector3,player_health: float) -> float:
 		elif float(a["health"])>0.0: move_agent(id,a,dt)
 	return damage
 
-# C05 is a single bounded local predator; use the existing prey, damage,
-# carcass, hearing, contest and satiety authority, not a second ecosystem.
-func spawn_c05(removed: Dictionary,protected: Vector2i) -> bool:
+# All C05 instances share one bounded local planner and hunting authority.
+# The original slot zero remains the default for older worlds.
+func spawn_c05(removed: Dictionary,protected: Vector2i,slot: int=0) -> bool:
+	var id := C.instance_id("core:iz_avcisi",slot)
+	if id.is_empty() or hunters.has(id) or world.objects.has(id): return false
 	c05_removed=removed
 	if not C05Visual.load_source(): return false
-	var id := C.initial_id("core:iz_avcisi",0)
 	if removed.has(id) and not carcasses.has(id): return false
 	var p := Vector2i(999,999)
 	if carcasses.has(id):
@@ -426,7 +427,7 @@ func spawn_c05(removed: Dictionary,protected: Vector2i) -> bool:
 				for z: int in range(-radius,radius+1):
 					if maxi(absi(x),absi(z))!=radius: continue
 					var q := origin+Vector2i(x,z)
-					if q.distance_squared_to(protected)<25 or not c05_open(q): continue
+					if q.distance_squared_to(protected)<25 or not c05_open(q) or not c05_spawn_clear(q): continue
 					var exits := 0
 					for d: Vector2i in C05_DIRS:
 						if c05_open(q+d) and travel(q,q+d) and world.height_at(q)==world.height_at(q+d): exits+=1
@@ -448,6 +449,13 @@ func spawn_c05(removed: Dictionary,protected: Vector2i) -> bool:
 		a["health"]=0.0; a["mode"]="death"; a["portions"]=int(carcasses[id]["portions"]); a["anim_clip"]="death"; a["anim_until"]=INF
 		body.collision_layer=0; body.set_meta("hunting_dead",true); world.objects.erase(id)
 		visual.clip="death"; visual.time=2.5; visual.event_serial=0; visual.blend=1.0; visual.pose=C05Visual.sample("death",2.5); visual.publish()
+	return true
+
+# Spawn may occur between index rebuilds; check current hunter reservations
+# once at creation, not on each movement edge.
+func c05_spawn_clear(p: Vector2i) -> bool:
+	for a: Dictionary in hunters.values():
+		if float(a["health"])>0.0 and (a["cell"]==p or a.get("edge")==p): return false
 	return true
 
 func c05_open(p: Vector2i,body: Node3D=null) -> bool:
@@ -576,8 +584,13 @@ func c05_move(a: Dictionary,dt: float) -> void:
 		a["edge_revision"]=world.nav_revision
 
 func render_c05(dt: float,alpha: float,paused: bool) -> void:
-	if paused or not hunters.has(C05_ID): return
-	var a: Dictionary=hunters[C05_ID]; var body: Node3D=a["body"]
+	if paused: return
+	for id: String in hunters:
+		var a: Dictionary=hunters[id]
+		if bool(a.get("c05",false)): render_c05_instance(id,a,dt,alpha)
+
+func render_c05_instance(id: String,a: Dictionary,dt: float,alpha: float) -> void:
+	var body: Node3D=a["body"]
 	if not is_instance_valid(body): return
 	var v: C05Visual=a["visual"]
 	if not is_instance_valid(v): return
@@ -597,15 +610,15 @@ func render_c05(dt: float,alpha: float,paused: bool) -> void:
 		elif a["mode"]=="watch" or a["mode"]=="investigate": requested="listen"
 	var pose_dt := dt
 	if runtime!=null:
-		v.visible=runtime.drawn(C05_ID)
-		if float(a["health"])>0.0 and runtime.consume_wake(C05_ID): v.reset_motion(at,yaw)
-		pose_dt=runtime.pose_delta(C05_ID,dt,at)
+		v.visible=runtime.drawn(id)
+		if float(a["health"])>0.0 and runtime.consume_wake(id): v.reset_motion(at,yaw)
+		pose_dt=runtime.pose_delta(id,dt,at)
 	else:
 		v.visible=true
 	if requested=="death" and v.clip=="death" and v.time>=2.5:
 		a["visual_done"]=true; return
 	if pose_dt<=0.0: return
-	var precise := runtime==null or not runtime.simplified_pose(C05_ID)
+	var precise := runtime==null or not runtime.simplified_pose(id)
 	v.advance(at,yaw,pose_dt,requested,int(a["serial"]),Callable(world,"surface_y_at"),precise)
 	if runtime!=null: runtime.finish_pose()
 

@@ -111,13 +111,18 @@ const PRIORITY_STATES := ["alert","flee","retreat","defend","hit","chase","inter
 const SPECIES := {
 	"core:woodland_deer": {"key":"woodland_deer","region":"surface","initial_slots":DEER_COUNT,"corpse_portions":2,"profile":"herbivore","category":"prey","health":DEER_HEALTH,"policy":"core:herd_herbivore"},
 	"core:kabuk_sirti": {"key":"kabuk_sirti","region":"surface","initial_slots":KABUK_COUNT,"corpse_portions":3,"profile":"herbivore","category":"prey","health":KABUK_HEALTH,"policy":"core:defensive_herbivore"},
-	"core:iz_avcisi": {"key":"iz_avcisi","region":"surface","initial_slots":1,"corpse_portions":2,"profile":"hunter","category":"hunter","health":C05_HEALTH},
+	"core:iz_avcisi": {"key":"iz_avcisi","region":"surface","initial_slots":1,"slot_limit":2,"corpse_portions":2,"profile":"hunter","category":"hunter","health":C05_HEALTH},
 	"core:legacy_enemy": {"key":"enemy","region":"","initial_slots":1,"corpse_portions":0,"profile":"enemy","category":"enemy","health":ENEMY_HEALTH}
 }
 
 static func initial_id(species: String,slot: int,region: String="surface") -> String:
 	var entry: Dictionary=SPECIES.get(species,{})
 	if entry.is_empty() or slot<0 or slot>=int(entry["initial_slots"]): return ""
+	return instance_id(species,slot,region)
+
+static func instance_id(species: String,slot: int,region: String="surface") -> String:
+	var entry: Dictionary=SPECIES.get(species,{})
+	if entry.is_empty() or slot<0 or slot>=int(entry.get("slot_limit",entry["initial_slots"])): return ""
 	if region not in ["surface","cave"]: return ""
 	if species=="core:legacy_enemy": return region+":enemy"
 	if entry["region"]!=region: return ""
@@ -128,7 +133,7 @@ static func instance_species(id: String,region: String) -> String:
 	if parts.size()==2 and id==initial_id("core:legacy_enemy",0,region): return "core:legacy_enemy"
 	if parts.size()!=3 or parts[0]!=region or not parts[2].is_valid_int(): return ""
 	var species := "core:"+parts[1]
-	var canonical := initial_id(species,int(parts[2]),region)
+	var canonical := instance_id(species,int(parts[2]),region)
 	return species if not canonical.is_empty() and canonical==id else ""
 
 static func corpse_limit(id: String,region: String) -> int:
@@ -142,3 +147,39 @@ static func initial_corpse_capacity(region: String) -> int:
 		if entry["region"]==region and int(entry["corpse_portions"])>0:
 			count+=int(entry["initial_slots"])
 	return count
+
+# Optional regional configuration, not a second live population authority.
+# Old V3/V4 saves have no map and retain the original starting population.
+static func configured_slots(species: String,counts: Dictionary) -> int:
+	var entry: Dictionary=SPECIES.get(species,{})
+	return int(counts.get(species,entry.get("initial_slots",0)))
+
+static func valid_counts(value: Variant,region: String) -> bool:
+	if not value is Dictionary: return false
+	for key: Variant in value:
+		if not key is String or not SPECIES.has(key): return false
+		var entry: Dictionary=SPECIES[key]
+		if entry["region"]!=region or not entry.has("slot_limit"): return false
+		var amount: Variant=value[key]
+		if not (amount is int or amount is float) or not is_finite(float(amount)): return false
+		if float(amount)<float(entry["initial_slots"]) or float(amount)>float(entry["slot_limit"]) or floorf(float(amount))!=float(amount): return false
+	return true
+
+static func configured_corpse_limit(id: String,region: String,counts: Dictionary) -> int:
+	var species := instance_species(id,region)
+	if species.is_empty() or species=="core:legacy_enemy": return 0
+	if int(id.get_slice(":",2))>=configured_slots(species,counts): return 0
+	return corpse_limit(id,region)
+
+static func configured_corpse_capacity(region: String,counts: Dictionary) -> int:
+	var total := 0
+	for species: String in SPECIES:
+		var entry: Dictionary=SPECIES[species]
+		if entry["region"]==region and int(entry["corpse_portions"])>0:
+			total+=configured_slots(species,counts)
+	return total
+
+static func group_id(species: String,slot: int,region: String="surface") -> String:
+	var entry: Dictionary=SPECIES.get(species,{})
+	if entry.is_empty() or entry["region"]!=region or entry["category"]!="prey" or slot<0: return ""
+	return "%s:%s:herd:%d"%[region,entry["key"],slot]

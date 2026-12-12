@@ -88,5 +88,17 @@ func run() -> void:
 	check(int(a["token"])==-1,"C05 requests no global path")
 	hunt.hurt(Hunting.C05_ID,1000.0,Vector3.ZERO)
 	check(a["mode"]=="death" and removed.has(Hunting.C05_ID) and hunt.carcasses.has(Hunting.C05_ID) and not world.objects.has(Hunting.C05_ID),"death uses stable removed ID and edible corpse")
+	# An independent second predator uses the same planner/render loop and save IDs.
+	var second_id := "surface:iz_avcisi:1"
+	check(hunt.spawn_c05(removed,Vector2i.ZERO,1),"second stable predator slot spawns")
+	if hunt.hunters.has(second_id):
+		var second: Dictionary=hunt.hunters[second_id]
+		var second_body: Node3D=second["body"]
+		check(second_body!=body and float(second["health"])==85.0 and float(a["health"])==0.0,"independent body and authoritative health")
+		check(not hunt.spawn_c05(removed,Vector2i.ZERO,1) and not hunt.spawn_c05(removed,Vector2i.ZERO,2),"duplicate and out-of-bounds predator rejected")
+		hunt.render_c05(1.0/60.0,1.0,false)
+		check(is_instance_valid(second["visual"]) and second["visual"].visible,"second predator rendered by shared loop")
+		hunt.hurt(second_id,1000.0,Vector3.ZERO)
+		check(removed.has(second_id) and hunt.carcasses.has(second_id) and hunt.carcasses.has(Hunting.C05_ID),"distinct death and corpse records")
 	world.queue_free(); await process_frame
 	print("C05_FAILURES=",failures); quit(0 if failures==0 else 1)

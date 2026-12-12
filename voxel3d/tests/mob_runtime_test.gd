@@ -32,6 +32,12 @@ func run() -> void:
 	check(C.instance_species("surface:kabuk_sirti:04","surface").is_empty() and C.instance_species("surface:kabuk_sirti:-1","surface").is_empty() and C.instance_species("surface:unknown:0","surface").is_empty(),"noncanonical and unknown IDs rejected")
 	check(C.initial_corpse_capacity("surface")==8 and C.initial_corpse_capacity("cave")==0,"existing save capacity unchanged")
 	check(C.corpse_limit("surface:kabuk_sirti:4","surface")==3 and C.corpse_limit("surface:woodland_deer:1","surface")==2 and C.corpse_limit("surface:iz_avcisi:0","surface")==2 and C.corpse_limit("surface:enemy","surface")==0,"catalog corpse limits match legacy save")
+	var counts := {"core:iz_avcisi":2}
+	check(C.valid_counts(counts,"surface") and C.configured_slots("core:iz_avcisi",{})==1,"optional hunter count keeps old default")
+	check(not C.valid_counts(counts,"cave") and not C.valid_counts({"core:iz_avcisi":3},"surface") and not C.valid_counts({"core:iz_avcisi":1.5},"surface"),"regional slot configuration bounded and integral")
+	check(C.initial_id("core:iz_avcisi",1).is_empty() and C.instance_id("core:iz_avcisi",1)=="surface:iz_avcisi:1","additional stable instance without changing old default")
+	check(C.configured_corpse_capacity("surface",counts)==9 and C.configured_corpse_limit("surface:iz_avcisi:1","surface",counts)==2 and C.configured_corpse_limit("surface:iz_avcisi:1","surface",{})==0,"extra corpse only accepted for configured slot")
+	check(C.group_id("core:kabuk_sirti",0)=="surface:kabuk_sirti:herd:0" and C.group_id("core:kabuk_sirti",1)!=C.group_id("core:kabuk_sirti",0),"stable independent group keys")
 	var registry := R.new()
 	var members := {"surface:woodland_deer:0":actor(Vector3.ZERO,Vector2i.ZERO),"surface:woodland_deer:1":actor(Vector3.ONE,Vector2i.ONE)}
 	registry.register_source(members,"herbivore","prey",true,Callable(),Callable(),Callable(),Callable(),"core:woodland_deer")
