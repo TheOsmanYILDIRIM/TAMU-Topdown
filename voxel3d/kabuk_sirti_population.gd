@@ -4,6 +4,7 @@ const World = preload("res://voxel3d/world.gd")
 const C = preload("res://voxel3d/mob_config.gd")
 const Runtime = preload("res://voxel3d/mob_runtime.gd")
 var runtime: Runtime
+var group_index := 0
 const Visual = preload("res://voxel3d/kabuk_sirti.gd")
 const S = preload("res://voxel3d/scale.gd")
 const DIRECTIONS = C.DIRECTIONS
@@ -43,9 +44,14 @@ var rng := RandomNumberGenerator.new()
 func mob_species() -> String:
 	return str(SPECIES)
 
-func setup(target: World,consumed: Dictionary,protected: Vector2i,seed_value: int) -> void:
+func mob_group() -> String:
+	return C.group_id(mob_species(),group_index)
+
+func setup(target: World,consumed: Dictionary,protected: Vector2i,seed_value: int,group: int=0) -> void:
+	group_index=group
+	if mob_group().is_empty(): return
 	world=target; removed=consumed; rng.seed=seed_value
-	var id := C.initial_id(str(SPECIES),0)
+	var id := C.group_member_id(mob_species(),group_index,0)
 	var best := Vector2i(999,999); var best_score := -INF
 	# Prefer nearby vegetation and water, but don't put the two-metre body
 	# on a steep ledge, in water, or through an existing object.
@@ -87,7 +93,7 @@ func setup(target: World,consumed: Dictionary,protected: Vector2i,seed_value: in
 			if slots.size()>=HERD_SIZE: break
 		if slots.size()>=HERD_SIZE: break
 	for i: int in range(slots.size()):
-		var member_id := C.initial_id(str(SPECIES),i)
+		var member_id := C.group_member_id(mob_species(),group_index,i)
 		if not removed.has(member_id): spawn(member_id,slots[i])
 
 func site_ok(p: Vector2i,except: String) -> bool:
@@ -96,10 +102,13 @@ func site_ok(p: Vector2i,except: String) -> bool:
 	# reached centers; movement remains on the existing validated grid.
 	var ids: Array=runtime.nearby_ids(world.center(p),5.6,"prey") if runtime!=null and runtime.initialized else animals.keys()
 	for other_id: Variant in ids:
-		if other_id==except or not animals.has(other_id): continue
-		var other: Dictionary=animals[other_id]
-		if float(other["health"])<=0.0: continue
-		for cell: Vector2i in other["route"]:
+		if other_id==except: continue
+		var other: Dictionary=animals.get(other_id,{})
+		if other.is_empty() and runtime!=null: other=runtime.records.get(other_id,{})
+		if other.is_empty() or float(other.get("health",0.0))<=0.0: continue
+		var target_cell: Vector2i=other.get("target",Vector2i(999,999))
+		if maxi(absi(p.x-target_cell.x),absi(p.y-target_cell.y))<=1: return false
+		for cell: Vector2i in other.get("route",[]):
 			if maxi(absi(p.x-cell.x),absi(p.y-cell.y))<=1: return false
 	var h := world.height_at(p)
 	for z: int in range(-1,2):
@@ -128,6 +137,7 @@ func water_near(p: Vector2i) -> bool:
 	return false
 
 func spawn(id: String,p: Vector2i) -> void:
+	if C.instance_group(id)!=mob_group() or animals.has(id) or world.objects.has(id): return
 	if not Visual.load_source(): return
 	var body := StaticBody3D.new(); body.name="KabukSirti"; body.collision_layer=2; body.collision_mask=0
 	body.set_meta("id",id); body.set_meta("kind","kabuk_sirti"); body.set_meta("species_id",SPECIES); body.set_meta("cell",p)
@@ -136,10 +146,10 @@ func spawn(id: String,p: Vector2i) -> void:
 	var visual := Visual.new(); body.add_child(visual)
 	var yaw := float(posmod(p.x*17+p.y*3,4))*PI*0.5
 	visual.heading=yaw; visual.rotation.y=yaw; pick.rotation.y=yaw
-	var age: String=AGES[clampi(id.get_slice(":",2).to_int(),0,AGES.size()-1)]
+	var age: String=AGES[posmod(id.get_slice(":",2).to_int(),AGES.size())]
 	var max_health := MAX_HEALTH*float(AGE_HEALTH[age])
 	body.set_meta("age_class",age)
-	body.set_meta("herd_id","surface:kabuk_sirti:herd:0")
+	body.set_meta("herd_id",mob_group())
 	var plates := PackedFloat32Array(); plates.resize(14); plates.fill(PLATE_HEALTH)
 	world.objects[id]=body
 	animals[id]={"body":body,"visual":visual,"pick":pick,"previous":body.position,"render_position":body.position,"yaw":yaw,"previous_yaw":yaw,"render_yaw":yaw,"velocity":0.0,"route":[],"cell":p,"target":p,"health":max_health,"age":age,"plates":plates,"state":"idle","clip":"idle","time":0.0,"decision":0.0,"speed":0.0,"death_alternative":rng.randi_range(1,2),"hit_cooldown":0.0}
@@ -217,7 +227,7 @@ func herd_anchor(id: String,a: Dictionary) -> Vector3:
 	if a["age"]=="juvenile" and nearest<INF: return adult_at
 	if count>0: return center/float(count)
 	if runtime!=null:
-		var group := runtime.group_snapshot(str(name),animals)
+		var group := runtime.group_snapshot(mob_group(),animals)
 		if int(group["count"])>1: return group["center"]
 	return adult_at
 
@@ -326,7 +336,7 @@ func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {},hurt_preda
 	routine_time=fposmod(routine_time+dt,60.0)
 	alarm_time=maxf(0.0,alarm_time-dt)
 	sense_timer-=dt
-	if (runtime==null and sense_timer<=0.0) or (runtime!=null and runtime.take_sense(str(name),SENSE_INTERVAL)):
+	if (runtime==null and sense_timer<=0.0) or (runtime!=null and runtime.take_sense(mob_group(),SENSE_INTERVAL)):
 		sense_timer=SENSE_INTERVAL
 		perceive(player_at,other_threats)
 	var frame_dt := dt

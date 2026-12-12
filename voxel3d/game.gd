@@ -30,6 +30,7 @@ var needs := SurvivalStats.new()
 var world: World
 var wildlife: WoodlandDeerPopulation
 var armored_wildlife: KabukSirtiPopulation
+var prey_groups: Array[Node] = []
 var hunting: Hunting
 # V3 remains an explicit regression mode only; new games use isolated V4 saves.
 var legacy_generation := false
@@ -188,6 +189,7 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	enemy_visual = null
 	wildlife = null
 	armored_wildlife = null
+	prey_groups.clear()
 	hunting = null
 	mob_runtime = null
 	enemy_records.clear()
@@ -288,9 +290,26 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 		armored_wildlife.name="KabukSirtiPopulation"
 		world.add_child(armored_wildlife)
 		armored_wildlife.setup(world,state()["removed"],spawn,SEED+203)
+		prey_groups.assign([wildlife,armored_wildlife])
+		var counts: Dictionary=state().get("mob_counts",{})
+		var extra_anchor := spawn+Vector2i(22 if spawn.x<0 else -22,0)
+		for index: int in range(1,MobConfig.configured_groups("core:woodland_deer",counts)):
+			var group := WoodlandDeerPopulation.new()
+			group.name="WoodlandDeerPopulation_%d"%index
+			world.add_child(group)
+			group.setup(world,state()["removed"],extra_anchor,SEED+202+index*1009,index)
+			prey_groups.append(group)
+		for index: int in range(1,MobConfig.configured_groups("core:kabuk_sirti",counts)):
+			var group := KabukSirtiPopulation.new()
+			group.name="KabukSirtiPopulation_%d"%index
+			world.add_child(group)
+			group.setup(world,state()["removed"],extra_anchor,SEED+203+index*1009,index)
+			prey_groups.append(group)
 		hunting=Hunting.new(); hunting.name="Hunting"; world.add_child(hunting)
 		if not state().has("carcasses"): state()["carcasses"]={}
-		hunting.setup(world,[armored_wildlife,wildlife],state()["carcasses"])
+		var hunt_groups: Array[Node]=[armored_wildlife,wildlife]
+		for i: int in range(2,prey_groups.size()): hunt_groups.append(prey_groups[i])
+		hunting.setup(world,hunt_groups,state()["carcasses"])
 		for slot: int in range(MobConfig.configured_slots("core:iz_avcisi",state().get("mob_counts",{}))):
 			hunting.spawn_c05(state()["removed"],spawn,slot)
 	setup_mob_runtime()
@@ -1042,8 +1061,10 @@ func finish_harvest(id: String, kind: String) -> bool:
 	return true
 
 func attack_kabuk_sirti() -> void:
-	if attack_cooldown>0.0 or not is_instance_valid(armored_wildlife) or not in_range(): return
-	var result := armored_wildlife.hurt(selected,10.0+strength*2.0,player.position)
+	if attack_cooldown>0.0 or not is_instance_valid(hunting) or not in_range(): return
+	var provider := hunting.population_for(selected)
+	if not is_instance_valid(provider) or provider.mob_species()!="core:kabuk_sirti": return
+	var result: Dictionary=provider.hurt(selected,10.0+strength*2.0,player.position)
 	if not result.get("ok",false): return
 	if is_instance_valid(hunting): hunting.noise(player.position)
 	attack_cooldown=0.65
@@ -1053,8 +1074,10 @@ func attack_kabuk_sirti() -> void:
 	message("Saldırı")
 
 func attack_woodland_deer() -> void:
-	if attack_cooldown>0.0 or not is_instance_valid(wildlife) or not in_range(): return
-	var result := wildlife.hurt(selected,10.0+strength*2.0,player.position)
+	if attack_cooldown>0.0 or not is_instance_valid(hunting) or not in_range(): return
+	var provider := hunting.population_for(selected)
+	if not is_instance_valid(provider) or provider.mob_species()!="core:woodland_deer": return
+	var result: Dictionary=provider.hurt(selected,10.0+strength*2.0,player.position)
 	if not result.get("ok",false): return
 	if is_instance_valid(hunting): hunting.noise(player.position)
 	attack_cooldown=0.65
@@ -1487,12 +1510,9 @@ func setup_mob_runtime() -> void:
 	if is_instance_valid(hunting):
 		hunting.runtime=mob_runtime
 		mob_runtime.register_source(hunting.hunters,"hunter","hunter",true,Callable(hunting,"mob_tick"),Callable(hunting,"render_c05"),Callable(hunting,"threats"),Callable(hunting,"hurt"),"core:iz_avcisi")
-	if is_instance_valid(wildlife):
-		wildlife.runtime=mob_runtime
-		mob_runtime.register_source(wildlife.animals,"herbivore","prey",true,Callable(wildlife,"mob_tick"),Callable(wildlife,"render"),Callable(),Callable(),wildlife.mob_species())
-	if is_instance_valid(armored_wildlife):
-		armored_wildlife.runtime=mob_runtime
-		mob_runtime.register_source(armored_wildlife.animals,"herbivore","prey",true,Callable(armored_wildlife,"mob_tick"),Callable(armored_wildlife,"render"),Callable(),Callable(),armored_wildlife.mob_species())
+	for provider: Node in prey_groups:
+		provider.runtime=mob_runtime
+		mob_runtime.register_source(provider.animals,"herbivore","prey",true,Callable(provider,"mob_tick"),Callable(provider,"render"),Callable(),Callable(),provider.mob_species())
 	mob_runtime.begin_step(0.0,player.position)
 
 # Legacy enemy keeps its existing combat authority and real-time windup.

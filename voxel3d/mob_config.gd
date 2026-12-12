@@ -109,8 +109,8 @@ const PRIORITY_STATES := ["alert","flee","retreat","defend","hit","chase","inter
 # lifespan, breeding, biome or population-growth data. Initial slots are not
 # ecological carrying capacities. Preserve existing V3/V4 save IDs.
 const SPECIES := {
-	"core:woodland_deer": {"key":"woodland_deer","region":"surface","initial_slots":DEER_COUNT,"corpse_portions":2,"profile":"herbivore","category":"prey","health":DEER_HEALTH,"policy":"core:herd_herbivore"},
-	"core:kabuk_sirti": {"key":"kabuk_sirti","region":"surface","initial_slots":KABUK_COUNT,"corpse_portions":3,"profile":"herbivore","category":"prey","health":KABUK_HEALTH,"policy":"core:defensive_herbivore"},
+	"core:woodland_deer": {"key":"woodland_deer","region":"surface","initial_slots":DEER_COUNT,"slot_limit":DEER_COUNT*2,"group_size":DEER_COUNT,"corpse_portions":2,"profile":"herbivore","category":"prey","health":DEER_HEALTH,"policy":"core:herd_herbivore"},
+	"core:kabuk_sirti": {"key":"kabuk_sirti","region":"surface","initial_slots":KABUK_COUNT,"slot_limit":KABUK_COUNT*2,"group_size":KABUK_COUNT,"corpse_portions":3,"profile":"herbivore","category":"prey","health":KABUK_HEALTH,"policy":"core:defensive_herbivore"},
 	"core:iz_avcisi": {"key":"iz_avcisi","region":"surface","initial_slots":1,"slot_limit":2,"corpse_portions":2,"profile":"hunter","category":"hunter","health":C05_HEALTH},
 	"core:legacy_enemy": {"key":"enemy","region":"","initial_slots":1,"corpse_portions":0,"profile":"enemy","category":"enemy","health":ENEMY_HEALTH}
 }
@@ -163,6 +163,7 @@ static func valid_counts(value: Variant,region: String) -> bool:
 		var amount: Variant=value[key]
 		if not (amount is int or amount is float) or not is_finite(float(amount)): return false
 		if float(amount)<float(entry["initial_slots"]) or float(amount)>float(entry["slot_limit"]) or floorf(float(amount))!=float(amount): return false
+		if int(amount)%int(entry.get("group_size",1))!=0: return false
 	return true
 
 static func configured_corpse_limit(id: String,region: String,counts: Dictionary) -> int:
@@ -181,5 +182,23 @@ static func configured_corpse_capacity(region: String,counts: Dictionary) -> int
 
 static func group_id(species: String,slot: int,region: String="surface") -> String:
 	var entry: Dictionary=SPECIES.get(species,{})
-	if entry.is_empty() or entry["region"]!=region or entry["category"]!="prey" or slot<0: return ""
+	if entry.is_empty() or entry["region"]!=region or not entry.has("group_size") or slot<0: return ""
+	if slot*int(entry["group_size"])>=int(entry["slot_limit"]): return ""
 	return "%s:%s:herd:%d"%[region,entry["key"],slot]
+
+static func group_member_id(species: String,group: int,member: int,region: String="surface") -> String:
+	var key := group_id(species,group,region)
+	if key.is_empty(): return ""
+	var size := int(SPECIES[species]["group_size"])
+	if member<0 or member>=size: return ""
+	return instance_id(species,group*size+member,region)
+
+static func instance_group(id: String,region: String="surface") -> String:
+	var species := instance_species(id,region)
+	if species.is_empty() or not SPECIES[species].has("group_size"): return ""
+	return group_id(species,floori(float(int(id.get_slice(":",2)))/float(SPECIES[species]["group_size"])),region)
+
+static func configured_groups(species: String,counts: Dictionary) -> int:
+	var entry: Dictionary=SPECIES.get(species,{})
+	if not entry.has("group_size"): return 0
+	return floori(float(configured_slots(species,counts))/float(entry["group_size"]))

@@ -5,6 +5,7 @@ const World = preload("res://voxel3d/world.gd")
 const C = preload("res://voxel3d/mob_config.gd")
 const Runtime = preload("res://voxel3d/mob_runtime.gd")
 var runtime: Runtime
+var group_index := 0
 const Visual = preload("res://voxel3d/woodland_deer.gd")
 const Definition = preload("res://voxel3d/woodland_deer_definition.gd")
 const S = preload("res://voxel3d/scale.gd")
@@ -19,7 +20,12 @@ var rng := RandomNumberGenerator.new()
 func mob_species() -> String:
 	return str(definition.id)
 
-func setup(target: World, consumed: Dictionary, protected: Vector2i, seed_value: int) -> void:
+func mob_group() -> String:
+	return C.group_id(mob_species(),group_index)
+
+func setup(target: World,consumed: Dictionary,protected: Vector2i,seed_value: int,group: int=0) -> void:
+	group_index=group
+	if mob_group().is_empty(): return
 	world=target; removed=consumed; rng.seed=seed_value
 	var candidates: Array[Vector2i] = []
 	for radius: int in range(2,13):
@@ -30,7 +36,7 @@ func setup(target: World, consumed: Dictionary, protected: Vector2i, seed_value:
 				if site_ok(p) and flat(p) and food_at(p): candidates.append(p)
 		if candidates.size()>=definition.spawn_count*3: break
 	for i: int in range(mini(definition.spawn_count,candidates.size())):
-		var id := C.initial_id(str(definition.id),i)
+		var id := C.group_member_id(mob_species(),group_index,i)
 		if removed.has(id): continue
 		var p := candidates[i*2] if i*2<candidates.size() else candidates[i]
 		spawn(id,p)
@@ -39,9 +45,11 @@ func site_ok(p: Vector2i, except: String = "") -> bool:
 	if not world.passable(p) or not world.dry(p) or world.reserved.has(p) or p==world.player_cell: return false
 	var ids: Array=runtime.nearby_ids(world.center(p),3.2,"prey") if runtime!=null and runtime.initialized else animals.keys()
 	for id: Variant in ids:
-		if id==except or not animals.has(id): continue
-		var a: Dictionary = animals[id]
-		if a["health"]>0.0 and (a["cell"]==p or a["target"]==p): return false
+		if id==except: continue
+		var a: Dictionary=animals.get(id,{})
+		if a.is_empty() and runtime!=null: a=runtime.records.get(id,{})
+		if a.is_empty() or float(a.get("health",0.0))<=0.0: continue
+		if a.get("cell")==p or a.get("target")==p or p in a.get("route",[]): return false
 	if runtime!=null and runtime.initialized: return not runtime.object_near(world,p,0,except)
 	for id: Variant in world.objects:
 		if id==except: continue
@@ -58,11 +66,13 @@ func water_at(p: Vector2i) -> bool:
 	return false
 
 func spawn(id: String,p: Vector2i) -> void:
+	if C.instance_group(id)!=mob_group() or animals.has(id) or world.objects.has(id): return
 	var body := StaticBody3D.new()
 	body.name="WoodlandDeer_%s"%id.get_slice(":",2)
 	body.collision_layer=2; body.collision_mask=0
 	body.set_meta("id",id); body.set_meta("kind","woodland_deer"); body.set_meta("cell",p)
 	body.set_meta("species_id",definition.id)
+	body.set_meta("herd_id",mob_group())
 	world.objects_root.add_child(body); body.position=world.center(p)
 	var pick := CollisionShape3D.new()
 	var shape := BoxShape3D.new(); shape.size=Vector3(0.45,1.20,1.25)
@@ -95,7 +105,7 @@ func choose_neighbor(id: String,a: Dictionary,mode: String,player_at: Vector3) -
 			"home": value-=target.distance_to(world.center(a["home"]))
 			"herd":
 				if runtime!=null:
-					var group := runtime.group_snapshot(str(name),animals)
+					var group := runtime.group_snapshot(mob_group(),animals)
 					var count := int(group["count"])
 					if count>1:
 						var center: Vector3=(group["center"]*float(count)-a["body"].position)/float(count-1)
@@ -134,7 +144,7 @@ func decide(id: String,a: Dictionary,player_at: Vector3) -> void:
 	elif a["hunger"]>0.45: mode="food"
 	else:
 		if runtime!=null:
-			var group := runtime.group_snapshot(str(name),animals)
+			var group := runtime.group_snapshot(mob_group(),animals)
 			var count := int(group["count"])
 			if count>1:
 				var center: Vector3=(group["center"]*float(count)-body.position)/float(count-1)

@@ -148,6 +148,35 @@ func run() -> void:
 		await process_frame
 		hunt.plan("weak",{}, {},Vector3(1000,0,1000),100.0)
 		check(hunt.hunters["weak"]["mode"]=="death","freed dead actor cannot plan again")
+	# Use actual approved visual/HP records for a second group fixture.
+	# The terrain site is selected by its own provider; no shared alarm/home.
+	var other_group := Population.new(); world.add_child(other_group)
+	other_group.setup(world,removed,Vector2i(-22,0),20262214,1)
+	check(other_group.mob_group()=="surface:kabuk_sirti:herd:1","stable second herd")
+	# A small terrain can lack five legal slots. Exercise routing with a
+	# legal existing footprint if no complete second herd could be placed.
+	if other_group.animals.is_empty():
+		for candidate: Vector2i in [Vector2i(-22,0),Vector2i(0,-22),Vector2i(22,0),Vector2i(0,22)]:
+			for z: int in range(-8,9):
+				for x: int in range(-8,9):
+					var cell := candidate+Vector2i(x,z)
+					if not other_group.site_ok(cell,""): continue
+					other_group.spawn("surface:kabuk_sirti:5",cell)
+					if not other_group.animals.is_empty(): break
+				if not other_group.animals.is_empty(): break
+			if not other_group.animals.is_empty(): break
+	check(not other_group.animals.is_empty(),"second group has actual mob")
+	hunt.setup(world,[population,other_group],hunt.carcasses)
+	check(hunt.population_for("surface:kabuk_sirti:0")==population and hunt.population_for("surface:kabuk_sirti:5")==other_group,"group-specific corpse/attack provider")
+	if not other_group.animals.is_empty():
+		var second_id: String=other_group.animals.keys()[0]
+		var member: Dictionary=other_group.animals[second_id]
+		check(member["body"].get_meta("herd_id")!=population.mob_group(),"independent herd metadata")
+		population.alarm_time=0.0; other_group.alarm_time=0.0
+		other_group.raise_alarm(member["body"].position)
+		check(population.alarm_time==0.0 and other_group.alarm_time>0.0,"alarm stays local to group")
+		other_group.hurt(second_id,1000.0,Vector3.ZERO)
+		check(removed.has(second_id) and hunt.carcasses.has(second_id) and not population.animals.has(second_id),"second group death stays in its own provider")
 	world.queue_free(); a.queue_free(); await process_frame
 	print("KABUK_SIRTI_FAILURES=",failures)
 	quit(0 if failures==0 else 1)

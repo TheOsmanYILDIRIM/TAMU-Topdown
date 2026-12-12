@@ -18,6 +18,7 @@ const REACH = C.HUNT_REACH
 const MEAL = C.HUNT_MEAL
 var world: World
 var populations: Array[Node] = []
+var group_providers: Dictionary = {}
 var carcasses: Dictionary = {}
 var hunters: Dictionary = {}
 var noises: Array[Dictionary] = []
@@ -28,14 +29,17 @@ func setup(target: World,sources: Array[Node],records: Dictionary) -> void:
 	world=target; populations=sources; carcasses=records
 	for population: Node in populations:
 		population.carcasses=records
-	var providers: Dictionary={}
+	group_providers.clear()
 	for population: Node in populations:
-		if population.has_method("mob_species"):
-			providers[population.mob_species()]=population
+		if population.has_method("mob_group"):
+			var group: String=population.mob_group()
+			if not group.is_empty(): group_providers[group]=population
 	for id: String in records:
-		var species := C.instance_species(id,"surface")
-		if providers.has(species):
-			providers[species].restore_carcass(id,records[id])
+		var provider := population_for(id)
+		if is_instance_valid(provider): provider.restore_carcass(id,records[id])
+
+func population_for(id: String) -> Node:
+	return group_providers.get(C.instance_group(id))
 
 # Existing non-biological enemies are not eaters.
 func register(id: String,body: Node3D,pack: String,scavenger: bool,health: float,speed: float,damage: float) -> bool:
