@@ -307,7 +307,9 @@ func choose_neighbor(id: String,a: Dictionary,player_at: Vector3,mode: String) -
 	var origin := world.center(p)
 	for d: Vector2i in DIRECTIONS:
 		var q := p+d
-		if not site_ok(q,id) or not travel(p,q): continue
+		var macro := runtime.traversal_option(world,p,d,mob_species(),id) if runtime!=null and runtime.initialized else p
+		if macro!=p: q=macro
+		elif not site_ok(q,id) or not travel(p,q): continue
 		var pos := world.center(q); var value := rng.randf()*0.25
 		var wanted := atan2(float(d.x),float(d.y))
 		value-=absf(angle_difference(float(a["yaw"]),wanted))*0.26
@@ -328,6 +330,11 @@ func choose_neighbor(id: String,a: Dictionary,player_at: Vector3,mode: String) -
 func plan_segment(id: String,a: Dictionary,first: Vector2i,player_at: Vector3) -> void:
 	var p: Vector2i=a["cell"]
 	var route: Array[Vector2i]=[]
+	var delta := first-p
+	if maxi(absi(delta.x),absi(delta.y))>1:
+		a["route"]=route; a["target"]=p
+		if runtime!=null and runtime.begin_traversal(world,a,id,mob_species(),first,str(a["clip"])): a["target"]=first
+		return
 	if first!=p:
 		var direction := first-p
 		var from := p
@@ -390,6 +397,11 @@ func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {},hurt_preda
 		dt=runtime.motion_delta(str(id),frame_dt,alarm_time>0.0) if runtime!=null else frame_dt
 		if dt<=0.0: continue
 		a["time"]+=dt; a["decision"]+=dt; a["hit_cooldown"]=maxf(0.0,a["hit_cooldown"]-dt)
+		if runtime!=null and a.has("terrain_motion"):
+			var gait_name: String=a["terrain_motion"]["gait"]
+			runtime.advance_traversal(world,a,str(id),mob_species(),dt,float(SPEEDS.get(gait_name,0.45)),TURN_RATE,ACCEL)
+			var terrain_pick: CollisionShape3D=a["pick"]; terrain_pick.rotation.y=float(a["yaw"])
+			continue
 		var route: Array=a["route"]
 		var from: Vector2i=a["cell"]
 		var to: Vector2i=a["target"]
@@ -488,7 +500,16 @@ func render(dt: float,alpha: float,paused: bool) -> void:
 			# A duplicate render sample must not reset gait phase.
 			if not a["route"].is_empty(): mode=visual.clip if visual.clip in SPEEDS or visual.clip in ["turn_left","turn_right"] else "idle"
 			else: mode="idle"
-		visual.advance_motion(pose_dt,mode,travel,turn)
+		var terrain_draw := runtime!=null and runtime.draw_traversal(a,point)
+		if not terrain_draw:
+			if a.has("terrain_drawn") or a.has("terrain_exit"):
+				a.erase("terrain_drawn"); a.erase("terrain_exit")
+				if not visual.dead:
+					# The terrain atlas is in lower-tread coordinates. Never
+					# blend that absolute-height pose into a normal local pose.
+					visual.clip=mode; visual.elapsed=0.0; visual.current=visual.sample(mode,0.0)
+					visual.previous=visual.current; visual.blend_time=1.0
+			visual.advance_motion(pose_dt,mode,travel,turn)
 		if runtime!=null: runtime.finish_pose()
 
 func hurt(id: String,damage: float,attacker: Vector3) -> Dictionary:
@@ -515,6 +536,7 @@ func hurt(id: String,damage: float,attacker: Vector3) -> Dictionary:
 	a["health"]=maxf(0.0,a["health"]-damage)
 	raise_alarm(attacker)
 	if a["health"]<=0.0:
+		if runtime!=null: runtime.release_traversal(world,a,id)
 		change(a,"death","death_collapse"); a["route"].clear(); a["velocity"]=0.0; removed[id]=true; world.objects.erase(id); body.collision_layer=0
 		var corpse_cell := world.cell_at(body.position)
 		carcasses[id]={"cell":[corpse_cell.x,corpse_cell.y],"portions":3}

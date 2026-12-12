@@ -32,6 +32,8 @@ var nav_revision: int = 0
 var height_cache: Dictionary = {}
 var occupied: Dictionary = {}
 var reserved: Dictionary = {}
+# Transient mob terrain traversals; does not affect player nav snapshots.
+var mob_step_reservations: Dictionary = {}
 var heights: Dictionary = {}
 var objects: Dictionary = {}
 # Static world-object membership revision, not a second occupancy map.
@@ -420,7 +422,7 @@ func adjacent_path(from: Vector2i,to: Vector2i) -> PackedVector2Array:
 ## One edit covers one 0.8m interaction patch, one 0.2m layer only.
 ## Native coordinates are never confused with navigation/world coordinates.
 func edit(p: Vector2i,amount: int) -> bool:
-	if not passable(p) or reserved.has(p) or p==player_cell or cave or absi(amount)!=1:
+	if not passable(p) or reserved.has(p) or mob_step_reservations.has(p) or p==player_cell or cave or absi(amount)!=1:
 		return false
 	var previous := int(heights.get(S.key(p),0))
 	var after := previous+amount
@@ -700,7 +702,7 @@ func placement_ok(p: Vector2i, kind: String) -> bool:
 	for z: int in range(-extent, extent + 1):
 		for x: int in range(-extent, extent + 1):
 			var q := p + Vector2i(x, z)
-			if not passable(q) or reserved.has(q) or q == player_cell or not dry(q) or height_at(q) != height_at(p) or not flat_patch(q):
+			if not passable(q) or reserved.has(q) or mob_step_reservations.has(q) or q == player_cell or not dry(q) or height_at(q) != height_at(p) or not flat_patch(q):
 				return false
 			for value: Variant in objects.values():
 				if value.get_meta("cell") == q:

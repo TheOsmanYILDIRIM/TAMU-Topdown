@@ -253,6 +253,7 @@ func hurt(id: String,damage: float,attacker: Vector3) -> bool:
 	noise(attacker)
 	if float(a["health"])<=0.0:
 		world.cancel_path("hunt:"+id)
+		if runtime!=null: runtime.release_traversal(world,a,id)
 		a.erase("detour")
 		world.objects.erase(id)
 		var body: Node3D=a["body"]
@@ -370,7 +371,7 @@ func tick(dt: float,player_at: Vector3,player_health: float) -> float:
 		var live_by_id: Dictionary={}
 		for id: String in due:
 			var a: Dictionary=hunters[id]
-			if float(a["health"])<=0.0 or not is_instance_valid(a["body"]): continue
+			if float(a["health"])<=0.0 or not is_instance_valid(a["body"]) or a.has("terrain_motion"): continue
 			if runtime!=null and not runtime.take_decision(id): continue
 			var live := prey(a["body"].position)
 			live_by_id[id]=live
@@ -590,7 +591,9 @@ func c05_choose_edge(a: Dictionary) -> Vector2i:
 		var q := cell+d
 		# Four bounded neighbor checks per completed edge, no A*/HPA requests.
 		a["edge_checks"]=int(a["edge_checks"])+1
-		if not c05_open(q,body) or not Runtime.terrain_edge(world,cell,q,"core:iz_avcisi",runtime if runtime!=null and runtime.initialized else null): continue
+		var macro := runtime.traversal_option(world,cell,d,"core:iz_avcisi",id) if runtime!=null and runtime.initialized else cell
+		if macro!=cell and macro.distance_squared_to(goal)<q.distance_squared_to(goal): q=macro
+		elif not c05_open(q,body) or not Runtime.terrain_edge(world,cell,q,"core:iz_avcisi",runtime if runtime!=null and runtime.initialized else null): continue
 		var score := float(q.distance_squared_to(goal))+(1.5 if q==a["last_cell"] else 0.0)+absf(angle_difference(float(a["yaw"]),atan2(float(d.x),float(d.y))))*0.3
 		if score<best: best=score; result=q
 	# Local four-neighbour choices remain the default. Only repeated failure
@@ -621,6 +624,15 @@ func c05_face(a: Dictionary,target: Vector3,dt: float) -> float:
 
 func c05_move(a: Dictionary,dt: float) -> void:
 	var body: Node3D=a["body"]; var cell: Vector2i=a["cell"]
+	var id := str(body.get_meta("id",""))
+	if runtime!=null and a.has("terrain_motion"):
+		var gait_name: String=a["terrain_motion"]["gait"]
+		var cruise := C.C05_RUN if gait_name=="gallop" else (C.C05_TROT if gait_name=="trot" else C.C05_WALK)
+		runtime.advance_traversal(world,a,id,"core:iz_avcisi",dt,cruise,C.C05_TURN,C.C05_ACCEL)
+		var terrain_pick := body.get_child(0) as CollisionShape3D
+		if terrain_pick!=null:
+			terrain_pick.rotation.y=float(a["yaw"]); terrain_pick.position=Basis(Vector3.UP,float(a["yaw"]))*Vector3(0,0.62,0.12)
+		return
 	var edge: Vector2i=a["edge"]; var centered := body.position.distance_to(world.center(cell))<0.001
 	if centered:
 		if a["mode"] in ["idle","strike","eat","death"] or elapsed<float(a["anim_until"]) or a["goal"]==cell:
@@ -637,6 +649,12 @@ func c05_move(a: Dictionary,dt: float) -> void:
 			edge=c05_choose_edge(a); a["edge"]=edge; body.set_meta("hunt_edge",edge); a["edge_revision"]=world.nav_revision
 			if edge==cell: a["velocity"]=0.0; a["next_edge_at"]=elapsed+DECISION; return
 	if edge==cell: return
+	var delta := edge-cell
+	if centered and maxi(absi(delta.x),absi(delta.y))>1:
+		var gait_name := "gallop" if a["mode"] in ["chase","drive"] else ("trot" if a["mode"] in ["withdraw","contest","scavenge"] else "walk")
+		if runtime!=null and runtime.begin_traversal(world,a,id,"core:iz_avcisi",edge,gait_name): return
+		a["edge"]=cell; body.set_meta("hunt_edge",cell); a["next_edge_at"]=elapsed+DECISION
+		return
 	if int(a["edge_revision"])!=world.nav_revision and not Runtime.terrain_edge(world,cell,edge,"core:iz_avcisi",runtime if runtime!=null and runtime.initialized else null):
 		body.position=world.center(cell); a["edge"]=cell; body.set_meta("hunt_edge",cell); a["velocity"]=0.0; return
 	if centered:
@@ -697,8 +715,12 @@ func render_c05_instance(id: String,a: Dictionary,dt: float,alpha: float) -> voi
 	if requested=="death" and v.clip=="death" and v.time>=2.5:
 		a["visual_done"]=true; return
 	if pose_dt<=0.0: return
-	var precise := runtime==null or not runtime.simplified_pose(id)
-	v.advance(at,yaw,pose_dt,requested,int(a["serial"]),Callable(world,"surface_y_at"),precise)
+	var terrain_draw := runtime!=null and runtime.draw_traversal(a,at)
+	if not terrain_draw:
+		if a.has("terrain_drawn") or a.has("terrain_exit"):
+			a.erase("terrain_drawn"); a.erase("terrain_exit"); v.reset_motion(at,yaw)
+		var precise := runtime==null or not runtime.simplified_pose(id)
+		v.advance(at,yaw,pose_dt,requested,int(a["serial"]),Callable(world,"surface_y_at"),precise)
 	if runtime!=null: runtime.finish_pose()
 
 func travel(a: Vector2i,b: Vector2i) -> bool:

@@ -2,6 +2,7 @@ extends RefCounted
 ## One region-owned scheduler. Providers retain authoritative gameplay records.
 ## No parallel HP/save state, no independent per-mob process, no catch-up loops.
 const C = preload("res://voxel3d/mob_config.gd")
+const Step = preload("res://voxel3d/mob_step.gd")
 var sources: Array[Dictionary] = []
 var records: Dictionary = {}
 var profiles: Dictionary = {}
@@ -45,6 +46,7 @@ var flat_cache: Dictionary = {}
 var terrain_site_cache: Dictionary = {}
 var ledge_cache: Dictionary = {}
 var stride_cache: Dictionary = {}
+var traversal_cache: Dictionary = {}
 var granted: Dictionary = {}
 var render_granted: Dictionary = {}
 var cursor := 0
@@ -162,7 +164,7 @@ func begin_step(dt: float,at: Vector3) -> void:
 		var i := (cursor+k)%n; var id := ids[i]
 		var a: Dictionary=records[id]; var body: Node3D=a["body"]
 		urgent_flags[i]=int(is_urgent(id,body.position))
-		if float(a.get("health",0.0))<=0.0 or profiles[id]["profile"]=="enemy": continue
+		if float(a.get("health",0.0))<=0.0 or profiles[id]["profile"]=="enemy" or a.has("terrain_motion"): continue
 		if now+0.000001<due[i]: continue
 		if profiles[id]["profile"]!="hunter" and (a.get("target")!=a.get("cell") or not a.get("route",[]).is_empty()): continue
 		var score := (now-due[i])*8.0+(0.65 if urgent_flags[i]!=0 else 0.0)
@@ -250,7 +252,7 @@ func sync_revision(world: Node) -> void:
 	if cache_revision!=int(world.nav_revision) or cache_object_revision!=int(world.object_revision):
 		cache_revision=int(world.nav_revision); cache_object_revision=int(world.object_revision)
 		edge_cache.clear(); flat_cache.clear()
-		terrain_site_cache.clear(); ledge_cache.clear(); stride_cache.clear()
+		terrain_site_cache.clear(); ledge_cache.clear(); stride_cache.clear(); traversal_cache.clear()
 
 func travel(world: Node,a: Vector2i,b: Vector2i) -> bool:
 	sync_revision(world)
@@ -386,7 +388,7 @@ func insert_candidate(indices: Array[int],scores: Array[float],i: int,score: flo
 
 func is_urgent(id: String,at: Vector3) -> bool:
 	var a: Dictionary=records[id]
-	return active_threat_ids.has(id) or distance_sq(at,focus)<=C.PRIORITY_RADIUS*C.PRIORITY_RADIUS or str(a.get("mode",a.get("state",""))) in C.PRIORITY_STATES
+	return a.has("terrain_motion") or active_threat_ids.has(id) or distance_sq(at,focus)<=C.PRIORITY_RADIUS*C.PRIORITY_RADIUS or str(a.get("mode",a.get("state",""))) in C.PRIORITY_STATES
 
 func adapt(dt: float) -> void:
 	if dt<=0.0: return
@@ -505,6 +507,7 @@ func deactivate_record(id: String,region: String,counts: Dictionary) -> Dictiona
 
 # Stable safe-cell suspension only; no active fight, pending edge or death.
 static func safe_to_suspend(world: Node,a: Dictionary) -> bool:
+	if a.has("terrain_motion"): return false
 	if float(a.get("health",0.0))<=0.0 or not is_instance_valid(a.get("body")) or not a.get("cell") is Vector2i: return false
 	if str(a.get("state",a.get("mode",""))) not in ["idle","rest","graze","drink","sated","wander"]: return false
 	if not a.get("route",[]).is_empty(): return false
@@ -694,6 +697,13 @@ static func within_cells(a: Vector2i,b: Vector2i,radius: int) -> bool:
 # short planned segment. No new per-mob process or per-frame route search.
 func mob_occupied(world: Node,p: Vector2i,species: String,except: String) -> bool:
 	var radius := int(C.movement_profile(species)["radius"])
+	# Only active traversal footprints are indexed here. Existing ordinary
+	# actor/grid occupancy remains authoritative.
+	if not world.mob_step_reservations.is_empty():
+		for z: int in range(-radius,radius+1):
+			for x: int in range(-radius,radius+1):
+				var owner: String=world.mob_step_reservations.get(p+Vector2i(x,z),"")
+				if not owner.is_empty() and owner!=except: return true
 	if within_cells(p,world.player_cell,radius): return true
 	if object_near(world,p,radius,except): return true
 	# Existing buckets include all categories. Padding covers the longest
@@ -778,3 +788,158 @@ func detour_next(world: Node,id: String,a: Dictionary,species: String,goal: Vect
 	a["detour"]={"token":token,"revision":world.nav_revision,"goal":goal,"expires":now+2.0,"route":[]}
 	a["detour_after"]=now+3.0
 	return cell
+
+# Live V5 terrain clips: one cardinal 20 cm riser, full level approach
+# and landing, with bounded species footprint. The normal flat edge stays
+# unchanged. A failed candidate simply falls back to ordinary movement.
+func traversal_span(world: Node,start: Vector2i,direction: Vector2i,species: String) -> Dictionary:
+	if absi(direction.x)+absi(direction.y)!=1: return {}
+	var profile := C.movement_profile(species)
+	var lead := int(profile.get("step_lead",0))
+	if lead<=0: return {}
+	var radius := int(profile["radius"])
+	var first_high := start+direction*lead
+	if not world.inside(first_high) or not world.inside(start): return {}
+	var h0: int=world.height_at(start); var h1: int=world.height_at(first_high)
+	if absi(h1-h0)!=1: return {}
+	sync_revision(world)
+	var key := Vector4i(start.x,start.y,direction.x,direction.y)
+	if not traversal_cache.has(species): traversal_cache[species]={}
+	var cache: Dictionary=traversal_cache[species]
+	if cache.has(key): return cache[key]
+	var result := probe_traversal(world,start,direction,lead,radius,h0,h1)
+	if cache.size()>=256: cache.clear()
+	cache[key]=result
+	return result
+
+func probe_traversal(world: Node,start: Vector2i,direction: Vector2i,lead: int,radius: int,h0: int,h1: int) -> Dictionary:
+	var last := lead*2-1
+	var side := Vector2i(-direction.y,direction.x)
+	var footprint: Array[Vector2i]=[]
+	var route: Array[Vector2i]=[]
+	for i: int in range(-radius,last+radius+1):
+		var p := start+direction*i
+		if i>=0 and i<=last: route.append(p)
+		for j: int in range(-radius,radius+1):
+			var q := p+side*j
+			if not world.passable(q) or not world.dry(q) or world.reserved.has(q) or int(world.height_at(q))!=(h0 if i<lead else h1) or not flat(world,q): return {}
+			if i> -radius and not travel(world,q-direction,q): return {}
+			if world.has_method("wet_voxel"):
+				var v := q*C.S.NAV_VOXELS
+				for z: int in range(C.S.NAV_VOXELS):
+					for x: int in range(C.S.NAV_VOXELS):
+						if world.wet_voxel(v+Vector2i(x,z)): return {}
+			footprint.append(q)
+	var finish := start+direction*last
+	var origin: Vector3=(world.center(start+direction*(lead-1))+world.center(start+direction*lead))*0.5
+	origin.y=float(mini(h0,h1))*C.S.VOXEL_M
+	return {"start":start,"end":finish,"direction":direction,"origin":origin,"forward":Vector3(direction.x,0,direction.y),"rise":h1-h0,"height":float(h0)*C.S.VOXEL_M,"route":route,"footprint":footprint,"revision":world.nav_revision,"object_revision":world.object_revision}
+
+func traversal_clear(world: Node,span: Dictionary,species: String,id: String) -> bool:
+	if span.is_empty(): return false
+	for p: Vector2i in span["route"]:
+		if mob_occupied(world,p,species,id): return false
+	for p: Vector2i in span["footprint"]:
+		var owner: String=world.mob_step_reservations.get(p,"")
+		if not owner.is_empty() and owner!=id: return false
+	return true
+
+func traversal_option(world: Node,start: Vector2i,direction: Vector2i,species: String,id: String) -> Vector2i:
+	var span := traversal_span(world,start,direction,species)
+	return span["end"] if traversal_clear(world,span,species,id) else start
+
+func begin_traversal(world: Node,a: Dictionary,id: String,species: String,end: Vector2i,gait: String) -> bool:
+	if a.has("terrain_motion"): return false
+	var start: Vector2i=a["cell"]; var delta := end-start
+	var direction := Vector2i(signi(delta.x),signi(delta.y))
+	var body: Node3D=a["body"]
+	if body.position.distance_to(world.center(start))>0.001: return false
+	var span := traversal_span(world,start,direction,species)
+	if span.is_empty() or span["end"]!=end or not traversal_clear(world,span,species,id): return false
+	var ground := Step.AdaptiveGait.new()
+	if not ground.prepare(span["origin"],span["forward"],span["height"],PackedVector2Array([Vector2(0,float(span["rise"])*C.S.VOXEL_M)]),1.0,0.1,0.1,false): return false
+	for p: Vector2i in span["footprint"]: world.mob_step_reservations[p]=id
+	var yaw := atan2(float(direction.x),float(direction.y))
+	var visual: Variant=a.get("visual")
+	var initial_yaw := float(a.get("yaw",visual.heading if is_instance_valid(visual) else yaw))
+	a["terrain_motion"]={"span":span,"ground":ground,"gait":gait,"yaw":yaw,"heading":initial_yaw,"moving":false,"speed":maxf(0.0,float(a.get("velocity",a.get("speed",0.0)))),"revision":world.nav_revision,"object_revision":world.object_revision,"end":world.center(end)}
+	return true
+
+func release_traversal(world: Node,a: Dictionary,id: String) -> void:
+	if not a.has("terrain_motion"): return
+	var motion: Dictionary=a["terrain_motion"]
+	for p: Vector2i in motion["span"]["footprint"]:
+		if world.mob_step_reservations.get(p)==id: world.mob_step_reservations.erase(p)
+	a.erase("terrain_motion")
+	a["terrain_exit"]=true
+
+# Only active actors execute this constant-time motion branch. Geometry is
+# checked again on topology revision, never with a raycast or per-frame A*.
+# Save authority remains the reached flat endpoint until traversal completes.
+func advance_traversal(world: Node,a: Dictionary,id: String,species: String,dt: float,cruise: float,turn_rate: float,accel: float) -> bool:
+	if not a.has("terrain_motion"): return false
+	var m: Dictionary=a["terrain_motion"]; var span: Dictionary=m["span"]
+	var body: Node3D=a["body"]
+	if float(a["health"])<=0.0:
+		release_traversal(world,a,id)
+		return false
+	if int(m["revision"])!=int(world.nav_revision) or int(m["object_revision"])!=int(world.object_revision):
+		var fresh := traversal_span(world,span["start"],span["direction"],species)
+		if fresh.is_empty() or fresh["origin"]!=span["origin"] or fresh["rise"]!=span["rise"]:
+			# Edits/builds inside the footprint are refused by World. If an
+			# external topology replacement still invalidates it, stop safely.
+			m["speed"]=0.0
+			if a.has("speed"): a["speed"]=0.0
+			if a.has("velocity"): a["velocity"]=0.0
+			if not bool(m["moving"]):
+				release_traversal(world,a,id)
+				if a.get("target") is Vector2i: a["target"]=a["cell"]
+				if a.has("edge"): a["edge"]=a["cell"]; body.set_meta("hunt_edge",a["cell"])
+			return true
+		m["revision"]=world.nav_revision; m["object_revision"]=world.object_revision
+	var yaw: float=m["yaw"]
+	m["heading"]=rotate_toward(float(m["heading"]),yaw,dt*turn_rate)
+	if a.has("yaw"): a["yaw"]=m["heading"]
+	if absf(angle_difference(float(m["heading"]),yaw))>0.001:
+		m["speed"]=0.0
+		if a.has("speed"): a["speed"]=0.0
+		if a.has("velocity"): a["velocity"]=0.0
+		return true
+	var end: Vector3=m["end"]
+	var before := Vector2(body.position.x,body.position.z)
+	var target := Vector2(end.x,end.z)
+	m["speed"]=move_toward(float(m["speed"]),cruise,accel*dt)
+	var next := before.move_toward(target,float(m["speed"])*dt)
+	var point := Vector3(next.x,body.position.y,next.y)
+	point.y=m["ground"].floor_at(point)
+	body.position=point
+	m["moving"]=true
+	if a.has("speed"): a["speed"]=before.distance_to(next)/maxf(dt,0.00001)
+	if a.has("velocity"): a["velocity"]=m["speed"]
+	if next.distance_squared_to(target)<0.0000001:
+		var cell: Vector2i=span["end"]
+		body.position=end; a["cell"]=cell; body.set_meta("cell",cell)
+		if a.get("target") is Vector2i: a["target"]=cell
+		if a.has("edge"):
+			a["last_cell"]=span["start"]; a["edge"]=cell; body.set_meta("hunt_edge",cell); a["edge_revision"]=world.nav_revision
+		if a.has("route"): a["route"].clear()
+		if a.has("decision"): a["decision"]=C.HERB_DECISION
+		release_traversal(world,a,id)
+	return true
+
+func draw_traversal(a: Dictionary,at: Vector3) -> bool:
+	if not a.has("terrain_motion") or float(a["health"])<=0.0: return false
+	var m: Dictionary=a["terrain_motion"]; var span: Dictionary=m["span"]
+	var visual: Variant=a["visual"]; var body: Node3D=a["body"]
+	if not bool(m["moving"]):
+		visual.heading=float(m["heading"]); visual.rotation.y=visual.heading
+		return false
+	var origin: Vector3=span["origin"]
+	var phase := (at-origin).dot(span["forward"])
+	var half := float(C.movement_profile(str(body.get_meta("species_id",""))).get("step_span",1.0))
+	if absf(phase)>half: return false
+	var base := Vector3(at.x,origin.y,at.z)
+	visual.position=base-body.position
+	visual.terrain_pose("step_up" if int(span["rise"])>0 else "step_down",base,origin,float(m["yaw"]),Callable(m["ground"],"floor_at"),str(m["gait"]))
+	a["terrain_drawn"]=true
+	return true

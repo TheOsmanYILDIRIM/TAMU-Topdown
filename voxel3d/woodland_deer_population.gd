@@ -126,7 +126,9 @@ func choose_neighbor(id: String,a: Dictionary,mode: String,player_at: Vector3) -
 	var best := p; var score := -INF
 	for d: Vector2i in DIRECTIONS:
 		var q := p+d
-		if not site_ok(q,id) or not travel(p,q): continue
+		var macro := runtime.traversal_option(world,p,d,mob_species(),id) if runtime!=null and runtime.initialized else p
+		if macro!=p: q=macro
+		elif not site_ok(q,id) or not travel(p,q): continue
 		var target := world.center(q)
 		var value := rng.randf()*0.2
 		match mode:
@@ -205,6 +207,15 @@ func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {}) -> void:
 		if a["state"]=="graze": a["hunger"]=maxf(0,a["hunger"]-0.10*dt)
 		if a["state"]=="drink": a["thirst"]=maxf(0,a["thirst"]-0.14*dt)
 		a["energy"]=clampf(a["energy"]+(-0.018 if a["state"]=="flee" else 0.008)*dt,0,1)
+		if runtime!=null and not a.has("terrain_motion") and a["target"]!=a["cell"]:
+			var delta: Vector2i=a["target"]-a["cell"]
+			if maxi(absi(delta.x),absi(delta.y))>1 and not runtime.begin_traversal(world,a,str(id),mob_species(),a["target"],str(a["clip"])):
+				a["target"]=a["cell"]
+		if runtime!=null and a.has("terrain_motion"):
+			var gait_name: String=a["terrain_motion"]["gait"]
+			var cruise := definition.run_speed if gait_name=="run" else (definition.trot_speed if gait_name=="trot" else definition.walk_speed)
+			runtime.advance_traversal(world,a,str(id),mob_species(),dt,cruise,5.5,1.6)
+			continue
 		if a["target"]!=a["cell"]:
 			var from: Vector2i = a["cell"]; var to: Vector2i = a["target"]
 			if not travel(from,to) or not site_ok(to,id):
@@ -244,8 +255,13 @@ func render(dt: float,alpha: float,paused: bool) -> void:
 		if a["health"]<=0.0 and visual.death_time>=1.8:
 			a["visual_done"]=true; continue
 		if pose_dt<=0.0: continue
-		var precise := runtime==null or not runtime.simplified_pose(str(id))
-		visual.advance(pose,pose_dt,a["clip"],Callable(world,"surface_y_at"),precise)
+		var terrain_draw := runtime!=null and runtime.draw_traversal(a,pose)
+		if not terrain_draw:
+			if a.has("terrain_drawn") or a.has("terrain_exit"):
+				a.erase("terrain_drawn"); a.erase("terrain_exit")
+				visual.precise_ground=true; visual.reset_motion(pose,Callable(world,"surface_y_at"))
+			var precise := runtime==null or not runtime.simplified_pose(str(id))
+			visual.advance(pose,pose_dt,a["clip"],Callable(world,"surface_y_at"),precise)
 		if runtime!=null: runtime.finish_pose()
 		# Rotate only the pick shape with the visual, not the actor/nav root.
 		var pick: CollisionShape3D = a["pick"]
@@ -260,6 +276,7 @@ func hurt(id: String,damage: float,attacker: Vector3) -> Dictionary:
 	a["threat_memory"]=definition.memory_seconds; a["threat_at"]=attacker
 	if a["health"]<=0.0:
 		change(a,"death","death")
+		if runtime!=null: runtime.release_traversal(world,a,id)
 		removed[id]=true; world.objects.erase(id)
 		var body: StaticBody3D = a["body"]; body.collision_layer=0
 		var corpse_cell := world.cell_at(body.position)

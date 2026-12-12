@@ -13,6 +13,7 @@ class FixtureWorld extends Node:
 	var allowed := true
 	var player_cell := Vector2i(99,99)
 	var reserved: Dictionary={}
+	var mob_step_reservations: Dictionary={}
 	var heights: Dictionary={}
 	var blocked: Dictionary={}
 	var wet: Dictionary={}
@@ -214,6 +215,39 @@ func run() -> void:
 	terrain.wet[Vector2i(3,0)]=true; terrain.nav_revision+=1
 	check(terrain_runtime.adaptive_span(terrain,origin,east,"core:woodland_deer").is_empty(),"unsafe landing invalidates cached adaptation")
 	terrain.wet.clear(); terrain.heights.clear(); terrain.nav_revision+=1
+	# Real live macro-edge contract, all three catalog body widths, both
+	# directions; exact terrain height, reservations and no per-frame probes.
+	for species: String in ["core:woodland_deer","core:kabuk_sirti","core:iz_avcisi"]:
+		var mp := C.movement_profile(species)
+		var lead := int(mp["step_lead"])
+		var last := lead*2-1
+		var terminal := Vector2i(last,0)
+		for z: int in range(-2,3):
+			for x: int in range(lead,last+3): terrain.heights[Vector2i(x,z)]=1
+		terrain.nav_revision+=1
+		var mover := actor(terrain.center(origin),origin)
+		mover["yaw"]=PI*0.5
+		mover["body"].set_meta("species_id",species)
+		var gait_name := "gallop" if species=="core:iz_avcisi" else "walk"
+		check(terrain_runtime.begin_traversal(terrain,mover,"stepper",species,terminal,gait_name),"live terrain route reserves "+species)
+		check(not terrain.mob_step_reservations.is_empty() and terrain_runtime.mob_occupied(terrain,terminal,species,"other"),"live footprint excludes another actor "+species)
+		check(not R.safe_to_suspend(terrain,mover),"active traversal cannot hibernate "+species)
+		var probes := terrain.travel_calls+terrain.flat_calls
+		var crossed := false
+		for frame: int in range(500):
+			if not mover.has("terrain_motion"): break
+			terrain_runtime.advance_traversal(terrain,mover,"stepper",species,DT,1.25,5.0,2.0)
+			crossed=crossed or mover["body"].position.y>0.1
+		check(crossed and mover["cell"]==terminal and not mover.has("terrain_motion") and terrain.mob_step_reservations.is_empty(),"live ascent reaches exact endpoint "+species)
+		check(terrain.travel_calls+terrain.flat_calls==probes,"no new geometry probes while moving "+species)
+		mover["yaw"]=-PI*0.5
+		check(terrain_runtime.begin_traversal(terrain,mover,"stepper",species,origin,gait_name),"reverse descent reserved "+species)
+		for frame: int in range(500):
+			if not mover.has("terrain_motion"): break
+			terrain_runtime.advance_traversal(terrain,mover,"stepper",species,DT,1.25,5.0,2.0)
+		check(mover["cell"]==origin and mover["body"].position.is_equal_approx(terrain.center(origin)) and terrain.mob_step_reservations.is_empty(),"live descent lands and releases footprint "+species)
+		mover["body"].free()
+		terrain.heights.clear(); terrain.nav_revision+=1
 	var reservation_actor := actor(Vector3(1,0,0),east)
 	reservation_actor["body"].set_meta("species_id",&"core:kabuk_sirti")
 	reservation_actor["target"]=Vector2i(2,0)
