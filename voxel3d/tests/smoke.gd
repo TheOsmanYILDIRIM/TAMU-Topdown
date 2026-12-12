@@ -425,6 +425,30 @@ func verify_v4(scene: PackedScene) -> void:
 		game.update_player_death_visual(1.0/60.0)
 		check(game.death_visual_done and absf(game.player_character.rig.get_bone_pose_rotation(0).x)>0.6,"dead save restores settled corpse")
 		check(game.restore(saved)==OK and not game.death and not game.death_visual_done,"living load clears death state")
+	# Configure a second slot only in this fixture; actual default stays one.
+	if game.hunting.hunters.has(hunter_id):
+		var first_record: Dictionary=game.hunting.capture_live_record(hunter_id)
+		var first_cell := Vector2i(int(first_record.cell[0]),int(first_record.cell[1]))
+		var second_record := first_record.duplicate(true)
+		second_record["health"]=61.0; second_record["satiety"]=0.0
+		var found := false
+		for radius: int in range(2,8):
+			for z: int in range(-radius,radius+1):
+				for x: int in range(-radius,radius+1):
+					if maxi(absi(x),absi(z))!=radius: continue
+					var p := first_cell+Vector2i(x,z)
+					if game.hunting.c05_open(p) and game.hunting.c05_spawn_clear(p):
+						second_record["cell"]=[p.x,p.y]; found=true; break
+				if found: break
+			if found: break
+		check(found,"second configured predator has legal spawn site")
+		if found:
+			game.state()["mob_counts"]={"core:iz_avcisi":2}
+			var second: String=game.spawn_mob("core:iz_avcisi",second_record)
+			check(second=="surface:iz_avcisi:1" and game.hunting.hunters.has(second),"central spawn allocates next configured stable ID")
+			check(game.spawn_mob("core:iz_avcisi",second_record).is_empty(),"central spawn respects species capacity")
+			var extra_saved: Dictionary=game.snapshot()
+			check(game.restore(extra_saved)==OK and game.hunting.hunters.has(second) and game.hunting.capture_live_record(second)==second_record,"second predator survives actual save restore")
 	game.free()
 
 func verify_async_navigation(game) -> void:

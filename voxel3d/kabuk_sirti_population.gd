@@ -35,6 +35,7 @@ var alarm_time := 0.0
 var threat_at := Vector3.ZERO
 var threats: Dictionary = {}
 var herd_home := Vector2i.ZERO
+var has_herd_home := false
 var world: World
 var removed: Dictionary
 var animals: Dictionary = {}
@@ -54,6 +55,8 @@ func setup(target: World,consumed: Dictionary,protected: Vector2i,seed_value: in
 	if saved is Dictionary:
 		for id: String in saved.keys():
 			if C.instance_group(id)!=mob_group(): continue
+			if not has_herd_home:
+				herd_home=C.cell_value(saved[id]["home"]); has_herd_home=true
 			if restore_live(id,saved[id]): saved.erase(id)
 		return
 	var id := C.group_member_id(mob_species(),group_index,0)
@@ -76,6 +79,7 @@ func setup(target: World,consumed: Dictionary,protected: Vector2i,seed_value: in
 		if best!=Vector2i(999,999) and radius>=12: break
 	if best==Vector2i(999,999): return
 	herd_home=best
+	has_herd_home=true
 	# Choose every slot before applying removed IDs: killing slot 0 must
 	# not renumber or relocate the surviving members on the next load.
 	var slots: Array[Vector2i]=[best]
@@ -160,11 +164,14 @@ func spawn(id: String,p: Vector2i) -> void:
 	animals[id]={"body":body,"visual":visual,"pick":pick,"previous":body.position,"render_position":body.position,"yaw":yaw,"previous_yaw":yaw,"render_yaw":yaw,"velocity":0.0,"route":[],"cell":p,"target":p,"health":max_health,"age":age,"plates":plates,"state":"idle","clip":"idle","time":0.0,"decision":0.0,"speed":0.0,"death_alternative":rng.randi_range(1,2),"hit_cooldown":0.0}
 
 func restore_live(id: String,record: Dictionary) -> bool:
-	herd_home=C.cell_value(record["home"])
+	if animals.has(id) or C.instance_group(id)!=mob_group(): return false
+	var home := C.cell_value(record["home"])
+	if has_herd_home and home!=herd_home: return false
 	var p := C.cell_value(record["cell"])
 	if not site_ok(p,id): return false
 	spawn(id,p)
 	if not animals.has(id): return false
+	herd_home=home; has_herd_home=true
 	var a: Dictionary=animals[id]
 	a["health"]=float(record["health"])
 	var plates := PackedFloat32Array(record["plates"])

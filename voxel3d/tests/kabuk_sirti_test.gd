@@ -172,6 +172,10 @@ func run() -> void:
 		var second_id: String=other_group.animals.keys()[0]
 		var member: Dictionary=other_group.animals[second_id]
 		check(member["body"].get_meta("herd_id")!=population.mob_group(),"independent herd metadata")
+		var unchanged_home := other_group.herd_home
+		var conflicting := other_group.capture_live_record(second_id)
+		conflicting["home"]=[unchanged_home.x+1,unchanged_home.y]
+		check(not other_group.restore_live(second_id,conflicting) and other_group.herd_home==unchanged_home,"failed duplicate restore cannot mutate shared herd home")
 		population.alarm_time=0.0; other_group.alarm_time=0.0
 		other_group.raise_alarm(member["body"].position)
 		check(population.alarm_time==0.0 and other_group.alarm_time>0.0,"alarm stays local to group")

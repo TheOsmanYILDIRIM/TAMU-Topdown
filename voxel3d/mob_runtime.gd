@@ -498,6 +498,9 @@ static func safe_to_suspend(world: Node,a: Dictionary) -> bool:
 	if float(a.get("health",0.0))<=0.0 or not is_instance_valid(a.get("body")) or not a.get("cell") is Vector2i: return false
 	if str(a.get("state",a.get("mode",""))) not in ["idle","rest","graze","drink","sated","wander"]: return false
 	if not a.get("route",[]).is_empty(): return false
+	var cell: Vector2i=a["cell"]
+	if a.get("target") is Vector2i and a["target"]!=cell: return false
+	if a.get("edge") is Vector2i and a["edge"]!=cell: return false
 	var body: Node3D=a["body"]
 	return body.position.distance_to(world.center(a["cell"]))<0.001
 
