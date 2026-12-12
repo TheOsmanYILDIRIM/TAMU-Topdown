@@ -161,6 +161,8 @@ func advance(at: Vector3,yaw: float,dt: float,requested: String,serial: int,grou
 	if rig==null or dt<=0.0: return
 	if not initialized: reset_motion(at,yaw)
 	var distance := Vector2(at.x-previous_at.x,at.z-previous_at.z).length(); previous_at=at
+	# Keep the stepping phase advancing during slow in-place heading changes.
+	if requested=="walk": distance=maxf(distance,absf(angle_difference(heading,yaw))*0.20)
 	heading=yaw; rotation.y=yaw
 	if not data["clips"].has(requested): requested="idle"
 	if requested!=clip or serial!=event_serial:

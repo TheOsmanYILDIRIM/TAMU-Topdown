@@ -50,7 +50,7 @@ func threats() -> Dictionary:
 	for id: String in hunters:
 		var a: Dictionary=hunters[id]
 		if float(a["health"])<=0.0 or not is_instance_valid(a["body"]): continue
-		if a["mode"] in ["chase","intercept","strike","contest","drive"]: result[id]=a["body"].position
+		if a["mode"] in ["chase","intercept","strike","contest","drive","aim"]: result[id]=a["body"].position
 	return result
 
 func prey() -> Dictionary:
@@ -163,7 +163,7 @@ func plan(id: String,live: Dictionary,pack_targets: Dictionary,player_at: Vector
 	var a: Dictionary=hunters[id]
 	if float(a["health"])<=0.0 or not is_instance_valid(a["body"]): return
 	var at: Vector3=a["body"].position
-	if bool(a.get("c05",false)) and elapsed<float(a["anim_until"]): return
+	if bool(a.get("c05",false)) and (elapsed<float(a["anim_until"]) or elapsed<float(a["recover_until"])): return
 	if float(a["sated_until"])>elapsed:
 		var nearby := nearest_carcass(at)
 		if not nearby.is_empty() and at.distance_to(corpse_at(nearby))<3.0: order(a,"sated","",away(at,corpse_at(nearby),3.0))
@@ -440,12 +440,21 @@ func c05_plan(_id: String,a: Dictionary,live: Dictionary) -> bool:
 			c05_order(a,"withdraw","",away(at,adult.position,3.0)); return true
 		var side := 1.0 if int(duration/2.0)%2==0 else -1.0
 		var flank := C05Tactics.flank(at,adult.position,pos,side)
+		# After the first pressure burst try the gap between calf and guard.
+		# A failed separation is abandoned by the same six-second timer.
+		if duration>=2.0 and duration<4.0:
+			var axis := adult.position-pos; axis.y=0.0
+			if axis.length_squared()>0.01:
+				axis=axis.normalized()
+				flank=(adult.position+pos)*0.5+Vector3(-axis.z,0,axis.x)*side*1.2
 		c05_order(a,"stalk" if at.distance_to(adult.position)>3.6 else "drive",target,flank)
 		return true
 	a["pressure_since"]=-1.0
 	var gap := at.distance_to(pos)
 	if gap<=REACH and body.position.distance_to(world.center(a["cell"]))<0.001:
-		stop(a,"strike",target); c05_event(a,"bite",target,0.43,1.2)
+		if c05_aligned(a,pos):
+			stop(a,"strike",target); c05_event(a,"bite",target,0.43,1.2)
+		else: stop(a,"aim",target)
 	else:
 		c05_order(a,"stalk" if gap>5.0 else "chase",target,pos)
 	return true
@@ -468,7 +477,7 @@ func c05_apply_event(id: String,a: Dictionary,player_at: Vector3) -> float:
 	var live := prey()
 	if live.has(target) and C05Tactics.guard(target,live).is_empty():
 		var victim: Dictionary=live[target]
-		if at.distance_to(victim["body"].position)<=REACH and victim["population"].hurt(target,float(a["damage"]),at).get("ok",false): noise(at)
+		if at.distance_to(victim["body"].position)<=REACH and c05_aligned(a,victim["body"].position) and victim["population"].hurt(target,float(a["damage"]),at).get("ok",false): noise(at)
 	return 0.0
 
 func c05_choose_edge(a: Dictionary) -> Vector2i:
@@ -484,6 +493,10 @@ func c05_choose_edge(a: Dictionary) -> Vector2i:
 		if score<best: best=score; result=q
 	# Never run endlessly in place around a blocked objective.
 	return result
+
+func c05_aligned(a: Dictionary,target: Vector3) -> bool:
+	var delta: Vector3=target-a["body"].position
+	return Vector2(delta.x,delta.z).length_squared()<0.000001 or absf(angle_difference(float(a["yaw"]),atan2(delta.x,delta.z)))<0.32
 
 func c05_face(a: Dictionary,target: Vector3,dt: float) -> float:
 	var body: Node3D=a["body"]; var diff := target-body.position; diff.y=0.0
@@ -542,6 +555,7 @@ func render_c05(dt: float,alpha: float,paused: bool) -> void:
 		if speed>1.5: requested="gallop"
 		elif speed>0.93: requested="trot"
 		elif speed>0.08: requested="stalk" if a["mode"]=="stalk" else "walk"
+		elif absf(angle_difference(v.heading,yaw))>0.004: requested="walk"
 		elif a["mode"]=="drive": requested="threat"
 		elif a["mode"]=="watch" or a["mode"]=="investigate": requested="listen"
 	# No per-frame pose work for distant actors; resume on visibility.

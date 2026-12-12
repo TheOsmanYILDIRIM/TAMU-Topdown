@@ -55,6 +55,9 @@ jobs:
           timeout 100 godot --headless --path . -s res://voxel3d/tests/iz_avcisi_test.gd 2>&1 | tee "$RUNNER_TEMP/iz_avcisi.log"
           grep -F 'C05_FAILURES=0' "$RUNNER_TEMP/iz_avcisi.log"
           if grep -E 'SCRIPT ERROR|Parse Error|FAIL:' "$RUNNER_TEMP/iz_avcisi.log"; then exit 1; fi
+          timeout 100 godot --headless --path . -s res://voxel3d/tests/iz_avcisi_gameplay_test.gd 2>&1 | tee "$RUNNER_TEMP/iz_avcisi_gameplay.log"
+          grep -F 'C05_GAMEPLAY_FAILURES=0' "$RUNNER_TEMP/iz_avcisi_gameplay.log"
+          if grep -E 'SCRIPT ERROR|Parse Error|FAIL:' "$RUNNER_TEMP/iz_avcisi_gameplay.log"; then exit 1; fi
           timeout 75 godot --headless --path . -s res://voxel3d/tests/smoke.gd 2>&1 | tee "$RUNNER_TEMP/smoke.log"
           grep -F 'TAMU_VOXEL_SMOKE_FAILURES=0' "$RUNNER_TEMP/smoke.log"
           timeout 90 godot --headless --path . -s res://voxel3d/tests/o01_action_test.gd 2>&1 | tee "$RUNNER_TEMP/o01_action.log"

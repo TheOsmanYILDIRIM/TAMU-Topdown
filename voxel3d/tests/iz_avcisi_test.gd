@@ -73,6 +73,18 @@ func run() -> void:
 		var before := float(pop.animals[young]["health"])
 		hunt.elapsed+=0.5; hunt.c05_apply_event(Hunting.C05_ID,a,Vector3(1000,0,1000))
 		check(float(pop.animals[young]["health"])==before,"returning guard cancels damage")
+		# Remove nearby adult protection in the fixture, then test real damage.
+		for key: String in snapshot:
+			if snapshot[key]["age"]=="adult":
+				var other: Node3D=snapshot[key]["body"]
+				other.position=child.position+Vector3(0,0,8)
+		hunt.elapsed+=2.0; hunt.plan(Hunting.C05_ID,pair,{},Vector3(1000,0,1000),100.0)
+		check(a["mode"]=="strike","unguarded calf can be attacked")
+		hunt.elapsed+=0.5; hunt.c05_apply_event(Hunting.C05_ID,a,Vector3(1000,0,1000))
+		var after := float(pop.animals[young]["health"])
+		check(after<before,"timed bite applies real damage")
+		hunt.c05_apply_event(Hunting.C05_ID,a,Vector3(1000,0,1000))
+		check(float(pop.animals[young]["health"])==after,"bite cannot damage twice")
 	check(int(a["token"])==-1,"C05 requests no global path")
 	hunt.hurt(Hunting.C05_ID,1000.0,Vector3.ZERO)
 	check(a["mode"]=="death" and removed.has(Hunting.C05_ID) and hunt.carcasses.has(Hunting.C05_ID) and not world.objects.has(Hunting.C05_ID),"death uses stable removed ID and edible corpse")
