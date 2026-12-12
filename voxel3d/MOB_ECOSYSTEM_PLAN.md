@@ -172,10 +172,10 @@ Kabul: mevcut animasyon ve düz zemin kalitesi gerilemez; geçersiz hücreye gir
 
 Öncelik: yüksek. Bağımlılık: 2–3. Referans: TerraFirmaCraft, Untamed Wilds, Animalia.
 
-- [ ] Ortak az durumlu davranış: açlık→besin, susuzluk→su, tehlike→kaçma/savunma, güvenlik→sürü, yorgunluk→dinlenme, uygun koşul→üreme. Her tür yalnız ilgili özellikleri kullanır; ağır genel utility sistemi yok.
+- [x] Ortak az durumlu davranış: otobur ihtiyaç/rutin, tehlike→kaçma/savunma, güvenlik→sürü, dinlenme. Etçil gerçek ara→yaklaş→kovala→saldır→beslen ve tek öğün cooldown. Bireysel üreme/açlık ölümü simülasyonu kullanıcı kararıyla kaldırıldı.
 - [ ] Mevcut Kabuk Sırtı savunması ve İz Avcısı sürü baskısı/yavru ayırma davranışını genelleştir. Yavru koruyucu yakınsa hasar yok; ayrılınca kovala; süre sınırı/geri çekilme.
 - [ ] Gerçek dünyada yavru ayırma ve başarılı av senaryoları, farklı başlangıç düzenleri ve engeller; başarısız av da mümkün olmalı.
-- [ ] Doğum, büyüme, yaş, nüfus dengesi ve doğal ölüm; habitat/kapasite sınırları. Sınırsız üreme yok.
+- [x] Günde bir bölgesel sayım, min/hedef/sert kapasite, doğum ve yetişkin göçü, oyuncu görüşü dışında geçerli hücre, mevcut yaş sınıfı/doğal ölüm. Uzun süreli denge doğrulaması ayrı açık.
 - [ ] Leş miktarı, beslenme, ses/koku ve diğer avcı/leşçil rekabeti ortak Hunting otoritesinde; ölüm veya tüketim iki kez işlenmez.
 - [ ] Test: uzun oyun zamanı, sürü savunması/kaçış, doğum-ölüm-tüketim, kaydet/yükle, bölge değişimi ve nüfus sınırları.
 
@@ -226,6 +226,8 @@ Kabul: oyuncuya bağlı olmayan doğal yaşam; ölçülebilir düşük karar mal
 **Kullanıcı onaylı basitleştirme — bölgesel nüfus (2026-12-12):** Önceki modelin son gerçek CI/APK `5064b7a` [49011924559](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/49011924559) başarılı; [65 günlük dense](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/49011924454/job/150753009091) 45 saldırı denemesi, 39 gerçek hit, 33 porsiyon, 7 av ölümü, ancak üç tür de tükendi. Normal koşu avcı 0 hit/0 porsiyon/açlık ölümü. Bu karmaşık model artık hedef değil. Tek günlük census (canlı+dormant+leş), bir grup/tick, tekrar yok; geçici hedefler geyik 2/3/4, Kabuk 4/6/7 min/hedef/kapasite; avcı hedefi canlı av/4, başlangıç slot+1 ve mevcut sert kapasiteyle sınırlı. Minimum altına yetişkin göçü, hedef altına 3/5/7 günlük bölgesel doğum/göç; boş bölgeler de toparlanabilir. Her gruba en çok 96 deterministic site denemesi/gün; canlı kamera frustum ve 12 m oyuncu mesafesi, gerçek terrain/occupancy, değişmez save kapasitesi; görünürde doğurma/ışınlama/uydurma kill yok. Bireysel ebeveyn/mesafe/hazırlık/alarm taramaları, 30 s denemeler, etçil açlık hasarı ve porsiyon paylaşım hesapları kaldırıldı. Doğum ve yetişkin göçü farklı stabil :b: / :m: ID; eski kayıtlar ve eski hunger alanı okunur. Günlük ucuz mevcut yaş geçişleri ve doğal ölüm korunur, dormant canlı için ayrı AI yok. Etçil gerçek bite, leş tüketimi, savunma, koşu/pusu ve tek satiety cooldown korunur; 30 s sabit av/ara penceresi. Fazla nüfus için zorla öldürme yok. Ölçülen doğal doğum/göç ayrı; gerçek CI ve saha sonuçları açık.
 
 **Gözlem ayrımı:** Bölgesel doğum ve göç ayrı olay/sayaç, açlık yerine gerçek öğün sonrası kalan satiety süresi; testte önceki günün census sayısı ve aday kontrolü başlangıç değerinden düşülür. Eski açlık kayıtları okunabilir fakat artık yaşam kontrolü yapmaz.
+
+**Yeni model 7 gün gerçek Godot kanıtı:** [49014339498](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/49014339498/job/150760795165) `7f6ab73` ve [49014423955](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/49014423955/job/150761065897) `a30fe13` aynı sonuç: geyik 2→2 (1 doğum, 1 av ölümü), Kabuk 5→4 (1 av ölümü), İz Avcısı 1→1 (0 ölüm), 14 saldırı denemesi/8 isabet, 5 gerçek porsiyon tüketildi. 7 gün/201600 gerçek fizik adımı, 7 census ve yalnız 35 yasal site denemesi toplamı; 0 save/kapasite/bütçe invariant hatası, yaklaşık 64 s CI wall. Bu mobil FPS ölçümü değil. İlk genel CI'da bağımlılık indirme bağlantısı koptu; sonraki testte iki Variant tip çıkarımı hatası açıkça tiplenerek `c2e716a` düzeltildi. [Regresyon](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/49014666124) ve normal/yoğun 65 günlük koşuların son sonucu açık. Kanonik görev rev39 okundu, tam DirectSync snapshot yok; Beyin yazılmadı.
 
 ## 5. Bölgesel simülasyon
 
