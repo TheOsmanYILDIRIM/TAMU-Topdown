@@ -911,6 +911,15 @@ func advance_traversal(world: Node,a: Dictionary,id: String,species: String,dt: 
 	m["speed"]=move_toward(float(m["speed"]),cruise,accel*dt)
 	var next := before.move_toward(target,float(m["speed"])*dt)
 	var point := Vector3(next.x,body.position.y,next.y)
+	# The player may enter a reserved corridor; player pathfinding is not
+	# blocked by mob reservations. Stop before a newly occupied next cell.
+	var old_cell := C.S.nav_at(body.position); var next_cell := C.S.nav_at(point)
+	var radius := int(C.movement_profile(species)["radius"])
+	if next_cell!=old_cell and within_cells(next_cell,world.player_cell,radius) and not within_cells(old_cell,world.player_cell,radius):
+		m["speed"]=0.0
+		if a.has("speed"): a["speed"]=0.0
+		if a.has("velocity"): a["velocity"]=0.0
+		return true
 	point.y=m["ground"].floor_at(point)
 	body.position=point
 	m["moving"]=true

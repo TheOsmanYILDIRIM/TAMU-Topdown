@@ -314,6 +314,16 @@ func choose_neighbor(id: String,a: Dictionary,player_at: Vector3,mode: String) -
 		var wanted := atan2(float(d.x),float(d.y))
 		value-=absf(angle_difference(float(a["yaw"]),wanted))*0.26
 		if mode=="retreat":
+			# Check every committed centre, not only the distant endpoint.
+			if macro!=p:
+				var prior := danger(origin,player_at); var safe := true
+				var span := runtime.traversal_span(world,p,d,mob_species())
+				for cell: Vector2i in span["route"]:
+					if cell==p: continue
+					var risk := danger(world.center(cell),player_at)
+					if risk>=prior-0.0001: safe=false; break
+					prior=risk
+				if not safe: continue
 			# Never plan a fleeing edge toward the remembered danger.
 			if danger(pos,player_at)>=danger(origin,player_at)-0.0001: continue
 			value-=danger(pos,player_at)*8.0

@@ -2,6 +2,10 @@ extends SceneTree
 const R = preload("res://voxel3d/mob_runtime.gd")
 const C = preload("res://voxel3d/mob_config.gd")
 const Step = preload("res://voxel3d/mob_step.gd")
+const World = preload("res://voxel3d/world.gd")
+const DeerProvider = preload("res://voxel3d/woodland_deer_population.gd")
+const KabukProvider = preload("res://voxel3d/kabuk_sirti_population.gd")
+const Hunting = preload("res://voxel3d/hunting.gd")
 const DT := 1.0/60.0
 var failures := 0
 class FixtureWorld extends Node:
@@ -45,6 +49,17 @@ class FixtureWorld extends Node:
 	func flat_patch(_p: Vector2i) -> bool:
 		flat_calls+=1
 		return allowed
+# Actual provider/renderer integration on deterministic World geometry.
+# Inherits real World center/cell/surface/motion/edit/placement behavior.
+class StepWorld extends World:
+	var riser_cell := 2
+	func voxel_height(p: Vector2i) -> int:
+		return 9 if C.S.nav_from_voxel(p).x>=riser_cell else 8
+	func wet_voxel(_p: Vector2i) -> bool:
+		return false
+	func can_travel(p: Vector2i,q: Vector2i) -> bool:
+		return inside(p) and inside(q) and not occupied.has(q) and maxi(absi(p.x-q.x),absi(p.y-q.y))==1 and absi(height_at(p)-height_at(q))<=1
+
 func check(ok: bool,label: String) -> void:
 	if ok: print("PASS: "+label)
 	else: failures+=1; push_error("FAIL: "+label)
@@ -52,6 +67,82 @@ func _initialize() -> void: call_deferred("run")
 func actor(at: Vector3,cell: Vector2i) -> Dictionary:
 	var body := Node3D.new(); root.add_child(body); body.position=at; body.set_meta("cell",cell)
 	return {"body":body,"health":100.0,"cell":cell,"target":cell,"state":"idle","route":[]}
+func exercise_provider(species: String) -> void:
+	var w := StepWorld.new(); root.add_child(w)
+	w.objects_root=Node3D.new(); w.add_child(w.objects_root)
+	w.player_cell=Vector2i(-9,0)
+	var coordinator := R.new()
+	var mp := C.movement_profile(species)
+	var lead := int(mp["step_lead"])
+	w.riser_cell=lead
+	var start := Vector2i.ZERO; var end := Vector2i(lead*2-1,0)
+	var id := C.initial_id(species,0)
+	var provider: Variant
+	var a: Dictionary={}
+	if species=="core:iz_avcisi":
+		provider=Hunting.new(); w.add_child(provider)
+		provider.world=w; provider.runtime=coordinator
+		check(provider.spawn_c05({},Vector2i(-10,0),0,{"cell":[0,0],"health":C.C05_HEALTH,"satiety":0.0}),"live hunter spawned on deterministic world")
+		if not provider.hunters.has(id): w.free(); return
+		a=provider.hunters[id]
+		coordinator.register_source(provider.hunters,"hunter","hunter")
+	else:
+		provider=DeerProvider.new() if species=="core:woodland_deer" else KabukProvider.new()
+		w.add_child(provider); provider.world=w; provider.runtime=coordinator; provider.removed={}
+		provider.spawn(id,start)
+		check(provider.animals.has(id),"actual provider spawned "+species)
+		if not provider.animals.has(id): w.free(); return
+		a=provider.animals[id]
+		coordinator.register_source(provider.animals,"herbivore","prey")
+	var body: Node3D=a["body"]
+	for descending: bool in [false,true]:
+		var target := start if descending else end
+		var direction := Vector2i.LEFT if descending else Vector2i.RIGHT
+		var yaw := -PI*0.5 if descending else PI*0.5
+		a["visual"].heading=yaw
+		if a.has("yaw"): a["yaw"]=yaw; a["previous_yaw"]=yaw
+		var focus := w.center(a["cell"]-direction*4)
+		w.player_cell=w.cell_at(focus)
+		coordinator.begin_step(0.0,body.position)
+		if species=="core:iz_avcisi":
+			a["goal"]=target; a["mode"]="chase"; a["edge"]=a["cell"]
+			a["next_edge_at"]=0.0
+			check(provider.c05_choose_edge(a)==target,"actual hunter planner selects ledge "+str(descending))
+		elif species=="core:woodland_deer":
+			provider.change(a,"flee","run")
+			a["target"]=provider.choose_neighbor(id,a,"flee",focus)
+			check(a["target"]==target,"actual deer planner selects ledge "+str(descending))
+		else:
+			provider.change(a,"retreat","charge")
+			provider.alarm_time=7.0; provider.threats={"player":focus}
+			var chosen: Vector2i=provider.choose_neighbor(id,a,focus,"retreat")
+			# Farther than 8 m is already safe; use a nearby rear threat for
+			# the actual defensive planning policy.
+			if chosen!=target:
+				focus=w.center(a["cell"]-direction*3); w.player_cell=w.cell_at(focus)
+				provider.threats={"player":focus}
+				chosen=provider.choose_neighbor(id,a,focus,"retreat")
+			check(chosen==target,"actual armored planner selects ledge "+str(descending))
+			provider.plan_segment(id,a,chosen,focus)
+		var drew := false; var checked_edit := false
+		for frame: int in range(500):
+			coordinator.begin_step(DT,body.position); coordinator.granted.clear()
+			if species=="core:iz_avcisi": provider.c05_move(a,DT)
+			elif species=="core:woodland_deer": provider.tick(DT,focus)
+			else: provider.tick(DT,focus)
+			if a.has("terrain_motion") and not checked_edit:
+				var reserved_cell: Vector2i=a["terrain_motion"]["span"]["route"][lead]
+				check(not w.edit(reserved_cell,1) and not w.placement_ok(reserved_cell,"campfire"),"real world rejects editing/building reserved riser "+species)
+				checked_edit=true
+			if frame%3==0:
+				coordinator.begin_render(DT*3,body.position)
+				if species=="core:iz_avcisi": provider.render_c05_instance(id,a,DT*3,1.0)
+				else: provider.render(DT*3,1.0,false)
+				drew=drew or bool(a.get("terrain_drawn",false))
+			if a["cell"]==target and not a.has("terrain_motion"): break
+		check(checked_edit and drew and a["cell"]==target and body.position.is_equal_approx(w.center(target)) and w.mob_step_reservations.is_empty(),"actual provider movement, renderer and exact landing "+species+" down="+str(descending))
+	w.free()
+
 func run() -> void:
 	# New land creature admission: both directions must exist on its actual
 	# visual implementation. Legacy placeholder is the only existing exception.
@@ -365,6 +456,9 @@ func run() -> void:
 	check(view.drawn("front") and not view.drawn("back") and view.frustum_rejected==1,"real camera frustum rejects off-camera mob with conservative margin")
 	for member: Dictionary in framed.values(): member["body"].queue_free()
 	camera.queue_free()
+	# Native providers must actually select, reserve, move and render the
+	# approved terrain motion. This is not just a helper-only unit test.
+	for species: String in ["core:woodland_deer","core:kabuk_sirti","core:iz_avcisi"]: exercise_provider(species)
 	# Integration: the main scene must have the same coordinator for all providers.
 	var game: Node3D=load("res://voxel3d/main.tscn").instantiate(); root.add_child(game)
 	game.set_process(false); game.set_physics_process(false)

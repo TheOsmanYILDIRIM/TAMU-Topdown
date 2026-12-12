@@ -592,9 +592,16 @@ func c05_choose_edge(a: Dictionary) -> Vector2i:
 		# Four bounded neighbor checks per completed edge, no A*/HPA requests.
 		a["edge_checks"]=int(a["edge_checks"])+1
 		var macro := runtime.traversal_option(world,cell,d,"core:iz_avcisi",id) if runtime!=null and runtime.initialized else cell
-		if macro!=cell and macro.distance_squared_to(goal)<q.distance_squared_to(goal): q=macro
-		elif not c05_open(q,body) or not Runtime.terrain_edge(world,cell,q,"core:iz_avcisi",runtime if runtime!=null and runtime.initialized else null): continue
-		var score := float(q.distance_squared_to(goal))+(1.5 if q==a["last_cell"] else 0.0)+absf(angle_difference(float(a["yaw"]),atan2(float(d.x),float(d.y))))*0.3
+		var route_distance := float(q.distance_squared_to(goal))
+		if macro!=cell:
+			var projection := (goal-cell).dot(d)
+			if projection>=int(C.movement_profile("core:iz_avcisi")["step_lead"]):
+				var along := clampi(projection,1,(macro-cell).dot(d))
+				var nearest := cell+d*along
+				var approach := float(nearest.distance_squared_to(goal))
+				if approach<route_distance: q=macro; route_distance=approach
+		if q!=macro and (not c05_open(q,body) or not Runtime.terrain_edge(world,cell,q,"core:iz_avcisi",runtime if runtime!=null and runtime.initialized else null)): continue
+		var score := route_distance+(1.5 if q==a["last_cell"] else 0.0)+absf(angle_difference(float(a["yaw"]),atan2(float(d.x),float(d.y))))*0.3
 		if score<best: best=score; result=q
 	# Local four-neighbour choices remain the default. Only repeated failure
 	# to get closer unlocks one globally budgeted async detour.
