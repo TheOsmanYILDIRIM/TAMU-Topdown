@@ -47,10 +47,15 @@ func mob_species() -> String:
 func mob_group() -> String:
 	return C.group_id(mob_species(),group_index)
 
-func setup(target: World,consumed: Dictionary,protected: Vector2i,seed_value: int,group: int=0) -> void:
+func setup(target: World,consumed: Dictionary,protected: Vector2i,seed_value: int,group: int=0,saved: Variant=null) -> void:
 	group_index=group
 	if mob_group().is_empty(): return
 	world=target; removed=consumed; rng.seed=seed_value
+	if saved is Dictionary:
+		for id: String in saved.keys():
+			if C.instance_group(id)!=mob_group(): continue
+			if restore_live(id,saved[id]): saved.erase(id)
+		return
 	var id := C.group_member_id(mob_species(),group_index,0)
 	var best := Vector2i(999,999); var best_score := -INF
 	# Prefer nearby vegetation and water, but don't put the two-metre body
@@ -153,6 +158,28 @@ func spawn(id: String,p: Vector2i) -> void:
 	var plates := PackedFloat32Array(); plates.resize(14); plates.fill(PLATE_HEALTH)
 	world.objects[id]=body
 	animals[id]={"body":body,"visual":visual,"pick":pick,"previous":body.position,"render_position":body.position,"yaw":yaw,"previous_yaw":yaw,"render_yaw":yaw,"velocity":0.0,"route":[],"cell":p,"target":p,"health":max_health,"age":age,"plates":plates,"state":"idle","clip":"idle","time":0.0,"decision":0.0,"speed":0.0,"death_alternative":rng.randi_range(1,2),"hit_cooldown":0.0}
+
+func restore_live(id: String,record: Dictionary) -> bool:
+	herd_home=C.cell_value(record["home"])
+	var p := C.cell_value(record["cell"])
+	if not site_ok(p,id): return false
+	spawn(id,p)
+	if not animals.has(id): return false
+	var a: Dictionary=animals[id]
+	a["health"]=float(record["health"])
+	var plates := PackedFloat32Array(record["plates"])
+	a["plates"]=plates
+	var visual: Visual=a["visual"]
+	for index: int in range(plates.size()):
+		if plates[index]<=0.0: visual.detach_plate(index)
+	return true
+
+func save_live_records() -> Dictionary:
+	var result: Dictionary={}
+	for id: String in animals:
+		var record := C.capture_actor(id,animals[id],"surface",herd_home)
+		if not record.is_empty(): result[id]=record
+	return result
 
 func change(a: Dictionary,state: String,clip: String) -> void:
 	if a["state"]!=state: a["time"]=0.0

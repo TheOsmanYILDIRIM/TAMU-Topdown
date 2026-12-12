@@ -42,6 +42,17 @@ func run() -> void:
 	check(C.group_member_id("core:kabuk_sirti",1,0)=="surface:kabuk_sirti:5" and C.instance_group("surface:kabuk_sirti:6")=="surface:kabuk_sirti:herd:1","stable group and member mapping")
 	check(C.group_member_id("core:woodland_deer",2,0).is_empty() and C.group_member_id("core:woodland_deer",1,2).is_empty(),"group and member bounds")
 	check(C.configured_corpse_limit("surface:kabuk_sirti:5","surface",{})==0 and C.configured_corpse_limit("surface:kabuk_sirti:5","surface",{"core:kabuk_sirti":10})==3,"extra herd corpse requires configured group")
+	var live_id := "surface:iz_avcisi:0"
+	var live_record := C.capture_actor(live_id,{"cell":Vector2i(4,5),"health":63.0,"sated_until":12.0},"surface",Vector2i.ZERO,5.0)
+	var live_state := {"version":1,"actors":{live_id:live_record}}
+	check(C.valid_mob_state(live_state,"surface",{},{}),"versioned live mob save valid")
+	check(live_record["cell"]==[4,5] and live_record["satiety"]==7.0,"safe cell and remaining satiety encoded")
+	check(not C.valid_mob_state(live_state,"surface",{},{live_id:true}) and not C.valid_mob_state(live_state,"cave",{},{}),"dead or wrong-region live record rejected")
+	var invalid_state: Dictionary=live_state.duplicate(true)
+	invalid_state["actors"][live_id]["health"]=99.0
+	check(not C.valid_mob_state(invalid_state,"surface",{},{}),"live health over species maximum rejected")
+	invalid_state=live_state.duplicate(true); invalid_state["actors"][live_id]["cell"]=[4.5,5]
+	check(not C.valid_mob_state(invalid_state,"surface",{},{}),"fractional saved cell rejected")
 	var registry := R.new()
 	var members := {"surface:woodland_deer:0":actor(Vector3.ZERO,Vector2i.ZERO),"surface:woodland_deer:1":actor(Vector3.ONE,Vector2i.ONE)}
 	registry.register_source(members,"herbivore","prey",true,Callable(),Callable(),Callable(),Callable(),"core:woodland_deer")

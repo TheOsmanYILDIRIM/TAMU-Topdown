@@ -1,4 +1,5 @@
 extends RefCounted
+const S = preload("res://voxel3d/scale.gd")
 ## Single mobile tuning source. Metres, seconds, HP; animation geometry is separate.
 const DECISIONS_PER_TICK := 4
 const PATH_REQUESTS_PER_TICK := 1
@@ -109,10 +110,10 @@ const PRIORITY_STATES := ["alert","flee","retreat","defend","hit","chase","inter
 # lifespan, breeding, biome or population-growth data. Initial slots are not
 # ecological carrying capacities. Preserve existing V3/V4 save IDs.
 const SPECIES := {
-	"core:woodland_deer": {"key":"woodland_deer","region":"surface","initial_slots":DEER_COUNT,"slot_limit":DEER_COUNT*2,"group_size":DEER_COUNT,"corpse_portions":2,"profile":"herbivore","category":"prey","health":DEER_HEALTH,"policy":"core:herd_herbivore"},
-	"core:kabuk_sirti": {"key":"kabuk_sirti","region":"surface","initial_slots":KABUK_COUNT,"slot_limit":KABUK_COUNT*2,"group_size":KABUK_COUNT,"corpse_portions":3,"profile":"herbivore","category":"prey","health":KABUK_HEALTH,"policy":"core:defensive_herbivore"},
-	"core:iz_avcisi": {"key":"iz_avcisi","region":"surface","initial_slots":1,"slot_limit":2,"corpse_portions":2,"profile":"hunter","category":"hunter","health":C05_HEALTH},
-	"core:legacy_enemy": {"key":"enemy","region":"","initial_slots":1,"corpse_portions":0,"profile":"enemy","category":"enemy","health":ENEMY_HEALTH}
+	"core:woodland_deer": {"key":"woodland_deer","region":"surface","initial_slots":DEER_COUNT,"slot_limit":DEER_COUNT*2,"group_size":DEER_COUNT,"corpse_portions":2,"profile":"herbivore","category":"prey","health":DEER_HEALTH,"save_profile":"grazer","policy":"core:herd_herbivore"},
+	"core:kabuk_sirti": {"key":"kabuk_sirti","region":"surface","initial_slots":KABUK_COUNT,"slot_limit":KABUK_COUNT*2,"group_size":KABUK_COUNT,"corpse_portions":3,"profile":"herbivore","category":"prey","health":KABUK_HEALTH,"save_profile":"armored","policy":"core:defensive_herbivore"},
+	"core:iz_avcisi": {"key":"iz_avcisi","region":"surface","initial_slots":1,"slot_limit":2,"corpse_portions":2,"profile":"hunter","category":"hunter","health":C05_HEALTH,"save_profile":"hunter"},
+	"core:legacy_enemy": {"key":"enemy","region":"","initial_slots":1,"corpse_portions":0,"profile":"enemy","category":"enemy","health":ENEMY_HEALTH,"save_profile":"legacy"}
 }
 
 static func initial_id(species: String,slot: int,region: String="surface") -> String:
@@ -202,3 +203,80 @@ static func configured_groups(species: String,counts: Dictionary) -> int:
 	var entry: Dictionary=SPECIES.get(species,{})
 	if not entry.has("group_size"): return 0
 	return floori(float(configured_slots(species,counts))/float(entry["group_size"]))
+
+# Optional V4 snapshot. The reached navigation cell is the safe restart point;
+# route interpolation, pending hits and animation are transient and rebuilt.
+static func cell_data(p: Vector2i) -> Array:
+	return [p.x,p.y]
+
+static func cell_value(data: Array) -> Vector2i:
+	return Vector2i(int(data[0]),int(data[1]))
+
+static func finite_between(value: Variant,low: float,high: float) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and float(value)>=low and float(value)<=high
+
+static func valid_saved_cell(data: Variant) -> bool:
+	if not data is Array or data.size()!=2: return false
+	for value: Variant in data:
+		if not finite_between(value,-S.NAV_HALF,S.NAV_HALF-1) or floorf(float(value))!=float(value): return false
+	return true
+
+static func valid_live_id(id: String,region: String,counts: Dictionary) -> bool:
+	var species := instance_species(id,region)
+	if species.is_empty(): return false
+	if species=="core:legacy_enemy": return true
+	return int(id.get_slice(":",2))<configured_slots(species,counts)
+
+static func capture_actor(id: String,a: Dictionary,region: String,shared_home: Vector2i=Vector2i.ZERO,elapsed: float=0.0) -> Dictionary:
+	var species := instance_species(id,region)
+	if species.is_empty() or float(a.get("health",0.0))<=0.0 or not a.get("cell") is Vector2i: return {}
+	var entry: Dictionary=SPECIES[species]
+	var result := {"cell":cell_data(a["cell"]),"health":float(a["health"])}
+	match entry["save_profile"]:
+		"grazer":
+			result.merge({"home":cell_data(a["home"]),"hunger":float(a["hunger"]),"thirst":float(a["thirst"]),"energy":float(a["energy"])})
+		"armored":
+			result.merge({"home":cell_data(shared_home),"age":str(a["age"]),"plates":Array(a["plates"])})
+		"hunter":
+			result["satiety"]=clampf(float(a.get("sated_until",0.0))-elapsed,0.0,HUNT_MEAL)
+	return result
+
+static func valid_live_record(id: String,record: Variant,region: String,counts: Dictionary) -> bool:
+	if not valid_live_id(id,region,counts) or not record is Dictionary or not valid_saved_cell(record.get("cell")): return false
+	var species := instance_species(id,region)
+	var entry: Dictionary=SPECIES[species]
+	var maximum := float(entry["health"])
+	match entry["save_profile"]:
+		"grazer":
+			if record.size()!=6 or not valid_saved_cell(record.get("home")): return false
+			for key: String in ["hunger","thirst","energy"]:
+				if not finite_between(record.get(key),0.0,1.0): return false
+		"armored":
+			if record.size()!=5 or not valid_saved_cell(record.get("home")): return false
+			var age: String=KABUK_AGES[posmod(int(id.get_slice(":",2)),KABUK_AGES.size())]
+			if record.get("age")!=age: return false
+			maximum*=float(KABUK_AGE_HEALTH[age])
+			var plates: Variant=record.get("plates")
+			if not plates is Array or plates.size()!=14: return false
+			for value: Variant in plates:
+				if not finite_between(value,0.0,KABUK_PLATE_HEALTH): return false
+		"hunter":
+			if record.size()!=3 or not finite_between(record.get("satiety"),0.0,HUNT_MEAL): return false
+		"legacy":
+			if record.size()!=2 or not finite_between(record.get("health"),1.0,maximum) or floorf(float(record["health"]))!=float(record["health"]): return false
+		_: return false
+	return finite_between(record.get("health"),0.0,maximum) and float(record["health"])>0.0
+
+static func valid_mob_state(value: Variant,region: String,counts: Dictionary,removed: Dictionary) -> bool:
+	if not value is Dictionary or value.size()!=2 or value.get("version")!=1 or not value.get("actors") is Dictionary: return false
+	var actors: Dictionary=value["actors"]
+	if actors.size()>configured_corpse_capacity(region,counts)+1: return false
+	var homes: Dictionary={}
+	for id: Variant in actors:
+		if not id is String or removed.has(id) or not valid_live_record(id,actors[id],region,counts): return false
+		if instance_species(id,region)=="core:kabuk_sirti":
+			var group := instance_group(id,region)
+			var home: Array=actors[id]["home"]
+			if homes.has(group) and homes[group]!=home: return false
+			homes[group]=home
+	return true

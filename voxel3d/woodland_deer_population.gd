@@ -23,10 +23,15 @@ func mob_species() -> String:
 func mob_group() -> String:
 	return C.group_id(mob_species(),group_index)
 
-func setup(target: World,consumed: Dictionary,protected: Vector2i,seed_value: int,group: int=0) -> void:
+func setup(target: World,consumed: Dictionary,protected: Vector2i,seed_value: int,group: int=0,saved: Variant=null) -> void:
 	group_index=group
 	if mob_group().is_empty(): return
 	world=target; removed=consumed; rng.seed=seed_value
+	if saved is Dictionary:
+		for id: String in saved.keys():
+			if C.instance_group(id)!=mob_group(): continue
+			if restore_live(id,saved[id]): saved.erase(id)
+		return
 	var candidates: Array[Vector2i] = []
 	for radius: int in range(2,13):
 		for z: int in range(-radius,radius+1):
@@ -82,6 +87,26 @@ func spawn(id: String,p: Vector2i) -> void:
 	visual.reset_motion(body.position,Callable(world,"surface_y_at"))
 	world.objects[id]=body
 	animals[id]={"body":body,"visual":visual,"pick":pick,"previous":body.position,"cell":p,"target":p,"home":p,"health":definition.max_health,"hunger":rng.randf_range(0.28,0.65),"thirst":rng.randf_range(0.15,0.48),"energy":1.0,"state":"idle","clip":"idle","time":0.0,"threat_memory":0.0,"decision":0.0,"threat_at":Vector3.ZERO,"speed":0.0}
+
+# Restore only a valid, unoccupied cell. Failed materialization remains in
+# the region snapshot, with the original ID and health, for the next load.
+func restore_live(id: String,record: Dictionary) -> bool:
+	var p := C.cell_value(record["cell"])
+	if not site_ok(p,id) or not flat(p): return false
+	spawn(id,p)
+	if not animals.has(id): return false
+	var a: Dictionary=animals[id]
+	a["health"]=float(record["health"])
+	a["home"]=C.cell_value(record["home"])
+	for key: String in ["hunger","thirst","energy"]: a[key]=float(record[key])
+	return true
+
+func save_live_records() -> Dictionary:
+	var result: Dictionary={}
+	for id: String in animals:
+		var record := C.capture_actor(id,animals[id],"surface")
+		if not record.is_empty(): result[id]=record
+	return result
 
 func change(a: Dictionary,state: String,clip: String) -> void:
 	if a["state"]!=state: a["time"]=0.0

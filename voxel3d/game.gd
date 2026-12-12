@@ -31,6 +31,9 @@ var world: World
 var wildlife: WoodlandDeerPopulation
 var armored_wildlife: KabukSirtiPopulation
 var prey_groups: Array[Node] = []
+# Serialized records awaiting a legal materialization site; no Node, AI or
+# second live health authority. Retry only on an explicit region rebuild.
+var dormant_mobs: Dictionary = {}
 var hunting: Hunting
 # V3 remains an explicit regression mode only; new games use isolated V4 saves.
 var legacy_generation := false
@@ -173,7 +176,9 @@ func _prepare_tree_impostors() -> void:
 func state() -> Dictionary:
 	return regions[region]
 
-func switch_region(next: String, spawn: Vector2i) -> void:
+func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true) -> void:
+	if preserve_population and ready_world and not legacy_generation:
+		state()["mob_state"]=capture_mob_state()
 	ready_world = false
 	player_path_token=-1
 	player_targets.clear()
@@ -199,6 +204,8 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	if is_instance_valid(world):
 		world.free()
 	region = next
+	dormant_mobs=state().get("mob_state",{}).get("actors",{}).duplicate(true) if not legacy_generation else {}
+	var saved_actors: Variant=dormant_mobs if not legacy_generation and state().has("mob_state") else null
 	world = World.new()
 	add_child(world)
 	world.setup(SEED + (71 if next == "cave" else 0), next == "cave", state()["edits"], legacy_generation)
@@ -281,15 +288,16 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 		spawn = Vector2i.ZERO
 	player.position = world.center(spawn)
 	world.player_cell = spawn
+	if saved_actors is Dictionary: restore_saved_enemy()
 	if next=="surface" and not legacy_generation:
 		wildlife=WoodlandDeerPopulation.new()
 		wildlife.name="WoodlandDeerPopulation"
 		world.add_child(wildlife)
-		wildlife.setup(world,state()["removed"],spawn,SEED+202)
+		wildlife.setup(world,state()["removed"],spawn,SEED+202,0,saved_actors)
 		armored_wildlife=KabukSirtiPopulation.new()
 		armored_wildlife.name="KabukSirtiPopulation"
 		world.add_child(armored_wildlife)
-		armored_wildlife.setup(world,state()["removed"],spawn,SEED+203)
+		armored_wildlife.setup(world,state()["removed"],spawn,SEED+203,0,saved_actors)
 		prey_groups.assign([wildlife,armored_wildlife])
 		var counts: Dictionary=state().get("mob_counts",{})
 		var extra_anchor := spawn+Vector2i(22 if spawn.x<0 else -22,0)
@@ -297,13 +305,13 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 			var group := WoodlandDeerPopulation.new()
 			group.name="WoodlandDeerPopulation_%d"%index
 			world.add_child(group)
-			group.setup(world,state()["removed"],extra_anchor,SEED+202+index*1009,index)
+			group.setup(world,state()["removed"],extra_anchor,SEED+202+index*1009,index,saved_actors)
 			prey_groups.append(group)
 		for index: int in range(1,MobConfig.configured_groups("core:kabuk_sirti",counts)):
 			var group := KabukSirtiPopulation.new()
 			group.name="KabukSirtiPopulation_%d"%index
 			world.add_child(group)
-			group.setup(world,state()["removed"],extra_anchor,SEED+203+index*1009,index)
+			group.setup(world,state()["removed"],extra_anchor,SEED+203+index*1009,index,saved_actors)
 			prey_groups.append(group)
 		hunting=Hunting.new(); hunting.name="Hunting"; world.add_child(hunting)
 		if not state().has("carcasses"): state()["carcasses"]={}
@@ -311,7 +319,11 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 		for i: int in range(2,prey_groups.size()): hunt_groups.append(prey_groups[i])
 		hunting.setup(world,hunt_groups,state()["carcasses"])
 		for slot: int in range(MobConfig.configured_slots("core:iz_avcisi",state().get("mob_counts",{}))):
-			hunting.spawn_c05(state()["removed"],spawn,slot)
+			var id := MobConfig.instance_id("core:iz_avcisi",slot)
+			if saved_actors is Dictionary:
+				if not saved_actors.has(id) and not hunting.carcasses.has(id): continue
+				if hunting.spawn_c05(state()["removed"],spawn,slot,saved_actors.get(id,{})): dormant_mobs.erase(id)
+			else: hunting.spawn_c05(state()["removed"],spawn,slot)
 	setup_mob_runtime()
 	world.rebuild_navigation()
 	world.rebuild_decor()
@@ -353,11 +365,25 @@ func populate() -> void:
 	enemy_hp = MobConfig.ENEMY_HEALTH
 	enemy_mode = "roam"
 	enemy_timer = 0.0
-	if not state()["removed"].has(enemy_id) and world.passable(Vector2i(4,3)):
+	if (legacy_generation or not state().has("mob_state")) and not state()["removed"].has(enemy_id) and world.passable(Vector2i(4,3)):
 		enemy = world.spawn_object(enemy_id, "enemy", Vector2i(4,3), false)
 		enemy_visual = enemy.get_node("EnemyVisual") as Node3D
 		enemy_nav_cell = world.cell_at(enemy.position)
 		enemy_target_cell = enemy_nav_cell
+
+func restore_saved_enemy() -> void:
+	var id := MobConfig.initial_id("core:legacy_enemy",0,region)
+	if not dormant_mobs.has(id): return
+	var record: Dictionary=dormant_mobs[id]
+	var p := MobConfig.cell_value(record["cell"])
+	if not world.passable(p) or world.reserved.has(p) or p==world.player_cell: return
+	for object: Node3D in world.objects.values():
+		if is_instance_valid(object) and object.get_meta("cell",Vector2i(999,999))==p: return
+	enemy=world.spawn_object(id,"enemy",p,false)
+	enemy_hp=int(record["health"])
+	enemy_visual=enemy.get_node("EnemyVisual") as Node3D
+	enemy_nav_cell=p; enemy_target_cell=p
+	dormant_mobs.erase(id)
 
 # Four independent persistent slots, generated after existing resources/buildings.
 # A harvested slot never respawns; no standing-tree IDs or save schema change.
@@ -1396,9 +1422,23 @@ func refresh() -> void:
 		select_marker.visible = is_instance_valid(node) and placement.is_empty()
 		if select_marker.visible: select_marker.position = world.interaction_position(node,player.position)+Vector3(0,0.08,0)
 
+func capture_mob_state() -> Dictionary:
+	var actors := dormant_mobs.duplicate(true)
+	for provider: Node in prey_groups:
+		if is_instance_valid(provider): actors.merge(provider.save_live_records(),true)
+	if is_instance_valid(hunting): actors.merge(hunting.save_live_records(),true)
+	if is_instance_valid(enemy) and enemy_hp>0:
+		var id := MobConfig.initial_id("core:legacy_enemy",0,region)
+		actors[id]=MobConfig.capture_actor(id,{"cell":enemy_nav_cell,"health":enemy_hp},region)
+	for id: Variant in actors.keys():
+		if state()["removed"].has(id): actors.erase(id)
+	return {"version":1,"actors":actors}
+
 func snapshot() -> Dictionary:
 	var result := {"format":"tamu-voxel-v3" if legacy_generation else "tamu-voxel-v4","seed":SEED,"region":region,"cell":[world.player_cell.x,world.player_cell.y],"return":[surface_return.x,surface_return.y],"regions":regions.duplicate(true),"inventory":inventory.snapshot_all(),"quests":quests.snapshot_all(),"clock":clock.to_save(),"needs":needs.to_save(),"hp":hp,"xp":xp,"points":stat_points,"strength":strength,"serial":serial}
-	if not legacy_generation: result["appearance"]=character_appearance.duplicate(true)
+	if not legacy_generation:
+		result["appearance"]=character_appearance.duplicate(true)
+		result["regions"][region]["mob_state"]=capture_mob_state()
 	return result
 
 func save_game(slot: int = -1) -> Error:
@@ -1431,6 +1471,7 @@ func restore(data: Dictionary) -> Error:
 			return ERR_INVALID_DATA
 		var counts: Variant=record.get("mob_counts",{})
 		if not MobConfig.valid_counts(counts,r): return ERR_INVALID_DATA
+		if record.has("mob_state") and (legacy_generation or not MobConfig.valid_mob_state(record.mob_state,r,counts,record.removed)): return ERR_INVALID_DATA
 		if record.has("carcasses"):
 			if not record.carcasses is Dictionary or record.carcasses.size()>MobConfig.configured_corpse_capacity(r,counts): return ERR_INVALID_DATA
 			for id: Variant in record.carcasses:
@@ -1484,7 +1525,7 @@ func restore(data: Dictionary) -> Error:
 	crafting.craft_finished.connect(func(result: Dictionary):
 		if result.get("ok",false): award_xp(4)
 		message("Üretim: "+String(result.get("status",""))))
-	switch_region(String(data.region),Vector2i(int(data.cell[0]),int(data.cell[1])))
+	switch_region(String(data.region),Vector2i(int(data.cell[0]),int(data.cell[1])),false)
 	death=hp<=0
 	if death: death_visual_time=CharacterVisual.ActionPlayer.duration("death")
 	paused_game=false

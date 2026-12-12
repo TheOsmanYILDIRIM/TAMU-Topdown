@@ -408,7 +408,7 @@ func tick(dt: float,player_at: Vector3,player_health: float) -> float:
 
 # All C05 instances share one bounded local planner and hunting authority.
 # The original slot zero remains the default for older worlds.
-func spawn_c05(removed: Dictionary,protected: Vector2i,slot: int=0) -> bool:
+func spawn_c05(removed: Dictionary,protected: Vector2i,slot: int=0,live_record: Dictionary={}) -> bool:
 	var id := C.instance_id("core:iz_avcisi",slot)
 	if id.is_empty() or hunters.has(id) or world.objects.has(id): return false
 	c05_removed=removed
@@ -418,6 +418,9 @@ func spawn_c05(removed: Dictionary,protected: Vector2i,slot: int=0) -> bool:
 	if carcasses.has(id):
 		var record: Dictionary=carcasses[id]
 		p=Vector2i(int(record["cell"][0]),int(record["cell"][1]))
+	elif not live_record.is_empty():
+		p=C.cell_value(live_record["cell"])
+		if not c05_open(p) or not c05_spawn_clear(p): return false
 	else:
 		var live := prey(); var focus := Vector3.ZERO; var found := false
 		for key: String in live:
@@ -453,7 +456,17 @@ func spawn_c05(removed: Dictionary,protected: Vector2i,slot: int=0) -> bool:
 		a["health"]=0.0; a["mode"]="death"; a["portions"]=int(carcasses[id]["portions"]); a["anim_clip"]="death"; a["anim_until"]=INF
 		body.collision_layer=0; body.set_meta("hunting_dead",true); world.objects.erase(id)
 		visual.clip="death"; visual.time=2.5; visual.event_serial=0; visual.blend=1.0; visual.pose=C05Visual.sample("death",2.5); visual.publish()
+	elif not live_record.is_empty():
+		a["health"]=float(live_record["health"])
+		a["sated_until"]=elapsed+float(live_record["satiety"])
 	return true
+
+func save_live_records() -> Dictionary:
+	var result: Dictionary={}
+	for id: String in hunters:
+		var record := C.capture_actor(id,hunters[id],"surface",Vector2i.ZERO,elapsed)
+		if not record.is_empty(): result[id]=record
+	return result
 
 # Spawn may occur between index rebuilds; check current hunter reservations
 # once at creation, not on each movement edge.

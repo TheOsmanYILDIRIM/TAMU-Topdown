@@ -322,7 +322,19 @@ func verify_v4(scene: PackedScene) -> void:
 	rules2.prepare_water(Rect2(-16,-16,64,64))
 	check(rules.water_at(-7.0,-7.0,sample.x).is_equal_approx(rules2.water_at(-7.0,-7.0,sample.x)),"drainage shared coordinate stable")
 	game.set_character_appearance({"hair":6,"beard":7,"hair_color":2,"beard_color":4})
+	var hunter_id := "surface:iz_avcisi:0"
+	check(game.hunting.hunters.has(hunter_id),"save fixture has actual native predator")
+	if game.hunting.hunters.has(hunter_id):
+		game.hunting.hurt(hunter_id,7.0,game.player.position)
+		game.hunting.hunters[hunter_id]["sated_until"]=game.hunting.elapsed+12.0
 	var saved: Dictionary = game.snapshot()
+	check(saved.regions.surface.has("mob_state"),"V4 includes versioned regional mob state")
+	var live_actors: Dictionary=saved.regions.surface.mob_state.actors
+	check(live_actors.has(hunter_id) and is_equal_approx(float(live_actors.get(hunter_id,{}).get("health",0.0)),78.0),"wounded predator health in snapshot")
+	if live_actors.has(hunter_id):
+		var invalid_mob: Dictionary=saved.duplicate(true)
+		invalid_mob.regions.surface.mob_state.actors[hunter_id]["health"]=999.0
+		check(game.restore(invalid_mob)==ERR_INVALID_DATA and is_equal_approx(float(game.hunting.hunters[hunter_id]["health"]),78.0),"invalid mob save rejected before mutation")
 	check(saved.appearance.hair==6 and saved.appearance.beard==7,"appearance included in V4 save")
 	var invalid_appearance: Dictionary = saved.duplicate(true)
 	invalid_appearance.appearance.hair=99
@@ -376,9 +388,13 @@ func verify_v4(scene: PackedScene) -> void:
 	check(wet and hot,"world-coordinate cave rules generate water and lava basins")
 	print("TAMU_V4_STATS opens=",opens," closed=",closed," ore=",ores," fluid=",fluids," surface_materials=",unique.keys())
 	check(game.restore(saved)==OK,"V4 save roundtrip")
+	var restored_actors: Dictionary=game.snapshot().regions.surface.mob_state.actors
+	check(restored_actors==live_actors,"mob ID, safe cell, health, needs, armor and satiety roundtrip")
+	check(game.hunting.hunters.has(hunter_id),"legal saved predator rematerialized")
 	check(game.character_appearance==saved.appearance and game.player_character.rig.get_node("HairSocket").visible,"appearance restored on rebuilt player")
 	var old_save: Dictionary=saved.duplicate(true)
 	old_save.erase("appearance")
+	for r: String in ["surface","cave"]: old_save.regions[r].erase("mob_state")
 	check(game.restore(old_save)==OK and game.character_appearance.hair==1 and game.character_appearance.beard==0,"old V4 save gets default appearance")
 	# Directional events, idle render and water classification in actual world.
 	game.player_character.reset_motion(game.player.position,Callable(game.world,"surface_y_at"))
