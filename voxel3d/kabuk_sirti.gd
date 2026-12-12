@@ -20,7 +20,7 @@ var heading := 0.0
 var death_time := 0.0
 var dead := false
 const TERRAIN_CLIPS := ["step_up","step_down"]
-const TERRAIN_HALF_SPAN := 0.85
+const TERRAIN_HALF_SPAN := 1.15
 
 # Root is the lower tread reference while this authored clip is active.
 # One texture sample pair per vertex, just like the existing walk clip.
@@ -73,7 +73,7 @@ static func load_source() -> bool:
 	var arrays := []; arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX]=pos; arrays[Mesh.ARRAY_NORMAL]=normals; arrays[Mesh.ARRAY_COLOR]=colors; arrays[Mesh.ARRAY_TEX_UV]=uv; arrays[Mesh.ARRAY_TEX_UV2]=ids; arrays[Mesh.ARRAY_INDEX]=triangles
 	shared_mesh=ArrayMesh.new(); shared_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-	shared_mesh.custom_aabb=AABB(Vector3(-1.5,-0.05,-1.5),Vector3(3,1.5,3))
+	shared_mesh.custom_aabb=AABB(Vector3(-1.5,-0.05,-1.5),Vector3(3,1.85,3))
 	return true
 
 func _ready() -> void:

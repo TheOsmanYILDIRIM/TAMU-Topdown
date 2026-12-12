@@ -115,7 +115,7 @@ func run() -> void:
 			if not profile.prepare(Vector3.ZERO,direction,base,changes,speed,front,rear,not slow): quit(1); return
 			var floor_fn := Callable(profile,"floor_at")
 			var clip_name := "step_down" if descending else "step_up"
-			var span := 0.70 if species==0 else (1.0 if species==1 else 0.85)
+			var span := 0.70 if species==0 else (1.0 if species==1 else 1.15)
 			var count := ceili(2.0*span/speed/DT)+1
 			label.text=name+" | "+clip_name+" | %.2f m/s"%speed
 			var worst := 0.0; var reach := 0.0; var distance := 0.0

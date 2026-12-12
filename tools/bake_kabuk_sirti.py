@@ -48,7 +48,7 @@ def bake(root,out):
   # Dedicated single-riser choreography. Each foot has its own planted
   # endpoint, lifts before the vertical face and lands after clearing it.
   # All arithmetic here is OFFLINE; runtime samples the existing GPU atlas.
-  step_span=.85; step_speed=.8; step_duration=2*step_span/step_speed
+  step_span=1.15; step_speed=.8; step_duration=2*step_span/step_speed
   step_stride=.30
   feet=[]
   for ids,mask in zip(leg_faces,sole_masks):
@@ -83,9 +83,30 @@ def bake(root,out):
     src=v[ids];delta=np.array([0,c[1],c[0]-progress-sole[2]])
     # The original continuous leg surface is deformed from the sole to
     # its own torso attachment. No separation at upper/lower seam.
-    w=A.smooth(src[:,:,1]/.35)[...,None]
+    w=A.smooth((src[:,:,1]-.20)/.20)[...,None]
     q[ids]=(src+delta)*(1-w)+body[ids]*w
+   # A descending tail trails the hind feet. Keep its tip off the upper
+   # tread until the complete silhouette has cleared the edge.
+   if down:
+    tail_ids=np.flatnonzero(np.char.startswith(A.OWNER,'tail') | (A.OWNER=='armor_tail'))
+    q[tail_ids,:,1]+=.06*A.smooth((-v[tail_ids,:,2]-.64)/.25)*A.smooth((progress-.15)/.35)*A.smooth((1.2-progress)/.15)
    return q/.05,[{"stance":c[3]} for c in contacts],step_speed
+  # Source mesh verification, including shin and tail vertices (not only
+  # sole points). This work is strictly offline and uses the approved mesh.
+  terrain_pen=0.; terrain_edge_ratio=[10.,0.]
+  for down in [False,True]:
+   for t in np.linspace(0,step_duration,481):
+    q=step_pose(t,down)[0]*.05
+    p=-step_span+step_speed*t
+    floor=np.where((q[:,:,2]+p<0) if down else (q[:,:,2]+p>=0),.2,0.)
+    terrain_pen=max(terrain_pen,float(np.max(floor-q[:,:,1])))
+    for ids in leg_faces:
+     original=np.linalg.norm(A.V[ids]*.05-np.roll(A.V[ids]*.05,1,axis=1),axis=-1)
+     current=np.linalg.norm(q[ids]-np.roll(q[ids],1,axis=1),axis=-1)
+     ratio=current[original>1.e-8]/original[original>1.e-8]
+     terrain_edge_ratio=[min(terrain_edge_ratio[0],float(ratio.min())),max(terrain_edge_ratio[1],float(ratio.max()))]
+  assert terrain_pen<.005,terrain_pen
+  print('KABUK_TERRAIN_SOURCE_METRICS',terrain_pen,terrain_edge_ratio)
   # Measure the true sole motion, not the guide joints. No ground contact
   # slides in the continuous authored turns; GPU interpolation is tested later.
   turn_slip=0.; turn_min=0.; turn_clearance=100.; turn_ratio=[10.,0.]
@@ -127,7 +148,7 @@ def bake(root,out):
     frame=np.zeros((rows*width,4),dtype='<f2');frame[:n,:3]=pos;frame[n:n+faces,:3]=norm
     max_quant=max(max_quant,float(np.abs(frame[:n,:3].astype(float)-pos).max()));min_y=min(min_y,float(pos[:,1].min()));assert np.isfinite(frame).all();chunks.append(frame.tobytes())
   # Flat surface mesh: original vertex order; Godot index winding reversed on load.
-  metadata={'version':1,'terrain_half_span':step_span,'width':width,'rows':rows,'height':len(chunks)*rows,'position_count':n,'triangles':faces,'clips':clips,'plates':parts,'indices':inds.tolist(),'uv':(A.UV.reshape(-1,2)/256).tolist(),'tint':A.TINT.tolist(),'plate':plate.tolist(),'rest':(A.V.reshape(-1,3)*.05).tolist(),'max_quant_error_mm':max_quant*1000,'max_dedup_error_mm':max_error*1000,'min_y_mm':min_y*1000,'turn_sole_slide_mm':turn_slip*1000,'turn_min_clearance_mm':turn_clearance*1000,'turn_edge_ratio':turn_ratio,'sole_indices':[ids.tolist() for ids in sole_indices],'foot_centres':foot_centres,'foot_support':foot_support}
+  metadata={'version':1,'terrain_half_span':step_span,'terrain_penetration_mm':terrain_pen*1000,'terrain_edge_ratio':terrain_edge_ratio,'width':width,'rows':rows,'height':len(chunks)*rows,'position_count':n,'triangles':faces,'clips':clips,'plates':parts,'indices':inds.tolist(),'uv':(A.UV.reshape(-1,2)/256).tolist(),'tint':A.TINT.tolist(),'plate':plate.tolist(),'rest':(A.V.reshape(-1,3)*.05).tolist(),'max_quant_error_mm':max_quant*1000,'max_dedup_error_mm':max_error*1000,'min_y_mm':min_y*1000,'turn_sole_slide_mm':turn_slip*1000,'turn_min_clearance_mm':turn_clearance*1000,'turn_edge_ratio':turn_ratio,'sole_indices':[ids.tolist() for ids in sole_indices],'foot_centres':foot_centres,'foot_support':foot_support}
   assert metadata['height']<=4096 and max_quant<.001 and min_y>-1e-6
   out.parent.mkdir(parents=True,exist_ok=True)
   with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
