@@ -102,7 +102,7 @@ static func tread_anchor(z: float,half_length: float) -> float:
 	if absf(z)>=half_length+0.005: return z
 	return (half_length+0.005)*(1.0 if z>=0.0 else -1.0)
 
-static func gait_contact(progress: float,offset: Vector3,u: float,stride: float,duty: float,lift: float,origin: Vector3,basis: Basis,half_width: float,half_length: float,floor_at: Callable) -> Vector4:
+static func gait_contact(progress: float,offset: Vector3,u: float,stride: float,duty: float,lift: float,origin: Vector3,basis: Basis,half_width: float,half_length: float,floor_at: Callable,native_sole: Vector3=Vector3.INF) -> Vector4:
 	var z := progress+offset.z-u*stride
 	var za := tread_anchor(z,half_length)
 	var zb := tread_anchor(z+stride,half_length)
@@ -113,8 +113,12 @@ static func gait_contact(progress: float,offset: Vector3,u: float,stride: float,
 		return Vector4(a.x,g,a.z,g)
 	var h := support(b,basis,half_width,half_length,floor_at)
 	var f := clampf((u-duty)/maxf(0.001,1.0-duty),0.0,1.0)
-	var q := contact_ease(f)
+	# Native feline curves include lateral excursion, flight and continuous
+	# swing velocity. Keep them, instead of imposing a generic short step.
+	var authored := native_sole.is_finite()
+	var q := clampf((progress+native_sole.z-z)/stride,0.0,1.0) if authored else contact_ease(f)
 	var point := a.lerp(b,q)
+	if authored: point+=basis*Vector3(native_sole.x-offset.x,0,0)
 	var y := lerpf(g,h,q)
 	if h>g+0.001:
 		var cutoff := clampf((-half_length-za)/maxf(zb-za,0.001),0.001,1.0)
@@ -122,5 +126,5 @@ static func gait_contact(progress: float,offset: Vector3,u: float,stride: float,
 	elif g>h+0.001:
 		var cutoff := clampf((half_length-za)/maxf(zb-za,0.001),0.0,0.999)
 		y=lerpf(g,h,contact_ease((q-cutoff)/(1.0-cutoff)))
-	point.y=y+lift*pow(sin(PI*f),2)
+	point.y=y+(maxf(0.0,native_sole.y) if authored else lift*pow(sin(PI*f),2))
 	return Vector4(point.x,point.y,point.z,lerpf(g,h,q))

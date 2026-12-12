@@ -62,28 +62,10 @@ static func load_source() -> bool:
 		var extent := (hi-lo)*0.5
 		step_stride=maxf(step_stride,ceilf((extent.z*2.0+0.02)/0.2)*0.2)
 		step_feet.append({"sole":sole,"extent":extent})
-	# Extract each leg's touchdown, duty and actual touchdown sole from
-	# the approved clip bank once. No invented four-leg phase pattern.
-	terrain_cycles.clear()
-	for gait_name: String in ["walk","trot","gallop"]:
-		var source: Dictionary=data["clips"][gait_name]
-		var count_frames := int(source["count"])-1
-		var start_frame := int(source["start"])
-		var cycle_legs: Array[Dictionary]=[]
-		for i: int in range(4):
-			var touchdown := -1; var support_count := 0
-			for k: int in range(count_frames):
-				var active := bool(data["support"][start_frame+k][i])
-				if active:
-					support_count+=1
-					if not bool(data["support"][start_frame+posmod(k-1,count_frames)][i]): touchdown=k
-			if touchdown<0 or support_count==count_frames: return false
-			var leg: Dictionary=data["legs"][i]
-			var foot := int(leg["bones"][-1])
-			var sole: Vector3=step_feet[i]["sole"]
-			var anchor := frame_pose(start_frame+touchdown,foot)*sole
-			cycle_legs.append({"phase":float(touchdown)/float(count_frames),"duty":float(support_count)/float(count_frames),"anchor":anchor})
-		terrain_cycles[gait_name]=cycle_legs
+	# The bake exports exact approved gait phases and touchdown positions.
+	# No per-creature scan or per-frame metadata reconstruction.
+	terrain_cycles=data.get("terrain_gaits",{})
+	if terrain_cycles.size()!=3: return false
 	var positions := PackedVector3Array(); var normals := PackedVector3Array(); var uv := PackedVector2Array()
 	var weights := PackedFloat32Array(); var bones := PackedInt32Array(); var indices := PackedInt32Array()
 	for i: int in range(data["vertices"].size()):
@@ -198,11 +180,11 @@ func terrain_pose(name: String,at: Vector3,origin: Vector3,yaw: float,ground: Ca
 	heading=yaw; rotation.y=yaw
 	var basis := Basis(Vector3.UP,yaw); var inv := basis.inverse()
 	var progress := (inv*(at-origin)).z
-	var source: Dictionary=data["clips"][base_gait]
-	var stride := float(source["duration"])*float(source["speed"])
+	var source: Dictionary=terrain_cycles[base_gait]
+	var stride := float(source["stride"])
 	var cycle := progress/stride
 	# The original spine, head, tail, joint poses and cadence remain.
-	pose=sample(base_gait,cycle*float(source["duration"]))
+	pose=sample(base_gait,cycle*float(source["period"]))
 	var contacts: Array[Vector4]=[]
 	var fore := 0.0; var hind := 0.0
 	var fore_z := 0.0; var hind_z := 0.0
@@ -210,13 +192,13 @@ func terrain_pose(name: String,at: Vector3,origin: Vector3,yaw: float,ground: Ca
 	for i: int in range(4):
 		var leg: Dictionary=data["legs"][i]
 		var foot: Dictionary=step_feet[i]
-		var native: Dictionary=terrain_cycles[base_gait][i]
+		var native: Dictionary=source["legs"][i]
 		var sole: Vector3=foot["sole"]; var extent: Vector3=foot["extent"]
-		var anchor: Vector3=native["anchor"]
+		var anchor := vec(native["anchor"])
 		var u := fposmod(cycle-float(native["phase"]),1.0)
 		var foot_bone := int(leg["bones"][-1])
-		var lift := maxf(0.0,(pose[foot_bone]*sole).y)
-		var c := Step.gait_contact(progress,anchor,u,stride,float(native["duty"]),maxf(0.035,lift),origin,basis,extent.x,extent.z,ground)
+		var native_sole := pose[foot_bone]*sole
+		var c := Step.gait_contact(progress,anchor,u,stride,float(native["duty"]),0.0,origin,basis,extent.x,extent.z,ground,native_sole)
 		contacts.append(c)
 		if leg["kind"]=="hind": hind+=c.w*0.5; hind_z+=sole.z*0.5
 		else: fore+=c.w*0.5; fore_z+=sole.z*0.5

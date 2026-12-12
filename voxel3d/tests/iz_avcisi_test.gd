@@ -77,6 +77,11 @@ func run() -> void:
 	check(Visual.data["clips"].size()==34 and int(Visual.data["source_cells"])==3641 and int(Visual.data["source_quads"])==982,"all approved clips and source UV geometry")
 	check(float(Visual.data["pose_error_m"])<0.00001 and Visual.shared_material.albedo_texture.get_size()==Vector2(512,512),"native transform bake precision and original atlas size")
 	var visual := Visual.new(); root.add_child(visual)
+	check(Visual.terrain_cycles.size()==3 and is_equal_approx(float(Visual.terrain_cycles["walk"]["stride"]),1.04) and is_equal_approx(float(Visual.terrain_cycles["gallop"]["stride"]),1.32),"terrain stride equals approved source walk/gallop")
+	var phases: Dictionary={}
+	for leg: Dictionary in Visual.terrain_cycles["walk"]["legs"]: phases[leg["phase"]]=true
+	check(phases.size()==4,"native walk has four independent touchdown phases")
+
 	check(visual.rig.get_bone_count()==Visual.data["keys"].size() and visual.model.mesh==Visual.shared_mesh and visual.model.skin==Visual.shared_skin,"native shared rig mesh skin")
 	for mode: String in Visual.data["clips"]:
 		var c: Dictionary=Visual.data["clips"][mode]

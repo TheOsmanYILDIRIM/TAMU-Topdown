@@ -119,7 +119,7 @@ func run() -> void:
 			var count := ceili(2.0*span/speed/DT)+1
 			label.text=name+" | "+gait+" / "+clip_name+" | %.2f m/s"%speed
 			var worst := 0.0; var reach := 0.0; var distance := 0.0
-			var last_at := Vector3.ZERO; var root_speed := 0.0
+			var last_at := Vector3.ZERO; var root_speed := 0.0; var last_body_y := 0.0
 			var mixed_support_frames := 0
 			for frame: int in range(count):
 				var p := -span+float(frame)*DT*speed
@@ -133,7 +133,15 @@ func run() -> void:
 				for leg: int in range(4):
 					var sole := Vector3.ZERO
 					match species:
-						0: sole=visual.last_points[leg]
+						0:
+							var foot: int=Deer.LEGS[leg][-1]
+							var transform: Transform3D=visual.transforms[foot]
+							var n := 0
+							for row: Array in DeerData.FEET[leg]:
+								if absf(float(row[1]))>0.001: continue
+								var local := Vector3(row[0],row[1],row[2])-Vector3(visual.pivots[foot])
+								sole+=at+basis*((transform*local)*Deer.UNIT); n+=1
+							sole/=float(maxi(1,n))
 						1:
 							var leg_def: Dictionary=Cat.data["legs"][leg]
 							var transform: Transform3D=visual.pose[int(leg_def["bones"][-1])]
@@ -146,10 +154,22 @@ func run() -> void:
 				if low>0 and high>0: mixed_support_frames+=1
 				worst=maxf(worst,contact_error(visual,species,at,basis,floor_fn))
 				if species!=2: reach=maxf(reach,float(visual.reach_error))
+				var body_y := at.y
+				if species==0:
+					var torso: Transform3D=visual.transforms[1]
+					body_y+=torso.origin.y*Deer.UNIT
+				elif species==1:
+					var torso_bone: int=Cat.data["keys"].find("torso")
+					var torso: Transform3D=visual.pose[torso_bone]
+					body_y+=(torso*Vector3(0,0.73,0)).y
+				else:
+					# Baked texture does not expose a torso bone. Use sampled
+					# sole height aggregate only as an explicitly named proxy.
+					for i: int in range(4): body_y+=float(visual.foot_centre(i).y)*0.25
 				if frame>0:
 					distance+=Vector2(at.x-last_at.x,at.z-last_at.z).length()
-					root_speed=maxf(root_speed,absf(at.y-last_at.y)/DT)
-				last_at=at
+					root_speed=maxf(root_speed,absf(body_y-last_body_y)/DT)
+				last_at=at; last_body_y=body_y
 				if captures:
 					var focus := Vector3(at.x,0.5,at.z)
 					camera.position=focus+Vector3(3.6,1.7,1.6); camera.look_at(focus)
@@ -159,7 +179,7 @@ func run() -> void:
 					if img.is_empty() or img.save_png(folder.path_join("%04d.png"%frame_index))!=OK: quit(1); return
 				frame_index+=1
 			var measured_speed := distance/(float(count-1)*DT)
-			var metrics := {"species":name,"gait":gait,"down":descending,"risers":changes.size(),"speed_m_s":measured_speed,"penetration_m":worst,"reach_error_m":reach,"root_speed_m_s":root_speed,"mixed_support_frames":mixed_support_frames,"candidate_geometry_ok":worst<0.005 and reach<0.005 and mixed_support_frames>0}
+			var metrics := {"species":name,"gait":gait,"down":descending,"risers":changes.size(),"speed_m_s":measured_speed,"penetration_m":worst,"reach_error_m":reach,"body_or_sole_proxy_speed_m_s":root_speed,"mixed_support_frames":mixed_support_frames,"candidate_geometry_ok":worst<0.005 and reach<0.005 and mixed_support_frames>0}
 			print("TERRAIN_CLIP_METRICS ",JSON.stringify(metrics))
 			if not is_finite(worst) or not is_finite(reach) or not is_finite(root_speed) or absf(measured_speed-speed)>0.001:
 				push_error("FAIL: terrain clip candidate speed or geometry nonfinite"); quit(1); return

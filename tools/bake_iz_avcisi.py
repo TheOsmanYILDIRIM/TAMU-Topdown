@@ -76,7 +76,22 @@ def bake(source,out):
     max_error=max(max_error,float(np.max(np.abs(true-roundtrip))));min_y=min(min_y,float(true[:,1].min()))
     frames.append(data.tobytes());contacts.append([C[k][0].tolist() for k in a.LEGS]);support.append([bool(C[k][1]) for k in a.LEGS])
   assert max_error<1e-5 and min_y>-.002,(max_error,min_y)
-  meta={'version':1,'model_sha256':MODEL,'animation_sha256':ANIM,'keys':keys,'source_cells':3641,'source_quads':source_quads,'vertices':verts,'normals':norms,'uv':uvs,'bones':bones,'indices':indices,'clips':clips,'legs':legdata,'contacts':contacts,'support':support,'frames':len(frames),'pose_error_m':max_error,'min_y_m':min_y}
+  # Keep the exact authored gait parameters, not 60 Hz rounded phase
+  # estimates. Contacts are sole centres measured from the true rigid skin.
+  terrain_gaits={}
+  for name in ('walk','trot','gallop'):
+   period,stride,duty,lift=f.GAITS[name]
+   terrain_legs=[]
+   for key,leg in zip(a.LEGS,legdata):
+    phase=f.PHASES[name][key]
+    bone=leg['bones'][-1]
+    v=vp[bp==bone];lo=v.min(axis=0);hi=v.max(axis=0)
+    sole=np.array([(lo[0]+hi[0])*.5,lo[1],(lo[2]+hi[2])*.5])
+    D,_,_=f.pose(name,phase*period)
+    R,T=D[keys[bone]]
+    terrain_legs.append({'phase':phase,'duty':duty,'anchor':(R@sole+T).tolist()})
+   terrain_gaits[name]={'stride':stride,'period':period,'legs':terrain_legs}
+  meta={'version':1,'terrain_gaits':terrain_gaits,'model_sha256':MODEL,'animation_sha256':ANIM,'keys':keys,'source_cells':3641,'source_quads':source_quads,'vertices':verts,'normals':norms,'uv':uvs,'bones':bones,'indices':indices,'clips':clips,'legs':legdata,'contacts':contacts,'support':support,'frames':len(frames),'pose_error_m':max_error,'min_y_m':min_y}
   out.parent.mkdir(parents=True,exist_ok=True)
   with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
    for name,raw in [('manifest.json',json.dumps(meta,separators=(',',':')).encode()),('poses.f32',b''.join(frames)),('skin.webp',skin)]:
