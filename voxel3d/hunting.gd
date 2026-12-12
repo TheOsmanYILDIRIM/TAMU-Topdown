@@ -582,9 +582,21 @@ func c05_plan(_id: String,a: Dictionary,live: Dictionary) -> bool:
 	if elapsed<float(a["recover_until"]):
 		if a["mode"]!="withdraw": stop(a,"withdraw")
 		return true
+	# A failed hunt must not restart indefinitely by switching prey IDs.
+	# During this calm interval the shared carcass/feeding path remains available.
+	if elapsed<float(a.get("hunt_rest_until",0.0)):
+		if a["mode"]!="withdraw" or a["goal"]==a["cell"]: stop(a,"idle")
+		return true
 	var avoided := str(a.get("avoid_target",""))
 	var target := C05Tactics.select(at,live,str(a["locked"]),avoided if elapsed<float(a.get("avoid_until",0.0)) else "")
 	if target.is_empty(): a["locked"]=""; a["pressure_since"]=-1.0; a.erase("pursuit_since"); return false
+	var victim_at: Vector3=live[target]["body"].position
+	if not a.has("hunt_window_until"): a["hunt_window_until"]=elapsed+C.C05_HUNT_WINDOW
+	if elapsed>=float(a["hunt_window_until"]):
+		a.erase("hunt_window_until"); a["hunt_rest_until"]=elapsed+C.C05_HUNT_REST
+		a["locked"]=""; a["pressure_since"]=-1.0; a.erase("pursuit_since")
+		a["event_at"]=INF
+		c05_order(a,"withdraw","",away(at,victim_at,C.C05_ARMOR_RETREAT)); return true
 	if target!=str(a["locked"]) or not a.has("pursuit_since"):
 		a["pursuit_since"]=elapsed
 	a["locked"]=target

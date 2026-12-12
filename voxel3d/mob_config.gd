@@ -32,6 +32,9 @@ const HUNT_MEAL := 120.0
 const GUARD_RADIUS := 4.0
 const PRESSURE_TIME := 6.0
 const RECOVERY := 3.0
+# Provisional ecological pacing: a bounded hunt session across target switches.
+const C05_HUNT_WINDOW := 20.0
+const C05_HUNT_REST := 90.0
 const NOISE_CAP := 16
 const NOISE_LIFETIME := 6.0
 # C05.

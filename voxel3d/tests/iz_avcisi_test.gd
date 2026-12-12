@@ -173,6 +173,11 @@ func run() -> void:
 		check(after<before,"timed bite applies real damage")
 		hunt.c05_apply_event(Hunting.C05_ID,a,Vector3(1000,0,1000))
 		check(float(pop.animals[young]["health"])==after,"bite cannot damage twice")
+		a["hunt_window_until"]=hunt.elapsed-0.1
+		hunt.elapsed+=2.0; hunt.plan(Hunting.C05_ID,pair,{},Vector3(1000,0,1000),100.0)
+		check(a["mode"]=="withdraw" and float(a.get("hunt_rest_until",0.0))>hunt.elapsed and not hunt.threats().has(Hunting.C05_ID),"bounded hunt window gives herd a calm interval")
+		hunt.elapsed+=1.0; hunt.plan(Hunting.C05_ID,pair,{},Vector3(1000,0,1000),100.0)
+		check(not hunt.threats().has(Hunting.C05_ID),"rest prevents immediate reengagement with isolated calf")
 		grown.position=body.position+Vector3(0,0,1.4)
 		hunt.plan(Hunting.C05_ID,pair,{},Vector3(1000,0,1000),100.0)
 		check(a["mode"]=="withdraw" and a["locked"]=="" and not is_finite(float(a["event_at"])) and world.center(a["goal"]).distance_to(grown.position)>body.position.distance_to(grown.position),"close armored adult cancels pursuit and triggers escape")
