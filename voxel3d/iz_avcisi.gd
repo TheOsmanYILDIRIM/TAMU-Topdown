@@ -165,6 +165,15 @@ func ground_feet(at: Vector3,ground: Callable) -> void:
 
 # Controlled single riser pose, using the same shared contact sampler as
 # the deer. Native skin transforms and authored knee bend planes remain.
+# Distance-keyed non-looping terrain clips. Same approved skin/rig, separate
+# front/rear foot placements on the lower and upper tread.
+const TERRAIN_CLIPS := ["step_up","step_down"]
+const TERRAIN_HALF_SPAN := 1.00
+
+func terrain_pose(name: String,at: Vector3,origin: Vector3,yaw: float,ground: Callable) -> void:
+	if name not in TERRAIN_CLIPS: return
+	ledge_pose(at,origin,yaw,ground)
+
 func ledge_pose(at: Vector3,origin: Vector3,yaw: float,ground: Callable) -> void:
 	if rig==null or step_feet.size()!=4: return
 	heading=yaw; rotation.y=yaw

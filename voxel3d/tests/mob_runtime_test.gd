@@ -52,6 +52,20 @@ func actor(at: Vector3,cell: Vector2i) -> Dictionary:
 	var body := Node3D.new(); root.add_child(body); body.position=at; body.set_meta("cell",cell)
 	return {"body":body,"health":100.0,"cell":cell,"target":cell,"state":"idle","route":[]}
 func run() -> void:
+	# New land creature admission: both directions must exist on its actual
+	# visual implementation. Legacy placeholder is the only existing exception.
+	for species: String in C.SPECIES:
+		if species=="core:legacy_enemy": continue
+		var entry: Dictionary=C.SPECIES[species]
+		var visual_path: String=entry.get("visual_script","")
+		check(not visual_path.is_empty() and ResourceLoader.exists(visual_path),"terrain animation visual source "+species)
+		if visual_path.is_empty() or not ResourceLoader.exists(visual_path): continue
+		var script := load(visual_path) as Script
+		var constants := script.get_script_constant_map()
+		check(constants.get("TERRAIN_CLIPS",[])==["step_up","step_down"],"required ascent/descent contract "+species)
+		var model: Variant=script.new()
+		check(model.has_method("terrain_pose"),"distance-keyed terrain clip sampler "+species)
+		model.free()
 	check(C.initial_id("core:woodland_deer",1)=="surface:woodland_deer:1","stable deer ID")
 	check(C.initial_id("core:kabuk_sirti",4)=="surface:kabuk_sirti:4","stable armored ID")
 	check(C.initial_id("core:iz_avcisi",0)=="surface:iz_avcisi:0","stable hunter ID")

@@ -14,7 +14,7 @@ func run() -> void:
 	check(a.model!=null and Visual.shared_mesh!=null,"approved native mesh loaded")
 	if a.model==null: quit(1); return
 	check(Visual.shared_mesh.surface_get_array_index_len(0)==1844*3 and Visual.data["plates"].size()==14,"1844 original triangles and 14 plates")
-	check(Visual.data["clips"].size()==10 and Visual.data["max_quant_error_mm"]<0.5 and Visual.data["max_dedup_error_mm"]<0.001,"eight approved clips plus two step-turn clips, sub-mm baked quantization")
+	check(Visual.data["clips"].size()==12 and Visual.data["clips"].has("step_up") and Visual.data["clips"].has("step_down") and Visual.data["max_quant_error_mm"]<0.5 and Visual.data["max_dedup_error_mm"]<0.001,"eight approved clips, two turns, two terrain clips, sub-mm baked quantization")
 	var skin := Visual.skin_texture.get_image(); skin.clear_mipmaps(); skin.convert(Image.FORMAT_RGBA8)
 	var hash := HashingContext.new(); hash.start(HashingContext.HASH_SHA256); hash.update(skin.get_data())
 	check(hash.finish().hex_encode()=="ed094d0c9262e94fdcc7b0ebcc6cc9e1d834ea2504b55994776db7cd418b4dbc","exact approved RGBA texture")

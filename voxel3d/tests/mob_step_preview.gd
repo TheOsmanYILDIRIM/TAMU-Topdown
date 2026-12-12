@@ -76,10 +76,10 @@ func run() -> void:
 	var label := Label.new(); root.add_child(label); label.position=Vector2(15,12); label.add_theme_font_size_override("font_size",18)
 	var frame_index := 0
 	for species: int in range(3):
-		for mode: int in range(3):
-			var slow := mode==0
-			var descending := mode==2
-			var two := not slow and species!=2
+		for mode: int in range(4):
+			var slow := mode<2
+			var descending := mode%2==1
+			var two := false
 			terrain(two)
 			var visual: Variant
 			var name := ""
@@ -88,16 +88,16 @@ func run() -> void:
 			var front := 0.0; var rear := 0.0
 			match species:
 				0:
-					visual=Deer.new(); name="Woodland Deer"; gait="walk" if slow else "run"
-					speed=C.DEER_WALK if slow else C.DEER_RUN
+					visual=Deer.new(); name="Woodland Deer"; gait="trot" if slow else "run"
+					speed=C.DEER_TROT if slow else C.DEER_RUN
 					front=0.40 if slow else 0.58; rear=0.35 if slow else 0.55
 				1:
-					visual=Cat.new(); name="Iz Avcisi"; gait="walk" if slow else "gallop"
-					speed=C.C05_WALK if slow else C.C05_RUN
+					visual=Cat.new(); name="Iz Avcisi"; gait="trot" if slow else "gallop"
+					speed=C.C05_TROT if slow else C.C05_RUN
 					front=0.74 if slow else 0.95; rear=0.70 if slow else 0.90
 				_:
-					visual=Kabuk.new(); name="Kabuk Sirti"; gait="walk" if slow else "charge"
-					speed=C.KABUK_SPEEDS["walk"] if slow else C.KABUK_SPEEDS["charge"]
+					visual=Kabuk.new(); name="Kabuk Sirti"; gait="trot" if slow else "charge"
+					speed=C.KABUK_SPEEDS["trot"] if slow else C.KABUK_SPEEDS["charge"]
 					front=0.55; rear=0.65
 			root.add_child(visual)
 			if species==1 and cat_paw_vertices.is_empty():
@@ -114,27 +114,36 @@ func run() -> void:
 			var profile := Step.AdaptiveGait.new()
 			if not profile.prepare(Vector3.ZERO,direction,base,changes,speed,front,rear,not slow): quit(1); return
 			var floor_fn := Callable(profile,"floor_at")
-			var middle := -0.4 if descending and two else (0.4 if two else 0.0)
-			var start := middle-speed*DT*89.0*0.5
-			label.text=name+" | "+gait+" | %.2f m/s | "%speed+("down" if descending else "up")+(" 40 cm" if two else " 20 cm")
+			var clip_name := "step_down" if descending else "step_up"
+			var span := 0.70 if species==0 else (1.0 if species==1 else 0.85)
+			var count := ceili(2.0*span/speed/DT)+1
+			label.text=name+" | "+clip_name+" | %.2f m/s"%speed
 			var worst := 0.0; var reach := 0.0; var distance := 0.0
 			var last_at := Vector3.ZERO; var root_speed := 0.0
-			for frame: int in range(90):
-				var p := start+float(frame)*DT*speed
+			var mixed_support_frames := 0
+			for frame: int in range(count):
+				var p := -span+float(frame)*DT*speed
 				var at := direction*p
-				at.y=profile.height_at(p)
+				at.y=0.0
 				visual.position=at
-				match species:
-					0:
-						visual.heading=yaw; visual.rotation.y=yaw
-						if frame==0: visual.reset_motion(at,floor_fn)
-						visual.advance(at,DT,gait,floor_fn,not (profile.fast and profile.crossing(p)))
-					1:
-						if frame==0: visual.reset_motion(at,yaw)
-						visual.advance(at,yaw,DT,gait,0,floor_fn,not (profile.fast and profile.crossing(p)))
-					_:
-						visual.rotation.y=yaw
-						visual.advance_motion(DT,gait,speed*DT,0.0)
+				visual.terrain_pose(clip_name,at,Vector3.ZERO,yaw,floor_fn)
+				# Both elevations must be occupied by actual soles, not just
+				# by the guide/root. Count mixed support during the crossing.
+				var low := 0; var high := 0
+				for leg: int in range(4):
+					var sole := Vector3.ZERO
+					match species:
+						0: sole=visual.last_points[leg]
+						1:
+							var leg_def: Dictionary=Cat.data["legs"][leg]
+							var transform: Transform3D=visual.pose[int(leg_def["bones"][-1])]
+							sole=at+basis*(transform*Vector3(Cat.step_feet[leg]["sole"]))
+						_: sole=at+basis*Vector3(visual.foot_centre(leg))
+					var h := float(floor_fn.call(sole))
+					if absf(sole.y-h)<0.025:
+						if h<0.1: low+=1
+						else: high+=1
+				if low>0 and high>0: mixed_support_frames+=1
 				worst=maxf(worst,contact_error(visual,species,at,basis,floor_fn))
 				if species!=2: reach=maxf(reach,float(visual.reach_error))
 				if frame>0:
@@ -149,11 +158,11 @@ func run() -> void:
 					var img := root.get_texture().get_image()
 					if img.is_empty() or img.save_png(folder.path_join("%04d.png"%frame_index))!=OK: quit(1); return
 				frame_index+=1
-			var measured_speed := distance/(89.0*DT)
-			var metrics := {"species":name,"gait":gait,"down":descending,"risers":changes.size(),"speed_m_s":measured_speed,"penetration_m":worst,"reach_error_m":reach,"root_speed_m_s":root_speed,"candidate_geometry_ok":worst<0.005 and reach<0.005}
-			print("ADAPTIVE_GAIT_METRICS ",JSON.stringify(metrics))
+			var measured_speed := distance/(float(count-1)*DT)
+			var metrics := {"species":name,"gait":gait,"down":descending,"risers":changes.size(),"speed_m_s":measured_speed,"penetration_m":worst,"reach_error_m":reach,"root_speed_m_s":root_speed,"mixed_support_frames":mixed_support_frames,"candidate_geometry_ok":worst<0.005 and reach<0.005 and mixed_support_frames>0}
+			print("TERRAIN_CLIP_METRICS ",JSON.stringify(metrics))
 			if not is_finite(worst) or not is_finite(reach) or not is_finite(root_speed) or absf(measured_speed-speed)>0.001:
-				push_error("FAIL: normal gait candidate speed or geometry nonfinite"); quit(1); return
+				push_error("FAIL: terrain clip candidate speed or geometry nonfinite"); quit(1); return
 			visual.free()
 	print("MOB_STEP_PREVIEW_FRAMES=",frame_index)
 	quit(0)

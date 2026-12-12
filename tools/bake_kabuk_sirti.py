@@ -45,6 +45,47 @@ def bake(root,out):
     q[ids]=v+(rotated-v)*weight[...,None];q[ids,:,1]+=lift*weight
     flags.append(stance)
    return q,[{'stance':flag} for flag in flags],0.
+  # Dedicated single-riser choreography. Each foot has its own planted
+  # endpoint, lifts before the vertical face and lands after clearing it.
+  # All arithmetic here is OFFLINE; runtime samples the existing GPU atlas.
+  step_span=.85; step_speed=.8; step_duration=2*step_span/step_speed
+  step_stride=.30
+  feet=[]
+  for ids,mask in zip(leg_faces,sole_masks):
+   v=A.V[ids][mask]*.05
+   feet.append((.5*(v.min(axis=0)+v.max(axis=0)),.5*(v.max(axis=0)-v.min(axis=0))))
+  def step_pose(t,down):
+   progress=-step_span+step_speed*t
+   contacts=[]
+   def floor(z): return .2 if (z<0 if down else z>=0) else 0.
+   def support(z,extent): return max(floor(z-extent[2]),floor(z+extent[2]))
+   for i,(sole,extent) in enumerate(feet):
+    phase=(progress+sole[2]+step_stride*.5)/step_stride
+    n=np.floor(phase);u=phase-n
+    f=float(A.smooth((u-(.25+(.02 if i%2 else -.02)))/.50))
+    z=n*step_stride-step_stride*.5;end=z+step_stride
+    g,h=support(z,extent),support(end,extent);top=max(g,h)+.025
+    p=z+(end-z)*A.smooth((f-.25)/.5)
+    y=g+(top-g)*A.smooth(f/.25) if f<.25 else top+(h-top)*A.smooth((f-.75)/.25) if f>.75 else top
+    contacts.append((p,y,g+(h-g)*f,f<=1e-8 or f>=1-1e-8))
+   # Weight follows the actual fore/hind soles. Do not lift the whole
+   # model onto the high tread while rear feet are still on the low one.
+   loads=np.array([c[2]+.85*(c[1]-c[2]) for c in contacts])
+   fore=loads[:2].mean();hind=loads[2:].mean()
+   pitch=-np.arctan2(fore-hind,.75)*1.1
+   shift_z=.5*np.mean([c[0]-progress-foot[0][2] for c,foot in zip(contacts,feet)])
+   R=A.rx(pitch);pivot=np.array([0,.45,0])
+   shift=np.array([0,loads.mean(),shift_z])
+   v=A.V*.05
+   body=(v-pivot)@R.T+pivot+shift
+   q=body.copy()
+   for i,(ids,(sole,extent),c) in enumerate(zip(leg_faces,feet,contacts)):
+    src=v[ids];delta=np.array([0,c[1],c[0]-progress-sole[2]])
+    # The original continuous leg surface is deformed from the sole to
+    # its own torso attachment. No separation at upper/lower seam.
+    w=A.smooth(src[:,:,1]/.35)[...,None]
+    q[ids]=(src+delta)*(1-w)+body[ids]*w
+   return q/.05,[{"stance":c[3]} for c in contacts],step_speed
   # Measure the true sole motion, not the guide joints. No ground contact
   # slides in the continuous authored turns; GPU interpolation is tested later.
   turn_slip=0.; turn_min=0.; turn_clearance=100.; turn_ratio=[10.,0.]
@@ -73,7 +114,7 @@ def bake(root,out):
   foot_centres=[]; foot_support=[]
   parts=sorted(set(str(x) for x in A.OWNER if x.startswith('armor'))); assert len(parts)==14
   plate=np.array([parts.index(str(x))+1 if str(x) in parts else 0 for x in A.OWNER]);
-  specs=[('idle',3.,True,0.,lambda t:A.pose('idle',t)),('walk',.86,True,.45,lambda t:A.pose('walk',t)),('trot',.55,True,.8,lambda t:A.pose('trot',t)),('charge',.39,True,1.25,lambda t:A.pose('charge',t)),('graze',4.1,False,0.,lambda t:A.pose('graze',t)),('threat',3.2,False,0.,lambda t:A.pose('threat',t)),('death_side',1.8,False,0.,lambda t:B.pose('death',t)),('death_collapse',1.8,False,0.,D.pose),('turn_left',turn_period,True,turn_speed,lambda t:turn(t,-1)),('turn_right',turn_period,True,turn_speed,lambda t:turn(t,1))]
+  specs=[('idle',3.,True,0.,lambda t:A.pose('idle',t)),('walk',.86,True,.45,lambda t:A.pose('walk',t)),('trot',.55,True,.8,lambda t:A.pose('trot',t)),('charge',.39,True,1.25,lambda t:A.pose('charge',t)),('graze',4.1,False,0.,lambda t:A.pose('graze',t)),('threat',3.2,False,0.,lambda t:A.pose('threat',t)),('death_side',1.8,False,0.,lambda t:B.pose('death',t)),('death_collapse',1.8,False,0.,D.pose),('turn_left',turn_period,True,turn_speed,lambda t:turn(t,-1)),('turn_right',turn_period,True,turn_speed,lambda t:turn(t,1)),('step_up',step_duration,False,step_speed,lambda t:step_pose(t,False)),('step_down',step_duration,False,step_speed,lambda t:step_pose(t,True))]
   # idle has noncommensurate sinusoidal channels, so use a longer loop with a seam blend at runtime.
   chunks=[];clips={};max_error=0.;min_y=0.;max_quant=0.
   for mode,duration,loop,speed,pose in specs:
@@ -86,7 +127,7 @@ def bake(root,out):
     frame=np.zeros((rows*width,4),dtype='<f2');frame[:n,:3]=pos;frame[n:n+faces,:3]=norm
     max_quant=max(max_quant,float(np.abs(frame[:n,:3].astype(float)-pos).max()));min_y=min(min_y,float(pos[:,1].min()));assert np.isfinite(frame).all();chunks.append(frame.tobytes())
   # Flat surface mesh: original vertex order; Godot index winding reversed on load.
-  metadata={'version':1,'width':width,'rows':rows,'height':len(chunks)*rows,'position_count':n,'triangles':faces,'clips':clips,'plates':parts,'indices':inds.tolist(),'uv':(A.UV.reshape(-1,2)/256).tolist(),'tint':A.TINT.tolist(),'plate':plate.tolist(),'rest':(A.V.reshape(-1,3)*.05).tolist(),'max_quant_error_mm':max_quant*1000,'max_dedup_error_mm':max_error*1000,'min_y_mm':min_y*1000,'turn_sole_slide_mm':turn_slip*1000,'turn_min_clearance_mm':turn_clearance*1000,'turn_edge_ratio':turn_ratio,'sole_indices':[ids.tolist() for ids in sole_indices],'foot_centres':foot_centres,'foot_support':foot_support}
+  metadata={'version':1,'terrain_half_span':step_span,'width':width,'rows':rows,'height':len(chunks)*rows,'position_count':n,'triangles':faces,'clips':clips,'plates':parts,'indices':inds.tolist(),'uv':(A.UV.reshape(-1,2)/256).tolist(),'tint':A.TINT.tolist(),'plate':plate.tolist(),'rest':(A.V.reshape(-1,3)*.05).tolist(),'max_quant_error_mm':max_quant*1000,'max_dedup_error_mm':max_error*1000,'min_y_mm':min_y*1000,'turn_sole_slide_mm':turn_slip*1000,'turn_min_clearance_mm':turn_clearance*1000,'turn_edge_ratio':turn_ratio,'sole_indices':[ids.tolist() for ids in sole_indices],'foot_centres':foot_centres,'foot_support':foot_support}
   assert metadata['height']<=4096 and max_quant<.001 and min_y>-1e-6
   out.parent.mkdir(parents=True,exist_ok=True)
   with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:

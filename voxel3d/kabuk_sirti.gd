@@ -19,6 +19,21 @@ var broken_mask := 0
 var heading := 0.0
 var death_time := 0.0
 var dead := false
+const TERRAIN_CLIPS := ["step_up","step_down"]
+const TERRAIN_HALF_SPAN := 0.85
+
+# Root is the lower tread reference while this authored clip is active.
+# One texture sample pair per vertex, just like the existing walk clip.
+func terrain_pose(name: String,at: Vector3,origin: Vector3,yaw: float,_ground: Callable) -> void:
+	if material==null or dead or name not in TERRAIN_CLIPS: return
+	heading=yaw; rotation.y=yaw
+	var p := (Basis(Vector3.UP,yaw).inverse()*(at-origin)).z
+	var c: Dictionary=data["clips"][name]
+	var u := clampf((p+TERRAIN_HALF_SPAN)/(2.0*TERRAIN_HALF_SPAN),0.0,1.0)
+	clip=name; elapsed=u*float(c["duration"])
+	current=sample(clip,elapsed); previous=current; blend_time=1.0
+	publish()
+
 
 static func load_source() -> bool:
 	if shared_mesh != null: return true

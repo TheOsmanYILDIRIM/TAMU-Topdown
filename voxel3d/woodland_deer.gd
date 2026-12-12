@@ -172,6 +172,15 @@ func terrain_root_y(at: Vector3,previous_y: float,dt: float,floor_at: Callable) 
 # Candidate explicit ledge gait. Use the exact hoof extents and existing
 # IK chains, pitch the torso around its authored pivot, then lower the
 # body by 3 cm for reach. No modification of source mesh or flat gait.
+# Distance-keyed non-looping terrain clips. Same approved skin/rig, separate
+# front/rear foot placements on the lower and upper tread.
+const TERRAIN_CLIPS := ["step_up","step_down"]
+const TERRAIN_HALF_SPAN := 0.70
+
+func terrain_pose(name: String,at: Vector3,origin: Vector3,yaw: float,ground: Callable) -> void:
+	if name not in TERRAIN_CLIPS: return
+	ledge_pose(at,origin,yaw,ground)
+
 func ledge_pose(at: Vector3,origin: Vector3,yaw: float,floor_at: Callable) -> void:
 	heading=yaw; rotation.y=yaw
 	var basis := Basis(Vector3.UP,yaw)
