@@ -88,12 +88,12 @@ func run() -> void:
 			var front := 0.0; var rear := 0.0
 			match species:
 				0:
-					visual=Deer.new(); name="Woodland Deer"; gait="trot" if slow else "run"
-					speed=C.DEER_TROT if slow else C.DEER_RUN
+					visual=Deer.new(); name="Woodland Deer"; gait="walk" if slow else "run"
+					speed=C.DEER_WALK if slow else C.DEER_RUN
 					front=0.40 if slow else 0.58; rear=0.35 if slow else 0.55
 				1:
-					visual=Cat.new(); name="Iz Avcisi"; gait="trot" if slow else "gallop"
-					speed=C.C05_TROT if slow else C.C05_RUN
+					visual=Cat.new(); name="Iz Avcisi"; gait="walk" if slow else "gallop"
+					speed=C.C05_WALK if slow else C.C05_RUN
 					front=0.74 if slow else 0.95; rear=0.70 if slow else 0.90
 				_:
 					visual=Kabuk.new(); name="Kabuk Sirti"; gait="trot" if slow else "charge"
@@ -115,9 +115,9 @@ func run() -> void:
 			if not profile.prepare(Vector3.ZERO,direction,base,changes,speed,front,rear,not slow): quit(1); return
 			var floor_fn := Callable(profile,"floor_at")
 			var clip_name := "step_down" if descending else "step_up"
-			var span := 0.70 if species==0 else (1.0 if species==1 else 1.15)
+			var span := 0.95 if species==0 else (1.5 if species==1 else 1.15)
 			var count := ceili(2.0*span/speed/DT)+1
-			label.text=name+" | "+clip_name+" | %.2f m/s"%speed
+			label.text=name+" | "+gait+" / "+clip_name+" | %.2f m/s"%speed
 			var worst := 0.0; var reach := 0.0; var distance := 0.0
 			var last_at := Vector3.ZERO; var root_speed := 0.0
 			var mixed_support_frames := 0
@@ -126,7 +126,7 @@ func run() -> void:
 				var at := direction*p
 				at.y=0.0
 				visual.position=at
-				visual.terrain_pose(clip_name,at,Vector3.ZERO,yaw,floor_fn)
+				visual.terrain_pose(clip_name,at,Vector3.ZERO,yaw,floor_fn,gait)
 				# Both elevations must be occupied by actual soles, not just
 				# by the guide/root. Count mixed support during the crossing.
 				var low := 0; var high := 0

@@ -97,8 +97,8 @@ def bake(root,out):
   for down in [False,True]:
    for t in np.linspace(0,step_duration,481):
     q=step_pose(t,down)[0]*.05
-    p=-step_span+step_speed*t
-    floor=np.where((q[:,:,2]+p<0) if down else (q[:,:,2]+p>=0),.2,0.)
+    progress_m=-step_span+step_speed*t
+    floor=np.where((q[:,:,2]+progress_m<0) if down else (q[:,:,2]+progress_m>=0),.2,0.)
     terrain_pen=max(terrain_pen,float(np.max(floor-q[:,:,1])))
     for ids in leg_faces:
      original=np.linalg.norm(A.V[ids]*.05-np.roll(A.V[ids]*.05,1,axis=1),axis=-1)

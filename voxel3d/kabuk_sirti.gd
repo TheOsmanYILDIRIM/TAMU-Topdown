@@ -24,7 +24,7 @@ const TERRAIN_HALF_SPAN := 1.15
 
 # Root is the lower tread reference while this authored clip is active.
 # One texture sample pair per vertex, just like the existing walk clip.
-func terrain_pose(name: String,at: Vector3,origin: Vector3,yaw: float,_ground: Callable) -> void:
+func terrain_pose(name: String,at: Vector3,origin: Vector3,yaw: float,_ground: Callable,_base_gait: String="walk") -> void:
 	if material==null or dead or name not in TERRAIN_CLIPS: return
 	heading=yaw; rotation.y=yaw
 	var p := (Basis(Vector3.UP,yaw).inverse()*(at-origin)).z

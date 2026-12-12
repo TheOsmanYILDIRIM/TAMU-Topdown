@@ -177,9 +177,61 @@ func terrain_root_y(at: Vector3,previous_y: float,dt: float,floor_at: Callable) 
 const TERRAIN_CLIPS := ["step_up","step_down"]
 const TERRAIN_HALF_SPAN := 0.70
 
-func terrain_pose(name: String,at: Vector3,origin: Vector3,yaw: float,ground: Callable) -> void:
-	if name not in TERRAIN_CLIPS: return
-	ledge_pose(at,origin,yaw,ground)
+func terrain_pose(name: String,at: Vector3,origin: Vector3,yaw: float,ground: Callable,base_gait: String="walk") -> void:
+	if name not in TERRAIN_CLIPS or not GAITS.has(base_gait): return
+	heading=yaw; rotation.y=yaw
+	var basis := Basis(Vector3.UP,yaw)
+	var inv := basis.inverse()
+	var progress := (inv*(at-origin)).z
+	var profile: Array=GAITS[base_gait]
+	var stride := float(profile[0])*float(profile[2])*UNIT
+	var duty := float(profile[1])
+	var cycle := progress/stride
+	var wave := TAU*cycle
+	var contacts: Array[Vector4]=[]
+	for i: int in range(4):
+		var u := fposmod(cycle+float(profile[4][i]),1.0)
+		var rest := rest_foot(i)*UNIT
+		rest.z+=stride*duty*0.5
+		contacts.append(Step.gait_contact(progress,rest,u,stride,duty,float(profile[3])*UNIT,origin,basis,0.05,0.075,ground))
+	var front := (contacts[0].w+contacts[1].w)*0.5
+	var rear := (contacts[2].w+contacts[3].w)*0.5
+	var left := (contacts[0].w+contacts[2].w)*0.5
+	var right := (contacts[1].w+contacts[3].w)*0.5
+	var pitch := -atan2(front-rear,0.55)*1.3+deg_to_rad(float(profile[6]))*cos(wave)
+	var roll := clampf(atan2(right-left,0.25),-0.16,0.16)
+	var neck := -deg_to_rad(4.0 if base_gait=="walk" else (6.0 if base_gait=="trot" else 9.0))*cos(wave-1.0)
+	var lift := ((front+rear)*0.5-at.y)/UNIT-float(profile[5])+0.10*sin(wave*2.0)
+	var angles := {1:Vector3(pitch,0,roll),4:Vector3(neck,0,0),5:Vector3(-neck*0.8-pitch*0.7,0,0),6:Vector3(0,-0.055*sin(wave),0),7:Vector3(0,0.055*sin(wave),0),8:Vector3(0,0.09*sin(wave),0)}
+	fk(angles,lift)
+	# Keep the authored stride, adjust torso height for exact two-bone
+	# reach on the split levels. No iterations and no leg scaling.
+	var lower := -2.4; var upper := 2.4
+	for i: int in range(4):
+		var chain: Array=LEGS[i]
+		var a: int=chain[0]; var b: int=chain[1]; var c: int=chain[2]
+		var parent: int=Data.PARENTS[a]
+		var hip := transforms[parent]*(pivots[a]-pivots[parent])
+		var sole := Vector3(contacts[i].x,contacts[i].y,contacts[i].z)
+		var goal := inv*(sole-at)/UNIT
+		var min_y := INF
+		for row: Array in Data.FEET[i]: min_y=minf(min_y,float(row[1])-pivots[c].y)
+		goal.y-=min_y
+		goal.z-=(rest_foot(i)-pivots[c]).z
+		var horizontal := Vector2(goal.x-hip.x,goal.z-hip.z).length_squared()
+		var l1 := pivots[a].distance_to(pivots[b]); var l2 := pivots[b].distance_to(pivots[c])
+		var max_v := sqrt(maxf(0.0,pow(l1+l2-0.0001,2)-horizontal))
+		var min_v := sqrt(maxf(0.0,pow(absf(l1-l2)+0.0001,2)-horizontal))
+		lower=maxf(lower,goal.y+min_v-hip.y)
+		upper=minf(upper,goal.y+max_v-hip.y)
+	var correction := clampf(0.0,lower,upper) if lower<=upper else clampf((lower+upper)*0.5,-2.4,2.4)
+	for i: int in range(transforms.size()): transforms[i].origin.y+=correction
+	reach_error=0.0
+	for i: int in range(4):
+		var point := Vector3(contacts[i].x,contacts[i].y,contacts[i].z)
+		last_points[i]=point
+		reach_error=maxf(reach_error,solve_leg(i,inv*(point-at)/UNIT,0.0))
+	apply_pose()
 
 func ledge_pose(at: Vector3,origin: Vector3,yaw: float,floor_at: Callable) -> void:
 	heading=yaw; rotation.y=yaw

@@ -11,6 +11,7 @@ static var shared_skin: Skin
 static var shared_material: StandardMaterial3D
 static var step_feet: Array[Dictionary]=[]
 static var step_stride := 0.2
+static var terrain_cycles: Dictionary={}
 var rig: Skeleton3D
 var model: MeshInstance3D
 var clip := "idle"
@@ -61,6 +62,28 @@ static func load_source() -> bool:
 		var extent := (hi-lo)*0.5
 		step_stride=maxf(step_stride,ceilf((extent.z*2.0+0.02)/0.2)*0.2)
 		step_feet.append({"sole":sole,"extent":extent})
+	# Extract each leg's touchdown, duty and actual touchdown sole from
+	# the approved clip bank once. No invented four-leg phase pattern.
+	terrain_cycles.clear()
+	for gait_name: String in ["walk","trot","gallop"]:
+		var source: Dictionary=data["clips"][gait_name]
+		var count_frames := int(source["count"])-1
+		var start_frame := int(source["start"])
+		var cycle_legs: Array[Dictionary]=[]
+		for i: int in range(4):
+			var touchdown := -1; var support_count := 0
+			for k: int in range(count_frames):
+				var active := bool(data["support"][start_frame+k][i])
+				if active:
+					support_count+=1
+					if not bool(data["support"][start_frame+posmod(k-1,count_frames)][i]): touchdown=k
+			if touchdown<0 or support_count==count_frames: return false
+			var leg: Dictionary=data["legs"][i]
+			var foot := int(leg["bones"][-1])
+			var sole: Vector3=step_feet[i]["sole"]
+			var anchor := frame_pose(start_frame+touchdown,foot)*sole
+			cycle_legs.append({"phase":float(touchdown)/float(count_frames),"duty":float(support_count)/float(count_frames),"anchor":anchor})
+		terrain_cycles[gait_name]=cycle_legs
 	var positions := PackedVector3Array(); var normals := PackedVector3Array(); var uv := PackedVector2Array()
 	var weights := PackedFloat32Array(); var bones := PackedInt32Array(); var indices := PackedInt32Array()
 	for i: int in range(data["vertices"].size()):
@@ -170,9 +193,61 @@ func ground_feet(at: Vector3,ground: Callable) -> void:
 const TERRAIN_CLIPS := ["step_up","step_down"]
 const TERRAIN_HALF_SPAN := 1.00
 
-func terrain_pose(name: String,at: Vector3,origin: Vector3,yaw: float,ground: Callable) -> void:
-	if name not in TERRAIN_CLIPS: return
-	ledge_pose(at,origin,yaw,ground)
+func terrain_pose(name: String,at: Vector3,origin: Vector3,yaw: float,ground: Callable,base_gait: String="walk") -> void:
+	if name not in TERRAIN_CLIPS or rig==null or not terrain_cycles.has(base_gait): return
+	heading=yaw; rotation.y=yaw
+	var basis := Basis(Vector3.UP,yaw); var inv := basis.inverse()
+	var progress := (inv*(at-origin)).z
+	var source: Dictionary=data["clips"][base_gait]
+	var stride := float(source["duration"])*float(source["speed"])
+	var cycle := progress/stride
+	# The original spine, head, tail, joint poses and cadence remain.
+	pose=sample(base_gait,cycle*float(source["duration"]))
+	var contacts: Array[Vector4]=[]
+	var fore := 0.0; var hind := 0.0
+	var fore_z := 0.0; var hind_z := 0.0
+	var pivot := Vector3.ZERO
+	for i: int in range(4):
+		var leg: Dictionary=data["legs"][i]
+		var foot: Dictionary=step_feet[i]
+		var native: Dictionary=terrain_cycles[base_gait][i]
+		var sole: Vector3=foot["sole"]; var extent: Vector3=foot["extent"]
+		var anchor: Vector3=native["anchor"]
+		var u := fposmod(cycle-float(native["phase"]),1.0)
+		var foot_bone := int(leg["bones"][-1])
+		var lift := maxf(0.0,(pose[foot_bone]*sole).y)
+		var c := Step.gait_contact(progress,anchor,u,stride,float(native["duty"]),maxf(0.035,lift),origin,basis,extent.x,extent.z,ground)
+		contacts.append(c)
+		if leg["kind"]=="hind": hind+=c.w*0.5; hind_z+=sole.z*0.5
+		else: fore+=c.w*0.5; fore_z+=sole.z*0.5
+		pivot+=(pose[int(leg["bones"][0])]*vec(leg["a"]))*0.25
+	var slope := Basis(Vector3.RIGHT,-atan2(fore-hind,maxf(0.2,absf(fore_z-hind_z))))
+	var shift := Vector3.UP*((fore+hind)*0.5-at.y)
+	var align := Transform3D(slope,pivot-slope*pivot+shift)
+	for i: int in range(pose.size()): pose[i]=align*pose[i]
+	var goals: Array[Vector3]=[]
+	var lower := -0.12; var upper := 0.12
+	for i: int in range(4):
+		var leg: Dictionary=data["legs"][i]; var ids: Array=leg["bones"]
+		var sole: Vector3=step_feet[i]["sole"]
+		var point := Vector3(contacts[i].x,contacts[i].y,contacts[i].z)
+		var goal := inv*(point-at)+vec(leg["paw"])-sole
+		goals.append(goal)
+		var a0 := vec(leg["a"]); var b0 := vec(leg["b"]); var c0 := vec(leg["c"])
+		var hip := pose[int(ids[0])]*a0
+		var target := goal
+		if leg["kind"]=="hind": target-=pose[int(ids[2])].basis*(vec(leg["paw"])-c0)
+		var horizontal := Vector2(hip.x-target.x,hip.z-target.z).length_squared()
+		var l1 := a0.distance_to(b0); var l2 := b0.distance_to(c0)
+		var max_v := sqrt(maxf(0.0,pow(l1+l2-0.0001,2)-horizontal))
+		var min_v := sqrt(maxf(0.0,pow(absf(l1-l2)+0.0001,2)-horizontal))
+		lower=maxf(lower,target.y+min_v-hip.y)
+		upper=minf(upper,target.y+max_v-hip.y)
+	var correction := clampf(0.0,lower,upper) if lower<=upper else clampf((lower+upper)*0.5,-0.12,0.12)
+	for i: int in range(pose.size()): pose[i].origin.y+=correction
+	reach_error=0.0
+	for i: int in range(4): correct_leg(i,goals[i],Basis.IDENTITY)
+	publish()
 
 func ledge_pose(at: Vector3,origin: Vector3,yaw: float,ground: Callable) -> void:
 	if rig==null or step_feet.size()!=4: return
