@@ -419,7 +419,7 @@ func motion_delta(id: String,dt: float,critical: bool=false) -> float:
 	var i: int=slots[id]; var a: Dictionary=records[id]; var body: Node3D=a["body"]
 	var d := distance_sq(body.position,focus)
 	var limit := C.COARSE_EXIT if coarse_flags[i]!=0 else C.COARSE_ENTER
-	var coarse := not critical and not is_urgent(id,body.position) and d>limit*limit and profiles[id]["category"]=="prey"
+	var coarse: bool = not critical and not is_urgent(id,body.position) and d>limit*limit and profiles[id]["category"]=="prey"
 	if coarse:
 		coarse=nearby_ids(body.position,C.INTERACTION_RADIUS,"hunter").is_empty() and nearby_ids(body.position,C.INTERACTION_RADIUS,"enemy").is_empty()
 	coarse_flags[i]=int(coarse)
