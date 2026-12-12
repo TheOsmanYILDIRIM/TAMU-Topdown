@@ -190,8 +190,10 @@ func run() -> void:
 	var newborn := C.newborn_record("core:woodland_deer",Vector2i(2,3),[0,0],3)
 	check(newborn_id=="surface:woodland_deer:b:0:3" and C.instance_group(newborn_id)=="surface:woodland_deer:herd:0" and C.valid_live_record(newborn_id,newborn,"surface",{}),"newborn stable ID and save schema")
 	check(not C.valid_live_record(C.birth_id("core:woodland_deer",1,3),newborn,"surface",{}) and not C.valid_live_record(C.birth_id("core:woodland_deer",0,6),newborn,"surface",{}),"unconfigured herd and mismatched birth day rejected")
-	var birth_actors := {"surface:woodland_deer:0":newborn,"surface:woodland_deer:1":newborn,newborn_id:newborn}
-	var birth_corpse := {C.birth_id("core:woodland_deer",0,6):{"cell":[0,0],"portions":2}}
+	var birth_actors := {"surface:woodland_deer:0":newborn,"surface:woodland_deer:1":newborn}
+	birth_actors[newborn_id]=newborn
+	var birth_corpse: Dictionary={}
+	birth_corpse[C.birth_id("core:woodland_deer",0,6)]={"cell":[0,0],"portions":2}
 	check(C.valid_population_records(birth_actors,{},"surface",{}) and not C.valid_population_records(birth_actors,birth_corpse,"surface",{}),"birth cap includes uneaten remains")
 	# New land creature admission: both directions must exist on its actual
 	# visual implementation. Legacy placeholder is the only existing exception.

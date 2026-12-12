@@ -1448,7 +1448,10 @@ func materialize_mob(id: String,record: Dictionary) -> bool:
 	if not mob_runtime.activate_record(id,record,region,state().get("mob_counts",{}),state()["removed"]): return false
 	dormant_mobs.erase(id)
 	mob_runtime.begin_step(0.0,player.position)
-	mob_runtime.advance_life_actor(id,clock.day,region)
+	# Old records without life must round-trip unchanged on an explicit wake.
+	# They join the next bounded calendar pass; saved age is advanced only
+	# if the game day actually advanced while they were dormant.
+	if record.has("life"): mob_runtime.advance_life_actor(id,clock.day,region)
 	return true
 
 func hibernate_mob(id: String) -> bool:

@@ -187,6 +187,8 @@ Kabul: mevcut animasyon ve düz zemin kalitesi gerilemez; geçersiz hücreye gir
 
 **A4 doğum (ilk iki otobur):** Geyik 3, Kabuk 5 oyun gününde en fazla 1 doğum denemesi/sürü (geçici tuning). İki yakın, sağlıklı, sakin yetişkin; yavru güvenli, kuru, düz, besin bulunan ve oyuncudan uzak hücreye doğar. Başlangıç ID'leri değişmez: yeni ID `surface:<species>:b:<group>:<birth_day>`, doğum günü/yaş invariantı ve configured group doğrulaması. Her sürü başlangıç kapasitesi +1; canlı/dormant/yenmemiş leş birlikte kapasiteyi tüketir, aynı gün yeniden doğum yok. Yeni ID hiçbir eski slotu diriltmez; tüketilmiş eski doğum tombstone'ları sonraki gün temizlenir. Mevcut V4 `mob_state` ve leş sözleşmesi dışında ikinci sağlık veya nüfus otoritesi yok. Günlük yaş kuyruğu bitince en fazla bir sürü denemesi/tick; diğer karelerde tarama yok. Yavru mevcut onaylı modelle gösterilir, yeni yavru geometrisi ve etçil üremesi açık. Testler dinamik ID, kombine kapasite, gerçek doğum, JSON save/load ve tek günlük doğum. CI açık.
 
+**CI düzeltmesi:** `f3bb664` [48993510056](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48993510056) Godot import ve mob testleri ilerledi, smoke `central wake preserves identity and health` başarısız: eski life'sız kayıt explicit wake sırasında metadata kazanıyordu. Eski kayıt explicit wake'de aynen korunur; sonraki günlük kuyruğa katılır. Var olan life yalnız gün ilerlediyse değişir. Test kaldırılmadı. Yeni doğum ve yaş CI tekrar doğrulanacak.
+
 Kabul: oyuncuya bağlı olmayan doğal yaşam; ölçülebilir düşük karar maliyeti; mevcut avlanma/leş kayıtlarında regresyon yok.
 
 ## 5. Bölgesel simülasyon
