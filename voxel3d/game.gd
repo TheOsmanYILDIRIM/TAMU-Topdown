@@ -125,7 +125,19 @@ var return_sector := Vector2i.ZERO
 var sector_preview: World
 # At a corner, keep both side pages and their diagonal. One worker and
 # one incremental static builder, at most three preview nodes in memory.
-const MAX_STREAM_PREVIEWS := 3
+# The gameplay circle is independent of the backing page lattice.
+# 120 m maximum visual radius intersects at most 24 other 64 m pages.
+const MAX_STREAM_PREVIEWS := 24
+var window_cursor := 0
+var window_calendar_cursor := 0
+var window_visual_radius := MobConfig.STATIC_RADIUS
+var window_simulated_pages := 0
+var window_decisions := 0
+var window_paths := 0
+var window_poses := 0
+var window_peak_decisions := 0
+var window_peak_paths := 0
+var window_peak_poses := 0
 var stream_pages: Dictionary={}
 var preview_build_page: World
 var stream_peak_pages := 0
@@ -212,6 +224,8 @@ func _prepare_tree_impostors() -> void:
 	if is_instance_valid(world):
 		world.refresh_tree_impostors()
 		world.update_tree_visibility(camera.position,player_visual.global_position)
+		for target: World in stream_pages.values():
+			if target.static_ready: target.refresh_tree_impostors()
 		apply_lighting()
 
 func page_state(layer: String,page: Vector2i,create: bool=false) -> Dictionary:
@@ -243,7 +257,7 @@ func select_stream_preview(page: Vector2i) -> void:
 	preview_sector=page if is_instance_valid(sector_preview) else Vector2i.ZERO
 	sync_stream_neighbors()
 
-func discard_preview(keep: World=null,retain: bool=false,next_page: Vector2i=Vector2i.ZERO) -> void:
+func discard_preview(keep: World=null,retain: bool=false,next_page: Vector2i=Vector2i.ZERO,preserve: bool=true) -> void:
 	if is_instance_valid(world):
 		world.neighbor=null
 		world.neighbor_direction=Vector2i.ZERO
@@ -253,9 +267,10 @@ func discard_preview(keep: World=null,retain: bool=false,next_page: Vector2i=Vec
 		if target==keep:
 			stream_pages.erase(key)
 			continue
-		var rel := key-next_page
-		if retain and is_instance_valid(target) and target.static_ready and maxi(absi(rel.x),absi(rel.y))==1: continue
-		if is_instance_valid(target): target.free()
+		if retain and is_instance_valid(target) and target.static_ready: continue
+		if is_instance_valid(target):
+			if preserve: save_page_ecology(target)
+			target.free()
 		stream_pages.erase(key)
 	sector_preview=null
 	reset_preview_builder()
@@ -265,17 +280,18 @@ func retire_active_page() -> World:
 	retired.disable_viewer()
 	if is_instance_valid(select_marker): select_marker.free()
 	if is_instance_valid(preview): preview.free()
-	for provider: Node in prey_groups:
-		if is_instance_valid(provider): provider.free()
-	if is_instance_valid(hunting): hunting.free()
-	for node: Node in retired.objects_root.get_children():
-		var id := str(node.get_meta("id",""))
-		if not MobConfig.instance_species(id,region).is_empty():
+	if not retired.ecology.is_empty():
+		retired.ecology["population"]=capture_population_context()
+		var id := MobConfig.initial_id("core:legacy_enemy",0,region)
+		if is_instance_valid(enemy):
+			if enemy_hp>0: dormant_mobs[id]=MobConfig.capture_actor(id,{"cell":enemy_nav_cell,"health":enemy_hp},region)
 			retired.objects.erase(id)
-			node.free()
+			enemy.free()
+		var runtime: MobRuntime=retired.ecology["runtime"]
+		for i: int in range(runtime.sources.size()-1,-1,-1):
+			if runtime.sources[i]["profile"]=="enemy": runtime.sources.remove_at(i)
+		runtime.begin_step(0.0,retired.to_local(player.global_position))
 	retired.object_revision+=1
-	retired.mob_step_reservations.clear()
-	retired.rebuild_navigation()
 	retired.set_pick_enabled(false)
 	if is_instance_valid(retired.vegetation): retired.vegetation.reset_contacts()
 	retired.prepared_branches=state().get("branches",[]).duplicate(true)
@@ -290,7 +306,7 @@ func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true,
 	if preserve_population and ready_world and not legacy_generation:
 		state()["mob_state"]=capture_mob_state()
 	stream_epoch+=1
-	discard_preview(prepared_world,same_layer,page)
+	discard_preview(prepared_world,same_layer,page,preserve_population)
 	if same_layer: retired=retire_active_page()
 	queued_cross=Vector2i.ZERO
 	cross_target=Vector2i(999,999)
@@ -413,32 +429,13 @@ func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true,
 		spawn = Vector2i.ZERO
 	player.position = world.center(spawn)
 	world.player_cell = spawn
-	if saved_actors is Dictionary: restore_saved_enemy()
 	if next=="surface" and not legacy_generation:
-		var population_anchor := spawn if active_sector==Vector2i.ZERO else Vector2i.ZERO
-		create_prey_groups(population_anchor,saved_actors)
-		hunting=Hunting.new(); hunting.name="Hunting"; world.add_child(hunting)
-		if not state().has("carcasses"): state()["carcasses"]={}
-		var hunt_groups: Array[Node]=prey_groups.duplicate()
-		hunt_groups.sort_custom(func(a: Node,b: Node) -> bool:
-			var left := int(a.group_index)*100+int(MobConfig.SPECIES[a.mob_species()].get("hunt_priority",99))
-			var right := int(b.group_index)*100+int(MobConfig.SPECIES[b.mob_species()].get("hunt_priority",99))
-			return left<right)
-		hunting.setup(world,hunt_groups,state()["carcasses"])
-		hunting.c05_removed=state()["removed"]
-		for species: String in MobConfig.hunter_species(region):
-			for slot: int in range(MobConfig.configured_slots(species,state().get("mob_counts",{}))):
-				var id := MobConfig.instance_id(species,slot,region)
-				if saved_actors is Dictionary:
-					if not saved_actors.has(id) and not hunting.carcasses.has(id): continue
-					if hunting.spawn_catalog(species,state()["removed"],population_anchor,slot,saved_actors.get(id,{})): dormant_mobs.erase(id)
-				else: hunting.spawn_catalog(species,state()["removed"],population_anchor,slot)
-		if saved_actors is Dictionary:
-			for id: String in saved_actors.keys():
-				if MobConfig.is_birth_id(id) and MobConfig.instance_species(id,region)=="core:iz_avcisi":
-					if hunting.restore_live(id,saved_actors[id]): dormant_mobs.erase(id)
-		for id: String in hunting.carcasses:
-			if MobConfig.is_birth_id(id) and MobConfig.instance_species(id,region)=="core:iz_avcisi": hunting.spawn_c05(state()["removed"],population_anchor,0,{},id)
+		if world.ecology.is_empty():
+			var population_anchor := spawn if active_sector==Vector2i.ZERO else Vector2i.ZERO
+			build_page_ecology(world,state(),population_anchor,dormant_mobs,saved_actors)
+		bind_page_ecology(world)
+		if state().has("mob_state") or dormant_mobs.has(MobConfig.initial_id("core:legacy_enemy",0,region)): restore_saved_enemy()
+	elif saved_actors is Dictionary: restore_saved_enemy()
 	setup_mob_runtime()
 	world.rebuild_navigation()
 	if not prepared_static:
@@ -460,8 +457,9 @@ func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true,
 	apply_lighting()
 	message("Mağara" if next == "cave" else "Fısıltı Ormanı")
 
-func create_prey_groups(spawn: Vector2i,saved_actors: Variant) -> void:
-	var counts: Dictionary=state().get("mob_counts",{})
+func create_page_prey_groups(target: World,page_record: Dictionary,spawn: Vector2i,saved_actors: Variant) -> Array[Node]:
+	var groups: Array[Node]=[]
+	var counts: Dictionary=page_record.get("mob_counts",{})
 	var species_ids := MobConfig.prey_species(region)
 	var maximum := 0
 	for species: String in species_ids:
@@ -476,14 +474,101 @@ func create_prey_groups(spawn: Vector2i,saved_actors: Variant) -> void:
 				continue
 			var provider: Node=script.new()
 			provider.name=str(entry["provider_name"]) if index==0 else "%s_%d"%[entry["provider_name"],index]
-			world.add_child(provider)
+			target.add_child(provider)
 			var anchor := spawn if index==0 else spawn+Vector2i(22 if spawn.x<0 else -22,0)
-			provider.setup(world,state()["removed"],anchor,world.sector_seed+int(entry["seed_offset"])+index*1009,index,saved_actors)
-			prey_groups.append(provider)
-			# Historical typed aliases for existing callers and regression tests.
-			if index==0:
-				if species=="core:woodland_deer": wildlife=provider as WoodlandDeerPopulation
-				elif species=="core:kabuk_sirti": armored_wildlife=provider as KabukSirtiPopulation
+			provider.setup(target,page_record["removed"],anchor,target.sector_seed+int(entry["seed_offset"])+index*1009,index,saved_actors)
+			groups.append(provider)
+	return groups
+
+# All biology providers retain their page-local save IDs and live state.
+# A crossing rebinds the active interaction aliases, never recreates a herd
+# that is already inside the player-centered simulation window.
+func build_page_ecology(target: World,page_record: Dictionary,anchor: Vector2i,dormant: Dictionary,saved: Variant) -> void:
+	var groups := create_page_prey_groups(target,page_record,anchor,saved)
+	var hunter := Hunting.new()
+	hunter.name="Hunting"; target.add_child(hunter)
+	if not page_record.has("carcasses"): page_record["carcasses"]={}
+	var ordered: Array[Node]=groups.duplicate()
+	ordered.sort_custom(func(a: Node,b: Node) -> bool:
+		var left := int(a.group_index)*100+int(MobConfig.SPECIES[a.mob_species()].get("hunt_priority",99))
+		var right := int(b.group_index)*100+int(MobConfig.SPECIES[b.mob_species()].get("hunt_priority",99))
+		return left<right)
+	hunter.setup(target,ordered,page_record["carcasses"])
+	hunter.c05_removed=page_record["removed"]
+	for species: String in MobConfig.hunter_species(region):
+		for slot: int in range(MobConfig.configured_slots(species,page_record.get("mob_counts",{}))):
+			var id := MobConfig.instance_id(species,slot,region)
+			if saved is Dictionary:
+				if not saved.has(id) and not hunter.carcasses.has(id): continue
+				if hunter.spawn_catalog(species,page_record["removed"],anchor,slot,saved.get(id,{})): dormant.erase(id)
+			else: hunter.spawn_catalog(species,page_record["removed"],anchor,slot)
+	if saved is Dictionary:
+		for id: String in saved.keys():
+			if MobConfig.is_birth_id(id) and MobConfig.instance_species(id,region)=="core:iz_avcisi":
+				if hunter.restore_live(id,saved[id]): dormant.erase(id)
+	for id: String in hunter.carcasses:
+		if MobConfig.is_birth_id(id) and MobConfig.instance_species(id,region)=="core:iz_avcisi": hunter.spawn_c05(page_record["removed"],anchor,0,{},id)
+	var runtime := MobRuntime.new()
+	runtime.windowed=true
+	hunter.runtime=runtime
+	runtime.register_source(hunter.hunters,"hunter","hunter",true,Callable(hunter,"mob_tick"),Callable(hunter,"render_catalog"),Callable(hunter,"threats"),Callable(hunter,"hurt"),"",hunter)
+	for provider: Node in groups:
+		provider.runtime=runtime
+		var species: String=provider.mob_species()
+		var entry: Dictionary=MobConfig.SPECIES[species]
+		runtime.register_source(provider.animals,str(entry["profile"]),str(entry["category"]),true,Callable(provider,"mob_tick"),Callable(provider,"render"),Callable(),Callable(),species,provider,provider.mob_group())
+	target.ecology={"groups":groups,"hunting":hunter,"runtime":runtime,"dormant":dormant,"population":{}}
+	runtime.begin_step(0.0,target.to_local(player.global_position))
+	if target!=world: target.set_pick_enabled(false)
+
+func bind_page_ecology(target: World) -> void:
+	prey_groups.assign(target.ecology["groups"])
+	hunting=target.ecology["hunting"]
+	mob_runtime=target.ecology["runtime"]
+	dormant_mobs=target.ecology["dormant"]
+	wildlife=null; armored_wildlife=null
+	for provider: Node in prey_groups:
+		if int(provider.group_index)!=0: continue
+		if provider.mob_species()=="core:woodland_deer": wildlife=provider as WoodlandDeerPopulation
+		elif provider.mob_species()=="core:kabuk_sirti": armored_wildlife=provider as KabukSirtiPopulation
+	restore_population_context(target.ecology.get("population",{}))
+
+func capture_population_context() -> Dictionary:
+	return {"day":population_day,"cursor":population_cursor,"live":population_live,"adults":population_adults,"occupied":population_occupied,"prey":population_prey}
+
+func restore_population_context(value: Dictionary) -> void:
+	population_day=int(value.get("day",-1)); population_cursor=int(value.get("cursor",0))
+	population_live=value.get("live",{}); population_adults=value.get("adults",{})
+	population_occupied=value.get("occupied",{}); population_prey=int(value.get("prey",0))
+
+func save_page_ecology(target: World) -> void:
+	if target.ecology.is_empty(): return
+	var record := page_state(region,target.sector,true)
+	var actors: Dictionary=target.ecology["dormant"].duplicate(true)
+	for provider: Node in target.ecology["groups"]:
+		if is_instance_valid(provider): actors.merge(provider.save_live_records(),true)
+	var hunter: Hunting=target.ecology["hunting"]
+	if is_instance_valid(hunter): actors.merge(hunter.save_live_records(),true)
+	for id: Variant in actors.keys():
+		if record["removed"].has(id): actors.erase(id)
+	record["mob_state"]={"version":1,"actors":actors}
+
+func suspend_page_ecology(target: World) -> void:
+	if target.ecology.is_empty(): return
+	save_page_ecology(target)
+	for provider: Node in target.ecology["groups"]:
+		if is_instance_valid(provider): provider.free()
+	var hunter: Hunting=target.ecology["hunting"]
+	if is_instance_valid(hunter): hunter.free()
+	for node: Node in target.objects_root.get_children():
+		var id := str(node.get_meta("id",""))
+		if not MobConfig.instance_species(id,region).is_empty():
+			target.objects.erase(id)
+			node.free()
+	target.ecology={}
+	target.mob_step_reservations.clear()
+	target.object_revision+=1
+	target.rebuild_navigation()
 
 func populate() -> void:
 	populate_start_resources(world,state(),region)
@@ -712,14 +797,29 @@ func render_motion(delta: float, fraction: float) -> void:
 		update_ambient_visual(pose,delta,busy,afloat,moving,water)
 	elif is_instance_valid(player_character) and death and not paused_game:
 		update_player_death_visual(delta)
-	if mob_runtime!=null and not paused_game and not death: mob_runtime.begin_render(delta,pose,camera)
+	var render_budget := {"poses":MobConfig.POSES_PER_FRAME}
+	if mob_runtime!=null and not paused_game and not death:
+		mob_runtime.shared_budget=render_budget
+		mob_runtime.begin_render(delta,pose,camera)
 	if is_instance_valid(enemy) and is_instance_valid(enemy_visual):
 		if mob_runtime!=null: enemy_visual.visible=mob_runtime.drawn(str(enemy.get_meta("id")))
 		var enemy_pose := enemy_previous.lerp(enemy.position,alpha)
 		enemy_visual_height = smooth_ground_height(enemy_visual_height,enemy_pose,delta)
 		enemy_pose.y = enemy_visual_height
 		enemy_visual.position = enemy_pose-enemy.position
-	if mob_runtime!=null: mob_runtime.render(delta,alpha,paused_game or death)
+	if mob_runtime!=null:
+		mob_runtime.render(delta,alpha,paused_game or death)
+		mob_runtime.shared_budget={}
+	if not paused_game and not death:
+		for target: World in stream_pages.values():
+			if target.ecology.is_empty(): continue
+			var runtime: MobRuntime=target.ecology["runtime"]
+			runtime.shared_budget=render_budget
+			runtime.begin_render(delta,target.to_local(pose),camera,target.global_position)
+			runtime.render(delta,alpha,false)
+			runtime.shared_budget={}
+	window_poses=MobConfig.POSES_PER_FRAME-int(render_budget["poses"])
+	window_peak_poses=maxi(window_peak_poses,window_poses)
 	update_camera(pose,delta)
 	if is_instance_valid(world.vegetation):
 		var actors: Dictionary=mob_runtime.contact_positions() if mob_runtime!=null else {}
@@ -729,6 +829,8 @@ func render_motion(delta: float, fraction: float) -> void:
 	if visibility_timer >= 0.1:
 		visibility_timer = 0.0
 		world.update_tree_visibility(camera.position,pose)
+		for target: World in stream_pages.values():
+			target.update_tree_visibility(camera.position,pose)
 
 ## Directional, range-limited events from actual hostile movement/windup.
 ## Terrain occlusion is sampled in physics time, not per render frame.
@@ -1535,14 +1637,14 @@ func _physics_process(delta: float) -> void:
 			var id := str(enemy.get_meta("id"))
 			if not enemy_records.has(id): enemy_records[id]={"body":enemy,"health":enemy_hp}
 			enemy_records[id]["health"]=enemy_hp
-		mob_runtime.begin_step(delta,player.position)
-	if mob_runtime!=null: hp=mob_runtime.simulate(delta,player.position,hp)
+	if mob_runtime!=null: simulate_window(delta)
 	clock.tick(delta)
 	if mob_runtime!=null and not legacy_generation:
 		if mob_runtime.life_day!=clock.day or mob_runtime.life_cursor<mob_runtime.life_queue.size():
 			mob_runtime.tick_life(clock.day,region)
 		elif region=="surface" and population_due(clock.day):
 			tick_population(clock.day)
+		if region=="surface": tick_neighbor_calendar(clock.day)
 	needs.tick(delta)
 	if needs.hunger<=0 or needs.thirst<=0:
 		hp = maxf(0,hp-delta*2.0*(int(needs.hunger<=0)+int(needs.thirst<=0)))
@@ -1629,21 +1731,42 @@ func nearest_sector_direction() -> Vector2i:
 			best=gap; result=d
 	return result
 
+# Circle-to-AABB distance is independent of the backing page index.
+func page_distance_sq(page: Vector2i) -> float:
+	var offset := Vector2(page-active_sector)*S.SECTOR_METRES
+	var p := Vector2(player.position.x,player.position.z)-offset
+	var d := Vector2(maxf(0.0,absf(p.x)-S.SECTOR_METRES*0.5),maxf(0.0,absf(p.y)-S.SECTOR_METRES*0.5))
+	return d.length_squared()
+
+func visual_radius_for_aspect(aspect: float) -> float:
+	# Orthographic height is fixed; wider screens extend only static coverage.
+	var span := camera.size*maxf(1.0,aspect)
+	return clampf(span*0.75+20.0,MobConfig.STATIC_RADIUS,MobConfig.STATIC_MAX)
+
+func visual_stream_radius() -> float:
+	var size := get_viewport().get_visible_rect().size
+	return visual_radius_for_aspect(size.x/maxf(size.y,1.0))
+
 func desired_stream_pages() -> Array[Vector2i]:
 	var wanted: Array[Vector2i]=[]
 	var forced := seam_direction if seam_direction!=Vector2i.ZERO else queued_cross
 	if forced!=Vector2i.ZERO and S.valid_sector(active_sector+forced): wanted.append(active_sector+forced)
-	var p := world.player_cell
-	var horizontal := Vector2i.ZERO
-	var vertical := Vector2i.ZERO
-	if p.x<-11: horizontal=Vector2i.LEFT
-	elif p.x>=11: horizontal=Vector2i.RIGHT
-	if p.y<-11: vertical=Vector2i.UP
-	elif p.y>=11: vertical=Vector2i.DOWN
-	var nearest := nearest_sector_direction()
-	for d: Vector2i in [nearest,horizontal,vertical,horizontal+vertical]:
-		var page := active_sector+d
-		if d!=Vector2i.ZERO and S.valid_sector(page) and not wanted.has(page) and wanted.size()<MAX_STREAM_PREVIEWS: wanted.append(page)
+	var radius := visual_stream_radius()
+	var extent := ceili(radius/S.SECTOR_METRES)+1
+	var candidates: Array[Vector2i]=[]
+	for z: int in range(-extent,extent+1):
+		for x: int in range(-extent,extent+1):
+			var page := active_sector+Vector2i(x,z)
+			if page==active_sector or wanted.has(page) or not S.valid_sector(page): continue
+			if page_distance_sq(page)<=radius*radius: candidates.append(page)
+	candidates.sort_custom(func(a: Vector2i,b: Vector2i) -> bool:
+		var da := page_distance_sq(a)
+		var db := page_distance_sq(b)
+		if da!=db: return da<db
+		return a.x<b.x if a.x!=b.x else a.y<b.y)
+	for page: Vector2i in candidates:
+		if wanted.size()>=MAX_STREAM_PREVIEWS: break
+		wanted.append(page)
 	return wanted
 
 func prune_stream_pages(wanted: Array[Vector2i]) -> void:
@@ -1653,11 +1776,13 @@ func prune_stream_pages(wanted: Array[Vector2i]) -> void:
 		if target==preview_build_page: reset_preview_builder()
 		if target==sector_preview: sector_preview=null
 		stream_pages.erase(page)
-		if is_instance_valid(target): target.free()
+		if is_instance_valid(target):
+			save_page_ecology(target)
+			target.free()
 	sync_stream_neighbors()
 
 func request_sector_preview(d: Vector2i) -> void:
-	if legacy_generation or d==Vector2i.ZERO or maxi(absi(d.x),absi(d.y))>1 or not S.valid_sector(active_sector+d): return
+	if legacy_generation or d==Vector2i.ZERO or not S.valid_sector(active_sector+d): return
 	var destination := active_sector+d
 	if stream_pages.has(destination):
 		select_stream_preview(destination)
@@ -1677,17 +1802,24 @@ func pump_sector_stream() -> void:
 	if legacy_generation: return
 	var wanted := desired_stream_pages()
 	prune_stream_pages(wanted)
+	window_visual_radius=visual_stream_radius()
+	var native_radius := ceili(minf(window_visual_radius,visual_radius_for_aspect(get_viewport().get_visible_rect().size.x/maxf(1.0,get_viewport().get_visible_rect().size.y))))
+	world.viewer.view_distance=native_radius
+	world.terrain.max_view_distance=ceili(float(native_radius)/S.VOXEL_M)+16
+	for target: World in stream_pages.values():
+		target.terrain.max_view_distance=world.terrain.max_view_distance
 	if stream_worker!=null and not stream_worker.is_alive():
 		var prepared: Variant=stream_worker.wait_to_finish()
 		stream_worker=null
 		if stream_worker_epoch==stream_epoch and prepared is Dictionary and wanted.has(stream_worker_sector) and stream_pages.size()<MAX_STREAM_PREVIEWS:
 			var d := stream_worker_sector-active_sector
-			if maxi(absi(d.x),absi(d.y))==1:
+			if d!=Vector2i.ZERO:
 				var target := World.new()
 				target.position=Vector3(d.x,0,d.y)*S.SECTOR_METRES
 				add_child(target)
 				target.setup(SEED+(71 if region=="cave" else 0),region=="cave",page_state(region,stream_worker_sector)["edits"],false,stream_worker_sector,prepared,true)
 				stream_pages[stream_worker_sector]=target
+				target.terrain.max_view_distance=world.terrain.max_view_distance
 				preview_build_page=target
 				preview_build_record=page_state(region,stream_worker_sector).duplicate(true)
 				preview_build_rng.seed=target.sector_seed
@@ -1706,6 +1838,92 @@ func pump_sector_stream() -> void:
 	else:
 		sector_preview=null
 		sync_stream_neighbors()
+	update_window_membership()
+
+# Only the circle determines live ecology. Prepare at most one additional
+# page per tick; far page data and visual resources never run AI.
+func update_window_membership() -> void:
+	if legacy_generation or region!="surface": return
+	var changed := false
+	for page: Vector2i in stream_pages:
+		var target: World=stream_pages[page]
+		if not target.static_ready: continue
+		var distance := page_distance_sq(page)
+		if distance<=MobConfig.SIM_FAR*MobConfig.SIM_FAR and target.ecology.is_empty() and not changed:
+			var record := page_state(region,page,true)
+			var dormant: Dictionary=record.get("mob_state",{}).get("actors",{}).duplicate(true)
+			var saved: Variant=dormant if record.has("mob_state") else null
+			target.player_cell=target.cell_at(target.to_local(player.global_position))
+			build_page_ecology(target,record,Vector2i.ZERO,dormant,saved)
+			changed=true
+		elif distance>MobConfig.SIM_FAR*MobConfig.SIM_FAR and not target.ecology.is_empty() and not changed:
+			suspend_page_ecology(target)
+			changed=true
+
+func window_pages() -> Array[World]:
+	var pages: Array[World]=[world]
+	for page: Vector2i in stream_pages:
+		var target: World=stream_pages[page]
+		if not target.ecology.is_empty() and page_distance_sq(page)<=MobConfig.SIM_FAR*MobConfig.SIM_FAR: pages.append(target)
+	return pages
+
+func simulate_window(delta: float) -> void:
+	var pages := window_pages()
+	var peers: Array[Node]=[]
+	for target: World in pages: peers.append(target)
+	# Include static/cancelled workers until they actually finish.
+	for target: World in stream_pages.values():
+		if not peers.has(target): peers.append(target)
+	for target: World in peers: target.nav_peers=peers
+	var budget := {"ai":MobConfig.DECISIONS_PER_TICK,"paths":MobConfig.PATH_REQUESTS_PER_TICK}
+	window_simulated_pages=pages.size()
+	for i: int in range(pages.size()):
+		var target: World=pages[(window_cursor+i)%pages.size()]
+		var runtime: MobRuntime=mob_runtime if target==world else target.ecology["runtime"]
+		if runtime==null: continue
+		var at := target.to_local(player.global_position)
+		if target!=world:
+			target.player_cell=target.cell_at(at)
+			target.pump_navigation()
+		runtime.shared_budget=budget
+		runtime.begin_step(delta,at)
+		hp=runtime.simulate(delta,at,hp)
+		runtime.shared_budget={}
+	window_cursor=(window_cursor+1)%pages.size()
+	window_decisions=MobConfig.DECISIONS_PER_TICK-int(budget["ai"])
+	window_paths=MobConfig.PATH_REQUESTS_PER_TICK-int(budget["paths"])
+	window_peak_decisions=maxi(window_peak_decisions,window_decisions)
+	window_peak_paths=maxi(window_peak_paths,window_paths)
+
+# A single bounded calendar update in a second page per tick. The helper
+# switches only page-local aliases during a synchronous population operation.
+func tick_neighbor_calendar(day: int) -> void:
+	var pages := window_pages()
+	if pages.size()<2: return
+	window_calendar_cursor=(window_calendar_cursor+1)%(pages.size()-1)
+	var target: World=pages[1+window_calendar_cursor]
+	var runtime: MobRuntime=target.ecology["runtime"]
+	if runtime.life_day!=day or runtime.life_cursor<runtime.life_queue.size():
+		runtime.tick_life(day,region)
+		return
+	var current_world := world
+	var current_sector := active_sector
+	var current_runtime := mob_runtime
+	var current_hunter := hunting
+	var current_groups: Array[Node]=prey_groups.duplicate()
+	var current_dormant := dormant_mobs
+	var current_population := capture_population_context()
+	world=target; active_sector=target.sector
+	mob_runtime=runtime; hunting=target.ecology["hunting"]
+	prey_groups.assign(target.ecology["groups"])
+	dormant_mobs=target.ecology["dormant"]
+	restore_population_context(target.ecology.get("population",{}))
+	if population_due(day): tick_population(day)
+	target.ecology["population"]=capture_population_context()
+	world=current_world; active_sector=current_sector
+	mob_runtime=current_runtime; hunting=current_hunter
+	prey_groups.assign(current_groups); dormant_mobs=current_dormant
+	restore_population_context(current_population)
 # Static objects are generated ahead of entry. No preview mobs or pick
 # collisions; the active provider registry is still the sole AI authority.
 
@@ -1966,7 +2184,8 @@ func birth_outcome(species: String,reason: String) -> String:
 	return ""
 
 func population_hidden(p: Vector3) -> bool:
-	if p.distance_squared_to(player.position)<MobConfig.POPULATION_PLAYER_CLEARANCE*MobConfig.POPULATION_PLAYER_CLEARANCE: return false
+	p=world.to_global(p)
+	if p.distance_squared_to(player.global_position)<MobConfig.POPULATION_PLAYER_CLEARANCE*MobConfig.POPULATION_PLAYER_CLEARANCE: return false
 	# Conservative body/canopy margin; no appearance inside the actual camera.
 	if camera.is_position_in_frustum(p+Vector3(0,1,0)): return false
 	for x: float in [-2.0,2.0]:
@@ -2020,7 +2239,7 @@ func try_population(species: String,group: int,provider: Node,day: int) -> Strin
 		population_occupied[key]=int(population_occupied.get(key,0))+1
 		if migrant: population_adults[key]=int(population_adults.get(key,0))+1
 		if not predator: population_prey+=1
-		mob_runtime.begin_step(0.0,player.position)
+		mob_runtime.begin_step(0.0,world.to_local(player.global_position))
 		birth_outcome(species,"migrant" if migrant else "born")
 		return id
 	return birth_outcome(species,"no_hidden_site")
@@ -2038,6 +2257,8 @@ func capture_mob_state() -> Dictionary:
 	return {"version":1,"actors":actors}
 
 func snapshot() -> Dictionary:
+	if not legacy_generation:
+		for target: World in stream_pages.values(): save_page_ecology(target)
 	var result := {"format":"tamu-voxel-v3" if legacy_generation else "tamu-voxel-v4","seed":SEED,"region":region,"cell":[world.player_cell.x,world.player_cell.y],"return":[surface_return.x,surface_return.y],"regions":regions.duplicate(true),"inventory":inventory.snapshot_all(),"quests":quests.snapshot_all(),"clock":clock.to_save(),"needs":needs.to_save(),"hp":hp,"xp":xp,"points":stat_points,"strength":strength,"serial":serial}
 	if not legacy_generation:
 		result["appearance"]=character_appearance.duplicate(true)
@@ -2179,23 +2400,20 @@ func load_game(slot: int = -1) -> Error:
 # Region-scoped coordinator, sharing the existing authoritative dictionaries.
 # New biological species register once; their own policy/HP/save remains theirs.
 func setup_mob_runtime() -> void:
-	mob_runtime=MobRuntime.new()
+	if world.ecology.is_empty(): mob_runtime=MobRuntime.new()
+	else: mob_runtime=world.ecology["runtime"]
+	mob_runtime.windowed=not legacy_generation
 	enemy_records.clear()
 	if is_instance_valid(enemy):
 		enemy_records[str(enemy.get_meta("id"))]={"body":enemy,"health":enemy_hp}
 	mob_runtime.register_source(enemy_records,"enemy","enemy",false,Callable(self,"mob_tick_enemy"),Callable(),Callable(),Callable(),"core:legacy_enemy")
-	if is_instance_valid(hunting):
-		hunting.runtime=mob_runtime
-		mob_runtime.register_source(hunting.hunters,"hunter","hunter",true,Callable(hunting,"mob_tick"),Callable(hunting,"render_catalog"),Callable(hunting,"threats"),Callable(hunting,"hurt"),"",hunting)
-	for provider: Node in prey_groups:
-		provider.runtime=mob_runtime
-		var species: String=provider.mob_species()
-		var entry: Dictionary=MobConfig.SPECIES[species]
-		mob_runtime.register_source(provider.animals,str(entry["profile"]),str(entry["category"]),true,Callable(provider,"mob_tick"),Callable(provider,"render"),Callable(),Callable(),species,provider,provider.mob_group())
+	# Keep legacy enemy first, as in the prior coordinator registration order.
+	mob_runtime.sources.push_front(mob_runtime.sources.pop_back())
 	mob_runtime.begin_step(0.0,player.position)
 
 # Legacy enemy keeps its existing combat authority and real-time windup.
 func mob_tick_enemy(dt: float,_at: Vector3,_health: float,_threats: Dictionary,_defend: Callable) -> float:
+	if is_instance_valid(enemy) and mob_runtime.windowed and mob_runtime.simulation_band(enemy.position)>=2: return 0.0
 	var before := hp
 	var enemy_before := enemy.position if is_instance_valid(enemy) else Vector3.ZERO
 	var mode_before := enemy_mode

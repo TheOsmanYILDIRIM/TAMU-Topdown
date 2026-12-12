@@ -636,11 +636,16 @@ func verify_sector_stream(game) -> void:
 	if not is_instance_valid(game.sector_preview): return
 	var preview: World=game.sector_preview
 	check(preview.generator.voxel_origin==Vector2i(S.SECTOR_VOXELS,0) and preview.generator.base_levels!=original_base,"neighbor uses distinct global terrain")
-	var preview_only := preview.viewer==null and preview.static_ready
-	for id: String in preview.objects:
-		var body: Node3D=preview.objects[id]
-		if not load("res://voxel3d/mob_config.gd").instance_species(id,"surface").is_empty() or int(body.collision_layer)!=0: preview_only=false
-	check(preview_only,"preview has static resources, no AI or pick collisions")
+	check(preview.viewer==null and preview.static_ready and not preview.pick_enabled,"neighbor reuses native static assets without a second viewer")
+	check(not preview.ecology.is_empty(),"neighbor inside gameplay circle materializes its native ecology before entry")
+	var next_runtime: Variant=preview.ecology.get("runtime")
+	var previous_runtime: Variant=game.mob_runtime
+	var old_now: float=next_runtime.now if next_runtime!=null else -1.0
+	game.simulate_window(1.0/60.0)
+	check(next_runtime!=null and next_runtime.now>old_now and game.window_simulated_pages>=2,"gameplay circle simulates across backing page boundary")
+	check(game.window_decisions<=4 and game.window_paths<=1,"cross-page AI and path request budget is shared")
+	check(game.visual_radius_for_aspect(1.0)==60.0 and game.visual_radius_for_aspect(8.0)>60.0,"wide viewport expands static radius only")
+	check(load("res://voxel3d/mob_config.gd").SIM_FAR==40.0,"gameplay radius independent of screen")
 	var found := false
 	for z: int in range(-39,40):
 		edge=Vector2i(39,z)
@@ -664,7 +669,9 @@ func verify_sector_stream(game) -> void:
 		travelled+=step; previous=current; frames+=1
 	check(continuous and frames>1 and absf(travelled-S.NAV_M)<0.001,"sector seam is walked at real speed without teleporting")
 	check(game.active_sector==Vector2i.RIGHT and game.world.player_cell==destination and S.global_nav(game.active_sector,destination)==global_before+Vector2i.RIGHT,"global player moves exactly one navigation cell")
-	check(game.sector_preview==original_world and original_world.viewer==null and not original_world.pick_enabled,"previous static world retained behind seam without second AI")
+	check(game.sector_preview==original_world and original_world.viewer==null and not original_world.pick_enabled,"previous page stays resident behind seam")
+	check(game.mob_runtime==next_runtime and original_world.ecology.get("runtime")==previous_runtime,"live provider and HP identity survive page crossing")
+	check(not original_world.ecology.is_empty(),"old page remains simulated within gameplay radius")
 	check(not game.state()["removed"].has(original_id) and game.regions.surface.removed.has(original_id),"same local IDs isolated by sector")
 	var page_save: Dictionary=JSON.parse_string(JSON.stringify(game.snapshot()))
 	check(Vector2i(int(page_save["sector"][0]),int(page_save["sector"][1]))==Vector2i.RIGHT,"JSON sector coordinates")
@@ -698,22 +705,24 @@ func verify_sector_stream(game) -> void:
 	var corner_ready := false
 	while Time.get_ticks_msec()<deadline:
 		game.pump_sector_stream()
-		var all_ready: bool=game.stream_pages.size()==3
-		for page: World in game.stream_pages.values():
-			if not page.static_ready: all_ready=false
+		var all_ready := true
+		for key: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.ONE]:
+			if not game.stream_pages.has(key) or not game.stream_pages[key].static_ready: all_ready=false
 		if all_ready:
 			corner_ready=true
 			break
 		await process_frame
 	check(corner_ready and game.stream_pages.has(Vector2i.RIGHT) and game.stream_pages.has(Vector2i.DOWN) and game.stream_pages.has(Vector2i.ONE),"corner keeps both side pages and the diagonal")
-	check(game.stream_peak_pages<=3 and game.stream_peak_workers==1,"corner cache and worker are bounded")
+	check(game.stream_peak_pages<=game.MAX_STREAM_PREVIEWS and game.stream_peak_workers==1,"visual window cache and worker are bounded")
 	if corner_ready:
 		var diagonal: World=game.stream_pages[Vector2i.ONE]
 		var point:=Vector2i(S.VOXEL_HALF,S.VOXEL_HALF)
 		check(game.world.voxel_height(point)==diagonal.voxel_height(point-Vector2i.ONE*S.SECTOR_VOXELS),"diagonal terrain support uses native neighbor sample")
 		for target: World in game.stream_pages.values():
-			check(target.viewer==null and not target.pick_enabled,"corner pages remain static")
-	game.world.player_cell=Vector2i.ZERO; game.player.position=game.world.center(Vector2i.ZERO)
+			check(target.viewer==null and not target.pick_enabled,"neighbor pages have no independent viewer")
+	game.world.player_cell=Vector2i(-39,-39); game.player.position=game.world.center(game.world.player_cell)
 	game.pump_sector_stream()
-	check(game.stream_pages.is_empty(),"distant preview cache is evicted")
+	check(not game.stream_pages.has(Vector2i.ONE),"distant visual page is evicted by player-centered radius")
+	check(game.window_peak_decisions<=4 and game.window_peak_paths<=1 and game.window_peak_poses<=16,"global scheduler budget stays fixed")
+
 

@@ -62,7 +62,7 @@ func threats() -> Dictionary:
 	var result: Dictionary={}
 	for id: String in hunters:
 		var a: Dictionary=hunters[id]
-		if float(a["health"])<=0.0 or not is_instance_valid(a["body"]): continue
+		if float(a["health"])<=0.0 or not is_instance_valid(a["body"]) or (runtime!=null and not runtime.simulation_allowed(id)): continue
 		if a["mode"] in ["chase","intercept","strike","contest","drive","aim","stalk"]: result[id]=a["body"].position
 	return result
 
@@ -489,9 +489,13 @@ func tick(dt: float,player_at: Vector3,player_health: float) -> float:
 			if not is_instance_valid(a["body"]): continue
 			a["previous"]=a["body"].position; a["previous_yaw"]=a["yaw"]
 			if float(a["health"])>0.0:
+				var step_dt := runtime.motion_delta(id,dt) if runtime!=null and runtime.windowed else dt
+				if step_dt<=0.0: continue
 				damage+=c05_apply_event(id,a,player_at)
-				c05_move(a,dt)
-		elif float(a["health"])>0.0: move_agent(id,a,dt)
+				c05_move(a,step_dt)
+		elif float(a["health"])>0.0:
+			var step_dt := runtime.motion_delta(id,dt) if runtime!=null and runtime.windowed else dt
+			if step_dt>0.0: move_agent(id,a,step_dt)
 	return damage
 
 # All C05 instances share one bounded local planner and hunting authority.

@@ -370,6 +370,40 @@ func run() -> void:
 	lod.begin_step(DT,Vector3.ZERO); lod.begin_render(DT,Vector3.ZERO)
 	check(lod.drawn("hidden") and lod.consume_wake("hidden"),"wake resets stale visual anchors")
 	check(not lod.consume_wake("hidden"),"wake consumed once")
+	var window := R.new()
+	window.windowed=true
+	var fixed: Dictionary={
+		"near":actor(Vector3(19,0,0),Vector2i(19,0)),
+		"mid":actor(Vector3(25,0,0),Vector2i(25,0)),
+		"far":actor(Vector3(41,0,0),Vector2i(41,0))}
+	window.register_source(fixed,"herbivore","prey")
+	window.begin_step(DT,Vector3.ZERO)
+	window.begin_render(DT,Vector3.ZERO)
+	check(window.simulation_band(Vector3(20,0,0))==0 and window.simulation_band(Vector3(20.1,0,0))==1 and window.simulation_band(Vector3(40.1,0,0))==2,"fixed 20/40 m simulation bands")
+	check(window.take_decision("near") and not window.take_decision("far") and window.motion_delta("far",DT,true)==0.0 and not window.drawn("far"),"outside 40 m even urgent actors do not simulate or animate")
+	check(not window.nearby_ids(Vector3(41,0,0),2.0,"prey").has("far"),"frozen actors excluded from active perception")
+	window.begin_step(DT,Vector3(25,0,0))
+	check(window.simulation_allowed("far") and window.motion_delta("far",DT)>0.0,"moving player wakes same actor without changing its ID")
+	var second_window := R.new()
+	second_window.windowed=true
+	var secondary: Dictionary={"other":actor(Vector3.ZERO,Vector2i.ZERO)}
+	second_window.register_source(secondary,"herbivore","prey")
+	var shared := {"ai":1,"paths":1,"poses":1}
+	window.shared_budget=shared; second_window.shared_budget=shared
+	window.begin_step(DT,Vector3(25,0,0)); second_window.begin_step(DT,Vector3.ZERO)
+	for id: String in fixed:
+		if window.take_decision(id): break
+	# Consume the budget on either coordinator, never both.
+	second_window.take_decision("other")
+	check(window.decisions+second_window.decisions<=1,"shared decisions across page coordinators")
+	check(window.take_path() and not second_window.take_path(),"shared path quota across page coordinators")
+	window.begin_render(DT,Vector3(25,0,0)); second_window.begin_render(DT,Vector3.ZERO)
+	for id: String in fixed:
+		if window.pose_delta(id,DT,fixed[id]["body"].position)>0.0: break
+	second_window.pose_delta("other",DT,Vector3.ZERO)
+	check(window.pose_updates+second_window.pose_updates<=1,"shared pose quota across page coordinators")
+	for member: Dictionary in fixed.values(): member["body"].queue_free()
+	secondary["other"]["body"].queue_free()
 	check(lod.nearby_ids(Vector3.ZERO,8.0,"prey")==["near"],"spatial query exact local result")
 	var terrain := FixtureWorld.new(); root.add_child(terrain)
 	var terrain_runtime := R.new()

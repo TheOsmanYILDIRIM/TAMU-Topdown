@@ -53,6 +53,9 @@ var neighbor: Node3D
 var neighbors: Dictionary={}
 var neighbor_direction := Vector2i.ZERO
 var static_ready := false
+# Page-local storage, simulation membership decided by the player window.
+var ecology: Dictionary={}
+var nav_peers: Array[Node]=[]
 var prepared_branches: Array=[]
 var pick_enabled := true
 var batch_static := false
@@ -423,6 +426,8 @@ func pump_navigation() -> void:
 	# Keep player dispatch independent of the shared mob worker cap. At
 	# most two non-player search threads are alive, including cancelled ones.
 	var running_mobs := nav_jobs.size()-(1 if nav_jobs.has("player") else 0)
+	for peer: Node in nav_peers:
+		if is_instance_valid(peer) and peer!=self: running_mobs+=peer.nav_jobs.size()-int(peer.nav_jobs.has("player"))
 	var channels := nav_pending.keys()
 	if nav_pending.has("player"):
 		channels.erase("player"); channels.push_front("player")
@@ -443,7 +448,10 @@ func pump_navigation() -> void:
 			nav_results[channel]={"token":request.token,"path":PackedVector2Array(),"revision":nav_revision,"from":request.from}
 	# Start warming after dispatching interactive work. On cold queries the old
 	# lazy solver stays available off-thread, never blocking the game loop.
-	if nav_index_job==null and nav_index_attempted!=nav_revision:
+	var index_available := true
+	for peer: Node in nav_peers:
+		if is_instance_valid(peer) and peer!=self and peer.nav_index_job!=null: index_available=false; break
+	if index_available and nav_index_job==null and nav_index_attempted!=nav_revision:
 		nav_index_attempted=nav_revision
 		var job := NavSearch.new(navigation_snapshot())
 		if job.thread.start(job.build_hierarchy,Thread.PRIORITY_LOW)==OK:

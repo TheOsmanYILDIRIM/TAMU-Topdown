@@ -7,6 +7,11 @@ const MAX_MOB_NAV_WORKERS := 2
 const EDGE_CACHE_LIMIT := 2048
 const FLAT_CACHE_LIMIT := 1024
 const POSES_PER_FRAME := 16
+# Gameplay window is measured in metres, independent of viewport pixels.
+const SIM_NEAR := 20.0
+const SIM_FAR := 40.0
+const STATIC_RADIUS := 60.0
+const STATIC_MAX := 120.0
 const NEAR_DISTANCE := 24.0
 const MID_DISTANCE := 30.0
 const HIDE_DISTANCE := 38.0

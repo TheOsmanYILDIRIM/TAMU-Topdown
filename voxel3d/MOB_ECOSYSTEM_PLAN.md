@@ -278,3 +278,5 @@ Bu dosya tek yaşayan uygulama planıdır. Her ilgili çalışma oturumunun baş
 | 2026-12-12 | Aşama 1 kaynak/karar incelemesi | 11 sabit kaynak/lisans, 1 Godot API, 1 elenen aday; 5 sentetik yöntem kontrolü; dış kod yok | Aşama 2: provider/ID/save envanteri ve merkezi registry |
 
 | 2026-12-12 | Kullanıcı onayı + A2 başlangıç | Özgün mobil kod kararı; katalog/ilk ID/leş doğrulama ve nüfus sayımı, CI açık | Genel spawn/despawn, çoklu sürü/avcı, birey save ve gerçek regresyon |
+
+**Oyuncu merkezli pencere — kullanıcı onayı:** Sabit oyun sektörü yerine 20/40 m canlı işlem bantları ve 60 m statik alan; geniş ekran yalnız statik kapsama yarıçapını 120 m üst sınırına kadar artırır. Hazır yakın sayfaların biyolojik sağlayıcıları aynı HP/ID ve runtime ile geçişi sürdürür. Uzak aktörler karar/hareket/poz/algı dışı; sayfa uzaklaşınca kayıtla askıya alınır. Ortak karar/pose/path quota, tek üretim işçisi, en fazla 24 görsel komşu. Yakın sayfaların günlük yaş/nüfus geçişi sırayla yürür. Yerel HPA* ve sağlayıcı sınırlarını aşan hayvan hareketi/av etkileşimi, doğrudan sayfalar arası nesne etkileşimi ve disk lazy eviction henüz yok; gerçek CI ve cihaz performansı açık.

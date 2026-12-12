@@ -54,6 +54,23 @@ var render_cursor := 0
 var now := 0.0
 var render_now := 0.0
 var focus := Vector3.ZERO
+# Native world enables the player-centered policy. Standalone coordinators
+# can still exercise the original unbounded simulation in unit fixtures.
+var windowed := false
+var shared_budget: Dictionary={}
+var render_offset := Vector3.ZERO
+
+func simulation_band(at: Vector3) -> int:
+	if not windowed: return 0
+	var distance := distance_sq(at,focus)
+	if distance<=C.SIM_NEAR*C.SIM_NEAR: return 0
+	if distance<=C.SIM_FAR*C.SIM_FAR: return 1
+	return 2
+
+func simulation_allowed(id: String) -> bool:
+	if not windowed or not records.has(id): return true
+	var body: Variant=records[id].get("body")
+	return is_instance_valid(body) and simulation_band(body.position)<2
 var paths := 0
 var decisions := 0
 var pose_updates := 0
@@ -177,9 +194,10 @@ func distance_sq(a: Vector3,b: Vector3) -> float:
 func interval(id: String) -> float:
 	var a: Dictionary=records[id]
 	var base := C.HUNT_DECISION if profiles[id]["profile"]=="hunter" else C.HERB_DECISION
-	if str(a.get("mode",a.get("state",""))) in C.ACTIVE_STATES: return base
+	if str(a.get("mode",a.get("state",""))) in C.ACTIVE_STATES and (not windowed or simulation_band(a["body"].position)==0): return base
 	var body: Node3D=a["body"]
 	var d := distance_sq(body.position,focus)
+	if windowed and d>C.SIM_NEAR*C.SIM_NEAR: return maxf(base,C.MID_DECISION_INTERVAL)
 	if d>C.MID_DISTANCE*C.MID_DISTANCE: return maxf(base,C.FAR_DECISION_INTERVAL)
 	if d>C.NEAR_DISTANCE*C.NEAR_DISTANCE: return maxf(base,C.MID_DECISION_INTERVAL)
 	return base
@@ -203,6 +221,7 @@ func begin_step(dt: float,at: Vector3) -> void:
 			var ck := object_key(cell)
 			if not actor_cell_buckets.has(ck): actor_cell_buckets[ck]=[]
 			actor_cell_buckets[ck].append(id)
+			if simulation_band(body.position)>=2: continue
 			var k := spatial_key(body.position)
 			if not buckets.has(k): buckets[k]=[]
 			buckets[k].append(id)
@@ -220,24 +239,26 @@ func begin_step(dt: float,at: Vector3) -> void:
 		var i := (cursor+k)%n; var id := ids[i]
 		var a: Dictionary=records[id]; var body: Node3D=a["body"]
 		urgent_flags[i]=int(is_urgent(id,body.position))
-		if float(a.get("health",0.0))<=0.0 or profiles[id]["profile"]=="enemy" or a.has("terrain_motion"): continue
+		if float(a.get("health",0.0))<=0.0 or profiles[id]["profile"]=="enemy" or a.has("terrain_motion") or simulation_band(body.position)>=2: continue
 		if now+0.000001<due[i]: continue
 		if profiles[id]["profile"]!="hunter" and (a.get("target")!=a.get("cell") or not a.get("route",[]).is_empty()):
 			# Only deer with an active local danger notification can spend a
 			# decision while walking; same global Top-K limit applies.
 			if str(body.get_meta("species_id",""))!="core:woodland_deer" or not active_threat_ids.has(id): continue
 		var score := (now-due[i])*8.0+(0.65 if urgent_flags[i]!=0 else 0.0)
-		insert_candidate(best_ids,best_scores,i,score,ai_quota)
+		var quota := mini(ai_quota,int(shared_budget.get("ai",ai_quota)))
+		if quota>0: insert_candidate(best_ids,best_scores,i,score,quota)
 	for i: int in best_ids: granted[ids[i]]=true
 	cursor=(cursor+maxi(1,best_ids.size()))%n
 
 func take_decision(id: String) -> bool:
-	if not granted.has(id): return false
+	if not granted.has(id) or not simulation_allowed(id) or int(shared_budget.get("ai",1))<=0: return false
 	granted.erase(id)
 	if not records.has(id) or float(records[id].get("health",0.0))<=0.0: return false
 	var i: int=slots[id]
 	if decisions>0 and ai_usec>=C.AI_BUDGET_USEC and urgent_flags[i]==0: return false
 	due[i]=now+interval(id)
+	if shared_budget.has("ai"): shared_budget["ai"]-=1
 	decisions+=1; total_decisions+=1; peak_decisions=maxi(peak_decisions,decisions)
 	ai_start=Time.get_ticks_usec()
 	return true
@@ -252,7 +273,8 @@ func take_sense(key: String,period: float=C.HERD_SENSE) -> bool:
 	return true
 
 func take_path() -> bool:
-	if paths>=C.PATH_REQUESTS_PER_TICK: return false
+	if paths>=C.PATH_REQUESTS_PER_TICK or int(shared_budget.get("paths",1))<=0: return false
+	if shared_budget.has("paths"): shared_budget["paths"]-=1
 	paths+=1; total_paths+=1
 	return true
 
@@ -330,7 +352,8 @@ func flat(world: Node,p: Vector2i) -> bool:
 
 # Rendering has its own clock and fair global budget. Physics and combat
 # never depend on visibility or the number of pose updates.
-func begin_render(dt: float,at: Vector3,camera: Camera3D=null) -> void:
+func begin_render(dt: float,at: Vector3,camera: Camera3D=null,offset: Vector3=Vector3.ZERO) -> void:
+	render_offset=offset
 	adapt(dt)
 	render_now+=maxf(dt,0.0); render_focus=at; render_granted.clear(); pose_updates=0; visible_count=0; hidden_count=0
 	pose_usec=0; pose_start=0; frustum_rejected=0; frustum_planes.clear()
@@ -348,8 +371,9 @@ func begin_render(dt: float,at: Vector3,camera: Camera3D=null) -> void:
 		var body: Node3D=value
 		var d := distance_sq(at,body.position)
 		var cutoff := C.HIDE_DISTANCE if drawn_flags[i]!=0 else C.SHOW_DISTANCE
+		if windowed: cutoff=C.SIM_FAR
 		var draw := d<=cutoff*cutoff
-		if draw and not in_view(body.position):
+		if draw and not in_view(body.position+render_offset):
 			draw=false; frustum_rejected+=1
 		if draw and drawn_flags[i]==0:
 			wake_flags[i]=1; pose_due[i]=render_now; pose_last[i]=render_now-dt
@@ -358,12 +382,13 @@ func begin_render(dt: float,at: Vector3,camera: Camera3D=null) -> void:
 		else: hidden_count+=1
 		if not draw and float(a.get("health",0.0))>0.0: pose_last[i]=render_now
 		if not bool(profiles[id]["pose"]) or bool(a.get("visual_done",false)): continue
-		if not draw and float(a.get("health",0.0))>0.0: continue
+		if not draw and (windowed or float(a.get("health",0.0))>0.0): continue
 		if render_now+0.000001<pose_due[i]: continue
 		# Overdue poses eventually outrank near poses; urgent animation wins
 		# the initial tie. Time is not tied to the render frame count.
 		var score := (render_now-pose_due[i])*20.0+(0.25 if d<C.PRIORITY_RADIUS*C.PRIORITY_RADIUS else 0.0)+(0.20 if urgent_flags[i]!=0 else 0.0)
-		insert_candidate(best_ids,best_scores,i,score,pose_quota)
+		var quota := mini(pose_quota,int(shared_budget.get("poses",pose_quota)))
+		if quota>0: insert_candidate(best_ids,best_scores,i,score,quota)
 	for i: int in best_ids: render_granted[ids[i]]=true
 	render_cursor=(render_cursor+maxi(1,best_ids.size()))%n
 
@@ -379,15 +404,17 @@ func consume_wake(id: String) -> bool:
 
 func pose_delta(id: String,dt: float,at: Vector3) -> float:
 	if not slots.has(id): return dt
-	if not render_granted.has(id): return 0.0
+	if not render_granted.has(id) or int(shared_budget.get("poses",1))<=0: return 0.0
 	render_granted.erase(id)
 	var i: int=slots[id]
 	if pose_updates>0 and pose_usec>=C.POSE_BUDGET_USEC and urgent_flags[i]==0: return 0.0
 	var elapsed := clampf(render_now-pose_last[i],0.0,C.MAX_POSE_DT)
 	pose_last[i]=render_now
 	var d := distance_sq(at,render_focus)
-	var period := 0.0 if d<=C.NEAR_DISTANCE*C.NEAR_DISTANCE else (C.MID_POSE_INTERVAL if d<=C.MID_DISTANCE*C.MID_DISTANCE else C.FAR_POSE_INTERVAL)
+	var near_limit := C.SIM_NEAR if windowed else C.NEAR_DISTANCE
+	var period := 0.0 if d<=near_limit*near_limit else (C.MID_POSE_INTERVAL if d<=C.MID_DISTANCE*C.MID_DISTANCE else C.FAR_POSE_INTERVAL)
 	pose_due[i]=render_now+period
+	if shared_budget.has("poses"): shared_budget["poses"]-=1
 	pose_updates+=1; peak_poses=maxi(peak_poses,pose_updates)
 	pose_start=Time.get_ticks_usec()
 	return elapsed
@@ -406,7 +433,7 @@ func contact_positions() -> Dictionary:
 		var a: Dictionary=records[id]
 		if float(a.get("health",0.0))<=0.0 or not drawn(id): continue
 		var body: Variant=a.get("body")
-		if not is_instance_valid(body): continue
+		if not is_instance_valid(body) or not simulation_allowed(id): continue
 		var visual: Variant=a.get("visual")
 		result[id]=visual.global_position if is_instance_valid(visual) else body.global_position
 	return result
@@ -488,8 +515,11 @@ func motion_delta(id: String,dt: float,critical: bool=false) -> float:
 	if not slots.has(id): return dt
 	var i: int=slots[id]; var a: Dictionary=records[id]; var body: Node3D=a["body"]
 	var d := distance_sq(body.position,focus)
-	var limit := C.COARSE_EXIT if coarse_flags[i]!=0 else C.COARSE_ENTER
-	var coarse: bool = not critical and not is_urgent(id,body.position) and d>limit*limit and profiles[id]["category"]=="prey"
+	if windowed and simulation_band(body.position)>=2:
+		coarse_accum[i]=0.0; coarse_flags[i]=0
+		return 0.0
+	var limit := C.SIM_NEAR if windowed else (C.COARSE_EXIT if coarse_flags[i]!=0 else C.COARSE_ENTER)
+	var coarse: bool = not critical and not is_urgent(id,body.position) and d>limit*limit and (windowed or profiles[id]["category"]=="prey")
 	if coarse:
 		coarse=nearby_ids(body.position,C.INTERACTION_RADIUS,"hunter").is_empty() and nearby_ids(body.position,C.INTERACTION_RADIUS,"enemy").is_empty()
 	coarse_flags[i]=int(coarse)
