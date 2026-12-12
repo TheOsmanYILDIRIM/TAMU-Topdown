@@ -2,6 +2,7 @@ extends Node3D
 ## C02 quadruped base: approved V05 voxel skin, V03 IK, death V01.
 ## Gameplay owns position. Render-only, 5 cm lattice, +Z forward.
 const Data = preload("res://voxel3d/woodland_deer_data.gd")
+const Step = preload("res://voxel3d/mob_step.gd")
 const UNIT := 0.05
 const LEGS := [[9,10,11],[15,16,17],[12,13,14],[18,19,20]]
 const GAITS := {"walk":[1.10,0.70,6.0,1.05,[0.0,0.5,0.75,0.25],0.85,0.8],"trot":[0.70,0.55,12.4,1.6,[0.0,0.5,0.5,0.0],1.0,1.6],"run":[0.56,0.40,23.0,2.35,[0.0,0.08,0.50,0.58],1.25,3.0]}
@@ -167,6 +168,29 @@ func terrain_support_y(at: Vector3,floor_at: Callable) -> float:
 
 func terrain_root_y(at: Vector3,previous_y: float,dt: float,floor_at: Callable) -> float:
 	return move_toward(previous_y,terrain_support_y(at,floor_at),maxf(dt,0.0)*0.75)
+
+# Candidate explicit ledge gait. Use the exact hoof extents and existing
+# IK chains, pitch the torso around its authored pivot, then lower the
+# body by 4 cm for reach. No modification of source mesh or flat gait.
+func ledge_pose(at: Vector3,origin: Vector3,yaw: float,floor_at: Callable) -> void:
+	heading=yaw; rotation.y=yaw
+	var basis := Basis(Vector3.UP,yaw)
+	var progress := (basis.inverse()*(at-origin)).z
+	var contacts: Array[Vector4]=[]
+	for i: int in range(4):
+		contacts.append(Step.contact(progress,rest_foot(i)*UNIT,i%2,origin,basis,0.05,0.075,floor_at))
+	var front := (contacts[0].w+contacts[1].w)*0.5
+	var rear := (contacts[2].w+contacts[3].w)*0.5
+	var pitch := -atan2(front-rear,0.55)
+	var lift := ((front+rear)*0.5-at.y-0.04)/UNIT
+	fk({1:Vector3(pitch,0,0)},lift)
+	reach_error=0.0
+	for i: int in range(4):
+		var point := Vector3(contacts[i].x,contacts[i].y,contacts[i].z)
+		last_points[i]=point
+		var local := basis.inverse()*(point-at)/UNIT
+		reach_error=maxf(reach_error,solve_leg(i,local,0.0))
+	apply_pose()
 
 func settling() -> bool:
 	for value: float in settle_u:

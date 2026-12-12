@@ -50,6 +50,33 @@ func measure_step(hz: int,descending: bool) -> Dictionary:
 	var result := {"hz":hz,"descending":descending,"reach_error":peak,"penetration":penetration,"root_speed":max_root_speed,"end_error":absf(y-physical.y)}
 	visual.queue_free()
 	return result
+# Exact rendered hoof corners on the controlled ledge gait. Unlike the
+# original diagnostic, these are explicit quality gates for the candidate.
+func measure_controlled_step(hz: int,descending: bool) -> Dictionary:
+	var visual := Visual.new(); root.add_child(visual)
+	var yaw := PI if descending else 0.0
+	var basis := Basis(Vector3.UP,yaw)
+	var dt := 1.0/float(hz)
+	var peak := 0.0; var penetration := 0.0; var max_root_speed := 0.0
+	var previous_y := 0.0
+	for frame: int in range(hz*7+1):
+		var progress := -0.7+float(frame)*dt*0.2
+		var at := basis*Vector3(0,0,progress)
+		at.y=step_floor(at)
+		visual.ledge_pose(at,Vector3.ZERO,yaw,Callable(self,"step_floor"))
+		peak=maxf(peak,visual.reach_error)
+		var body_y := at.y+visual.transforms[1].origin.y*Visual.UNIT
+		if frame>0: max_root_speed=maxf(max_root_speed,absf(body_y-previous_y)/dt)
+		previous_y=body_y
+		for leg: int in range(4):
+			var foot: int=Visual.LEGS[leg][-1]
+			for row: Array in Data.FEET[leg]:
+				var local := Vector3(row[0],row[1],row[2])-visual.pivots[foot]
+				var corner := at+basis*((visual.transforms[foot]*local)*Visual.UNIT)
+				penetration=maxf(penetration,step_floor(corner)-corner.y)
+	visual.queue_free()
+	return {"hz":hz,"descending":descending,"reach_error":peak,"penetration":penetration,"root_speed":max_root_speed}
+
 func _initialize() -> void: call_deferred("run")
 func run() -> void:
 	var a := Visual.new()
@@ -127,6 +154,11 @@ func run() -> void:
 			var metrics := measure_step(hz,descending)
 			print("DEER_STEP_METRICS ",JSON.stringify(metrics))
 			check(is_finite(float(metrics["reach_error"])) and is_finite(float(metrics["penetration"])) and float(metrics["root_speed"])<=0.751 and float(metrics["end_error"])<0.001,"candidate step root is finite, bounded and settles (%d Hz, down=%s)"%[hz,str(descending)])
+	for descending: bool in [false,true]:
+		for hz: int in [30,60]:
+			var metrics := measure_controlled_step(hz,descending)
+			print("DEER_CONTROLLED_STEP_METRICS ",JSON.stringify(metrics))
+			check(float(metrics["reach_error"])<0.005 and float(metrics["penetration"])<0.005 and float(metrics["root_speed"])<2.0,"controlled ledge quality: max 5mm reach/penetration (%d Hz, down=%s)"%[hz,str(descending)])
 	# Use real world fixture: first-party surface population, stable IDs and lethal damage.
 	var world := World.new(); root.add_child(world); world.setup(20261205,false,{},false)
 	var population := Population.new(); world.add_child(population)
