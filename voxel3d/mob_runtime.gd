@@ -33,6 +33,7 @@ var peak_decisions := 0
 var peak_poses := 0
 var object_count := -1
 var cache_revision := -1
+var cache_object_revision := -1
 var initialized := false
 var sense_due: Dictionary = {}
 
@@ -83,7 +84,7 @@ func interval(id: String) -> float:
 func begin_step(dt: float,at: Vector3) -> void:
 	now+=maxf(dt,0.0); focus=at; initialized=true
 	paths=0; decisions=0; granted.clear(); records.clear(); profiles.clear(); buckets.clear()
-	actor_cell_buckets.clear(); edge_cache.clear(); flat_cache.clear(); cache_revision=-1
+	actor_cell_buckets.clear()
 	for source: Dictionary in sources:
 		var actors: Dictionary=source["actors"]
 		for key: Variant in actors:
@@ -189,18 +190,23 @@ func bucket_hit(ids: Array,objects: Dictionary,p: Vector2i,radius: int,except: S
 	return false
 
 func sync_revision(world: Node) -> void:
-	if cache_revision!=int(world.nav_revision):
-		cache_revision=int(world.nav_revision); edge_cache.clear(); flat_cache.clear()
+	if cache_revision!=int(world.nav_revision) or cache_object_revision!=int(world.object_revision):
+		cache_revision=int(world.nav_revision); cache_object_revision=int(world.object_revision)
+		edge_cache.clear(); flat_cache.clear()
 
 func travel(world: Node,a: Vector2i,b: Vector2i) -> bool:
 	sync_revision(world)
 	var k := Vector4i(a.x,a.y,b.x,b.y)
-	if not edge_cache.has(k): edge_cache[k]=world.can_travel(a,b)
+	if not edge_cache.has(k):
+		if edge_cache.size()>=C.EDGE_CACHE_LIMIT: edge_cache.clear()
+		edge_cache[k]=world.can_travel(a,b)
 	return bool(edge_cache[k])
 
 func flat(world: Node,p: Vector2i) -> bool:
 	sync_revision(world)
-	if not flat_cache.has(p): flat_cache[p]=world.flat_patch(p)
+	if not flat_cache.has(p):
+		if flat_cache.size()>=C.FLAT_CACHE_LIMIT: flat_cache.clear()
+		flat_cache[p]=world.flat_patch(p)
 	return bool(flat_cache[p])
 
 # Rendering has its own clock and fair global budget. Physics and combat

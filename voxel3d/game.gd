@@ -1114,7 +1114,7 @@ func advance_enemy(delta: float) -> void:
 	var remaining := delta
 	while remaining>0.000001:
 		var at_center := Vector2(enemy.position.x,enemy.position.z).distance_to(S.nav_center(enemy_nav_cell))<0.001
-		if not enemy_route.is_empty() and not world.can_travel(enemy_nav_cell,Vector2i(enemy_route[0])):
+		if not enemy_route.is_empty() and not (mob_runtime.travel(world,enemy_nav_cell,Vector2i(enemy_route[0])) if mob_runtime!=null else world.can_travel(enemy_nav_cell,Vector2i(enemy_route[0]))):
 			enemy_route.clear()
 			enemy.position = world.center(enemy_nav_cell)
 			at_center = true

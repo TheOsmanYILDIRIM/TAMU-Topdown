@@ -36,6 +36,8 @@ var heights: Dictionary = {}
 var objects: Dictionary = {}
 # Static world-object membership revision, not a second occupancy map.
 var object_revision := 0
+const MobConfig = preload("res://voxel3d/mob_config.gd")
+var nav_peak_mob_workers := 0
 var roofs: Dictionary = {}
 var tree_canopies: Dictionary = {}
 var pine_bark_uv_scale: float = 0.5
@@ -344,14 +346,23 @@ func pump_navigation() -> void:
 			nav_last_first_usec=job.first_usec if job.first_usec>0 else job.elapsed_usec
 			nav_last_mode=job.mode
 			nav_results[channel]={"token":record.token,"path":job.result,"revision":job.revision,"from":record.from}
-	for channel: String in nav_pending.keys():
+	# Keep player dispatch independent of the shared mob worker cap. At
+	# most two non-player search threads are alive, including cancelled ones.
+	var running_mobs := nav_jobs.size()-(1 if nav_jobs.has("player") else 0)
+	var channels := nav_pending.keys()
+	if nav_pending.has("player"):
+		channels.erase("player"); channels.push_front("player")
+	for channel: String in channels:
 		if nav_jobs.has(channel): continue
+		if channel!="player" and running_mobs>=MobConfig.MAX_MOB_NAV_WORKERS: continue
 		var request: Dictionary=nav_pending[channel]
 		nav_pending.erase(channel)
 		var job := NavSearch.new(request.snapshot,nav_index)
 		var error := job.thread.start(job.solve.bind(request.from,request.targets,channel=="player"),Thread.PRIORITY_LOW)
 		if error==OK:
 			nav_jobs[channel]={"job":job,"token":request.token,"from":request.from}
+			if channel!="player":
+				running_mobs+=1; nav_peak_mob_workers=maxi(nav_peak_mob_workers,running_mobs)
 		else:
 			# Do not fall back to a blocking solve if the platform rejects a thread.
 			push_warning("Navigation worker start failed: "+error_string(error))

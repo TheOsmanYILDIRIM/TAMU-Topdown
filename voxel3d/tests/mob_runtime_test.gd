@@ -89,6 +89,8 @@ func run() -> void:
 	var a := Vector2i.ZERO; var b := Vector2i.RIGHT
 	check(lod.travel(w,a,b) and lod.travel(w,a,b) and w.travel_calls==1,"identical edge validation shared in one tick")
 	check(lod.flat(w,a) and lod.flat(w,a) and w.flat_calls==1,"identical terrain probe shared in one tick")
+	lod.begin_step(DT,Vector3.ZERO)
+	check(lod.travel(w,a,b) and lod.flat(w,a) and w.travel_calls==1 and w.flat_calls==1,"static probes reused across physics ticks")
 	w.allowed=false; w.nav_revision+=1
 	check(not lod.travel(w,a,b) and not lod.flat(w,a) and w.travel_calls==2 and w.flat_calls==2,"navigation revision invalidates probe cache")
 	small["near"]["health"]=0.0; lod.begin_step(DT,Vector3.ZERO)
@@ -108,6 +110,14 @@ func run() -> void:
 	for i: int in range(180):
 		game._physics_process(DT); game.render_motion(DT,1.0)
 	check(game.mob_runtime.total_decisions>0 and game.mob_runtime.peak_decisions<=C.DECISIONS_PER_TICK and game.mob_runtime.peak_poses<=C.POSES_PER_FRAME,"actual main scene consumes shared budget")
+	# Deliberately saturate the real existing async dispatcher. Mob workers
+	# remain bounded and the player channel can still start immediately.
+	for i: int in range(12): game.world.request_path("mob_fixture_%d"%i,Vector2i.ZERO,[Vector2i(39,39)])
+	var player_token: int=game.world.request_path("player",Vector2i.ZERO,[Vector2i(1,0)])
+	check(game.world.nav_peak_mob_workers<=C.MAX_MOB_NAV_WORKERS and game.world.nav_peak_mob_workers>0,"real async worker cap")
+	check(player_token>=0 and (game.world.nav_jobs.has("player") or game.world.nav_results.has("player")),"player route not blocked by mob queue")
+	for i: int in range(12): game.world.cancel_path("mob_fixture_%d"%i)
+	game.world.cancel_path("player")
 	var previous: R=game.mob_runtime
 	game.switch_region("cave",Vector2i.ZERO)
 	check(game.mob_runtime!=previous and game.mob_runtime.sources.size()==1,"region switch drops old population providers")
