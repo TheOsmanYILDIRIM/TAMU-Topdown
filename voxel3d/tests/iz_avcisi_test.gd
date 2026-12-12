@@ -194,12 +194,12 @@ func run() -> void:
 		check(not hunt.spawn_c05(removed,Vector2i.ZERO,1) and not hunt.spawn_c05(removed,Vector2i.ZERO,2),"duplicate and out-of-bounds predator rejected")
 		hunt.render_c05(1.0/60.0,1.0,false)
 		check(is_instance_valid(second["visual"]) and second["visual"].visible,"second predator rendered by shared loop")
-		second["hunger"]=0.9
-		hunt.feed_reserve(second)
-		check(is_equal_approx(float(second["hunger"]),0.3),"actual feeding reserve lowers hunger")
-		second["hunger"]=1.0; second["health"]=0.01
-		hunt.advance_hunter_need(second_id,second,1.0)
-		check(second.get("death_cause")=="starvation","starvation uses existing death path")
+		# Controlled proximity fixture; actual corpse portion and eat path.
+		second_body.position=body.position+Vector3(0,0,1.0)
+		var before_portions := int(hunt.carcasses[Hunting.C05_ID]["portions"])
+		check(hunt.eat(second_id,Hunting.C05_ID) and int(hunt.carcasses[Hunting.C05_ID]["portions"])==before_portions-1 and float(second["sated_until"])>hunt.elapsed,"real meal consumes one portion and starts satiety")
+		check(not hunt.eat(second_id,Hunting.C05_ID),"fed hunter cannot consume twice immediately")
+		hunt.hurt(second_id,1000.0,Vector3.ZERO)
 		check(removed.has(second_id) and hunt.carcasses.has(second_id) and hunt.carcasses.has(Hunting.C05_ID),"distinct death and corpse records")
 	world.queue_free(); await process_frame
 	print("C05_FAILURES=",failures); quit(0 if failures==0 else 1)

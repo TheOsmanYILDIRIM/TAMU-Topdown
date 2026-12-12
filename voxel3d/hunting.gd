@@ -254,7 +254,7 @@ func plan(id: String,live: Dictionary,pack_targets: Dictionary,player_at: Vector
 		if at.distance_to(pos)<=REACH: stop(a,"eat",corpse)
 		else: order(a,"scavenge",corpse,pos)
 		return
-	if bool(a.get("c05",false)) and not bool(a["scavenger"]) and a.get("age","adult")!="juvenile" and float(a.get("hunger",C.HUNT_INITIAL_HUNGER))>=C.HUNT_BREED_HUNGER and c05_plan(id,a,live): return
+	if bool(a.get("c05",false)) and not bool(a["scavenger"]) and a.get("age","adult")!="juvenile" and c05_plan(id,a,live): return
 	if not bool(a["scavenger"]) and not bool(a.get("c05",false)):
 		var pack: String=a["pack"]
 		var target: String=pack_targets.get(pack,"") if not pack.is_empty() else ""
@@ -288,7 +288,7 @@ func plan(id: String,live: Dictionary,pack_targets: Dictionary,player_at: Vector
 		# same already bounded prey snapshot; no whole-map query.
 		var scent := ""
 		var scent_gap := SMELL*SMELL
-		if float(a.get("hunger",C.HUNT_INITIAL_HUNGER))>=C.HUNT_BREED_HUNGER and a.get("age","adult")!="juvenile":
+		if a.get("age","adult")!="juvenile":
 			for prey_id: String in live:
 				var victim: Dictionary=live[prey_id]
 				if C05Tactics.healthy_deer(victim) or C05Tactics.armored_adult(victim) or not C05Tactics.guard(prey_id,live).is_empty(): continue
@@ -375,31 +375,9 @@ func eat(id: String,corpse: String) -> bool:
 	return false
 
 func feed_reserve(a: Dictionary) -> void:
+	# Only a real consumed portion starts the one feeding cooldown.
 	a["sated_until"]=elapsed+MEAL
-	if bool(a.get("c05",false)):
-		var relief := C.HUNT_MEAL_RELIEF
-		# Share only the consumed portion, not invented food. One nearby cub
-		# can receive a fraction; this runs only on a successful meal.
-		if a.get("age","adult")=="adult":
-			for child: Dictionary in hunters.values():
-				if child==a or not bool(child.get("c05",false)) or child.get("age","adult")!="juvenile" or float(child["health"])<=0.0 or not is_instance_valid(child["body"]): continue
-				if child["body"].position.distance_squared_to(a["body"].position)>16.0: continue
-				var share := minf(0.2,float(child.get("hunger",C.HUNT_INITIAL_HUNGER)))
-				child["hunger"]=maxf(0.0,float(child.get("hunger",C.HUNT_INITIAL_HUNGER))-share)
-				relief-=share
-				break
-		a["hunger"]=maxf(0.0,float(a.get("hunger",C.HUNT_INITIAL_HUNGER))-relief)
-		a.erase("hunt_window_until"); a.erase("hunt_rest_until")
-
-func advance_hunter_need(id: String,a: Dictionary,dt: float) -> void:
-	if not bool(a.get("c05",false)) or float(a["health"])<=0.0: return
-	var hunger := minf(1.0,float(a.get("hunger",C.HUNT_INITIAL_HUNGER))+dt*C.HUNT_HUNGER_RATE)
-	a["hunger"]=hunger
-	if hunger>=1.0:
-		a["health"]=maxf(0.0,float(a["health"])-dt*C.HUNT_STARVE_DAMAGE)
-		if float(a["health"])<=0.0:
-			a["death_cause"]="starvation"
-			expire_life(id)
+	a.erase("hunt_window_until"); a.erase("hunt_rest_until")
 
 # Asynchronous existing navigation; no synchronous whole-map searches.
 func move_agent(id: String,a: Dictionary,dt: float) -> void:
@@ -511,8 +489,6 @@ func tick(dt: float,player_at: Vector3,player_health: float) -> float:
 			if not is_instance_valid(a["body"]): continue
 			a["previous"]=a["body"].position; a["previous_yaw"]=a["yaw"]
 			if float(a["health"])>0.0:
-				advance_hunter_need(id,a,dt)
-				if float(a["health"])<=0.0: continue
 				damage+=c05_apply_event(id,a,player_at)
 				c05_move(a,dt)
 		elif float(a["health"])>0.0: move_agent(id,a,dt)
@@ -574,7 +550,6 @@ func spawn_c05(removed: Dictionary,protected: Vector2i,slot: int=0,live_record: 
 		a["sated_until"]=elapsed+float(live_record["satiety"])
 		if live_record.has("hunger"): a["hunger"]=float(live_record["hunger"])
 		C.restore_life(id,a,live_record)
-	else: a["hunger"]=C.HUNT_INITIAL_HUNGER
 	return true
 
 # One shared hunter source. New native hunters register a constructor
@@ -645,9 +620,9 @@ func c05_plan(_id: String,a: Dictionary,live: Dictionary) -> bool:
 	if target.is_empty(): a["locked"]=""; a["pressure_since"]=-1.0; a.erase("pursuit_since"); return false
 	var victim_at: Vector3=live[target]["body"].position
 	if not a.has("hunt_window_until"):
-		a["hunt_window_until"]=elapsed+lerpf(C.C05_HUNT_WINDOW,C.C05_HUNGRY_WINDOW,clampf((float(a.get("hunger",C.HUNT_INITIAL_HUNGER))-0.65)/0.35,0.0,1.0))
+		a["hunt_window_until"]=elapsed+C.C05_HUNT_WINDOW
 	if elapsed>=float(a["hunt_window_until"]):
-		a.erase("hunt_window_until"); a["hunt_rest_started"]=elapsed; a["hunt_rest_until"]=elapsed+lerpf(C.C05_HUNT_REST,12.0,clampf((float(a.get("hunger",C.HUNT_INITIAL_HUNGER))-0.65)/0.35,0.0,1.0))
+		a.erase("hunt_window_until"); a["hunt_rest_started"]=elapsed; a["hunt_rest_until"]=elapsed+C.C05_HUNT_REST
 		a["locked"]=""; a["pressure_since"]=-1.0; a.erase("pursuit_since")
 		a["event_at"]=INF
 		c05_order(a,"withdraw","",away(at,victim_at,C.C05_ARMOR_RETREAT)); return true

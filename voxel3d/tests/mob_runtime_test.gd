@@ -241,7 +241,11 @@ func run() -> void:
 	var predator_record := C.newborn_record("core:iz_avcisi",Vector2i.ZERO,[],7)
 	check(C.valid_live_record(predator_child,predator_record,"surface",{}) and C.birth_id("core:iz_avcisi",1,7).is_empty(),"hunter birth identity and juvenile record validate")
 	predator_record["hunger"]=1.1
-	check(not C.valid_live_record(predator_child,predator_record,"surface",{}),"invalid hunger rejected")
+	check(not C.valid_live_record(predator_child,predator_record,"surface",{}),"invalid legacy hunger rejected")
+	var migration := C.migration_id("core:iz_avcisi",0,4)
+	var migration_record := C.newborn_record("core:iz_avcisi",Vector2i.ZERO,[],4,true)
+	check(C.valid_live_record(migration,migration_record,"surface",{}) and not C.valid_live_record(C.birth_id("core:iz_avcisi",0,4),migration_record,"surface",{}),"adult migration has distinct persistent identity")
+	check(C.regional_population("core:iz_avcisi",{},0).y==0 and C.regional_population("core:iz_avcisi",{},7).y==1 and C.regional_population("core:iz_avcisi",{"core:iz_avcisi":2},13).y==3,"predator target tracks regional prey")
 	var newborn_id := C.birth_id("core:woodland_deer",0,3)
 	var newborn := C.newborn_record("core:woodland_deer",Vector2i(2,3),[0,0],3)
 	check(newborn_id=="surface:woodland_deer:b:0:3" and C.instance_group(newborn_id)=="surface:woodland_deer:herd:0" and C.valid_live_record(newborn_id,newborn,"surface",{}),"newborn stable ID and save schema")
@@ -587,73 +591,48 @@ func run() -> void:
 	check(player_token>=0 and (game.world.nav_jobs.has("player") or game.world.nav_results.has("player")),"player route not blocked by mob queue")
 	for i: int in range(12): game.world.cancel_path("mob_fixture_%d"%i)
 	game.world.cancel_path("player")
-	# Real provider birth on genuine generated habitat. Move the two existing
-	# parents only within legal fixture cells; no extra spawn/test bypass.
-	var deer_ids: Array=game.wildlife.animals.keys()
-	check(deer_ids.size()==2,"real deer pair for birth")
-	if deer_ids.size()==2:
-		var parent_a: Dictionary=game.wildlife.animals[deer_ids[0]]
-		var parent_b: Dictionary=game.wildlife.animals[deer_ids[1]]
-		var found := false
-		for x: int in range(-18,19):
-			if found: break
-			for z: int in range(-18,19):
-				var p := Vector2i(x,z); var q := p+Vector2i.RIGHT; var child_cell := p+Vector2i.DOWN
-				if game.world.center(p).distance_to(game.player.position)<9.0: continue
-				if not game.wildlife.site_ok(p,deer_ids[0]) or not game.wildlife.site_ok(q,deer_ids[1]) or not game.wildlife.site_ok(child_cell,"") or not game.wildlife.food_at(child_cell): continue
-				for i: int in range(2):
-					var parent: Dictionary=parent_a if i==0 else parent_b
-					var cell := p if i==0 else q
-					game.mob_runtime.release_traversal(game.world,parent,deer_ids[i])
-					parent["cell"]=cell; parent["target"]=cell; parent["body"].position=game.world.center(cell); parent["body"].set_meta("cell",cell)
-					parent["state"]="idle"; parent["clip"]="idle"; parent["age"]="adult"; parent["health"]=C.DEER_HEALTH
-					parent["life"]={"days":6,"day":3}; parent["threat_memory"]=0.0; parent["hunger"]=0.2; parent["thirst"]=0.2; parent["energy"]=1.0
-				found=true; break
-		check(found,"actual flat food-bearing birth site")
-		if found:
-			game.clock.day=3
-			game.mob_runtime.begin_step(0.0,game.player.position)
-			var born: String=game.try_birth(game.wildlife,3)
-			check(born==newborn_id and game.wildlife.animals.has(born),"actual herd creates a new juvenile")
-			if not born.is_empty():
-				check(game.wildlife.animals[born]["age"]=="juvenile" and game.try_birth(game.wildlife,3).is_empty(),"one birth per herd/day")
-				var birth_save: Dictionary=JSON.parse_string(JSON.stringify(game.snapshot()))
-				check(game.restore(birth_save)==OK and game.wildlife.animals.has(born) and game.wildlife.animals[born]["age"]=="juvenile","newborn identity and age survive actual JSON save load")
-	# Real carnivore birth, through the same provider, capacity and save path.
+	# Actual daily regional regulation. Park outside the initial herds, so
+	# legal births/arrivals can happen beyond the real camera frustum.
+	var parking := game.world.player_cell
+	var farthest := -1.0
+	for x: int in range(-39,40):
+		for z: int in range(-39,40):
+			if maxi(absi(x),absi(z))<35: continue
+			var site := Vector2i(x,z)
+			if not game.world.passable(site) or not game.world.dry(site) or game.world.reserved.has(site): continue
+			var distance := game.world.center(site).distance_squared_to(Vector3.ZERO)
+			if distance>farthest: farthest=distance; parking=site
+	game.player.position=game.world.center(parking); game.world.player_cell=parking; game.camera_follow()
+	check(not game.population_hidden(game.player.position),"visible player location cannot receive new population")
+	game.clock.day=3
+	game.mob_runtime.begin_step(0.0,game.player.position)
+	for step: int in range(4):
+		if game.population_due(3): game.tick_population(3)
+	check(not game.population_due(3) and game.population_passes==1 and game.population_site_checks<=3*C.POPULATION_SITE_BUDGET,"one bounded daily census and site budget")
+	var prior_checks: int=game.population_site_checks
+	for step: int in range(20): game.tick_population(3)
+	check(game.population_passes==1 and game.population_site_checks==prior_checks,"no same-day repeated search")
+	# Deliberately remove the last hunter through the actual combat path.
+	# Adequate prey permits a new adult migrant on the next day, not a
+	# resurrection of the original ID or a fake background kill.
 	var first_hunter := "surface:iz_avcisi:0"
-	var mate_id := "surface:iz_avcisi:1"
-	check(game.hunting.hunters.has(first_hunter),"actual predator parent exists")
+	check(game.hunting.hunters.has(first_hunter),"actual initial hunter exists")
 	if game.hunting.hunters.has(first_hunter):
-		var parent: Dictionary=game.hunting.hunters[first_hunter]
-		var legal := false
-		var mate_cell := Vector2i.ZERO
-		for x: int in range(-35,36):
-			if legal: break
-			for z: int in range(-35,36):
-				var site := Vector2i(x,z)
-				if game.world.center(site).distance_to(game.player.position)<C.HUNT_SIGHT+4.0: continue
-				if not game.hunting.c05_open(site) or not game.hunting.c05_open(site+Vector2i.RIGHT) or not game.hunting.c05_open(site+Vector2i.DOWN): continue
-				game.mob_runtime.release_traversal(game.world,parent,first_hunter)
-				parent["cell"]=site; parent["goal"]=site; parent["edge"]=site; parent["body"].position=game.world.center(site); parent["body"].set_meta("cell",site); parent["body"].set_meta("hunt_edge",site)
-				mate_cell=site+Vector2i.RIGHT; legal=true; break
-		check(legal,"actual legal predator breeding habitat")
-		if legal:
-			game.state()["mob_counts"]={"core:iz_avcisi":2}
-			check(game.hunting.spawn_c05(game.state()["removed"],game.world.player_cell,1,{"cell":C.cell_data(mate_cell),"health":C.C05_HEALTH,"satiety":0.0,"hunger":0.9}),"actual second parent restored")
-			if game.hunting.hunters.has(mate_id):
-				game.clock.day=7
-				for member: String in [first_hunter,mate_id]:
-					var breeding_parent: Dictionary=game.hunting.hunters[member]
-					breeding_parent["age"]="adult"; breeding_parent["health"]=C.C05_HEALTH; breeding_parent["hunger"]=0.9; breeding_parent["mode"]="idle"; breeding_parent["life"]={"days":8,"day":7}
-				game.mob_runtime.begin_step(0.0,game.player.position)
-				check(game.try_hunter_birth(7).is_empty(),"hungry adults cannot breed")
-				for member: String in [first_hunter,mate_id]: game.hunting.feed_reserve(game.hunting.hunters[member])
-				var child_id: String=game.try_hunter_birth(7)
-				check(child_id==predator_child and game.hunting.hunters.has(child_id),"fed adult pair creates actual carnivore juvenile")
-				if not child_id.is_empty():
-					check(game.try_hunter_birth(7).is_empty(),"one predator birth per eligible day")
-					var predator_save: Dictionary=JSON.parse_string(JSON.stringify(game.snapshot()))
-					check(game.restore(predator_save)==OK and game.hunting.hunters.has(child_id) and game.hunting.hunters[child_id]["age"]=="juvenile" and is_equal_approx(float(game.hunting.hunters[mate_id]["hunger"]),0.3),"carnivore offspring and hunger survive actual JSON save load")
+		game.hunting.hurt(first_hunter,1000.0,game.player.position)
+	game.clock.day=4
+	game.mob_runtime.begin_step(0.0,game.player.position)
+	for step: int in range(4):
+		if game.population_due(4): game.tick_population(4)
+	var migrant_id := C.migration_id("core:iz_avcisi",0,4)
+	check(game.hunting.hunters.has(migrant_id) and game.state()["removed"].has(first_hunter),"regional deficit restores an adult with a new ID")
+	if game.hunting.hunters.has(migrant_id):
+		var immigrant: Dictionary=game.hunting.hunters[migrant_id]
+		check(immigrant["age"]=="adult" and game.population_hidden(immigrant["body"].position),"migrant is adult and outside real camera")
+		var migration_save: Dictionary=JSON.parse_string(JSON.stringify(game.snapshot()))
+		check(game.restore(migration_save)==OK and game.hunting.hunters.has(migrant_id) and game.hunting.hunters[migrant_id]["age"]=="adult","migration identity survives real JSON save/load")
+		for step: int in range(4):
+			if game.population_due(4): game.tick_population(4)
+		check(game.hunting.hunters.has(migrant_id) and not game.hunting.hunters.has(C.birth_id("core:iz_avcisi",0,4)),"same-day reload cannot duplicate arrivals")
 	# Real native life advancement: initialize, mature a wounded juvenile,
 	# expire once with the same persistent corpse path, no artificial damage.
 	var life_id := "surface:kabuk_sirti:1"

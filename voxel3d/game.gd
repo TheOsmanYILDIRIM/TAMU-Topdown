@@ -34,13 +34,18 @@ var prey_groups: Array[Node] = []
 # Serialized records awaiting a legal materialization site; no Node, AI or
 # second live health authority. Retry only on an explicit region rebuild.
 var dormant_mobs: Dictionary = {}
-var birth_day := -1
-var birth_cursor := 0
+var population_day := -1
+var population_cursor := 0
+var population_live: Dictionary={}
+var population_adults: Dictionary={}
+var population_occupied: Dictionary={}
+var population_prey := 0
+var population_passes := 0
+var population_site_checks := 0
 # Optional bounded counters for headless population observation only.
 var observe_births := false
 var birth_outcomes: Dictionary={}
 
-var birth_retry_at := 0.0
 var hunting: Hunting
 # V3 remains an explicit regression mode only; new games use isolated V4 saves.
 var legacy_generation := false
@@ -202,7 +207,7 @@ func switch_region(next: String, spawn: Vector2i,preserve_population: bool=true)
 	wildlife = null
 	armored_wildlife = null
 	prey_groups.clear()
-	birth_day=-1; birth_cursor=0; birth_retry_at=0.0
+	population_day=-1; population_cursor=0
 	hunting = null
 	mob_runtime = null
 	enemy_records.clear()
@@ -1369,8 +1374,8 @@ func _physics_process(delta: float) -> void:
 	if mob_runtime!=null and not legacy_generation:
 		if mob_runtime.life_day!=clock.day or mob_runtime.life_cursor<mob_runtime.life_queue.size():
 			mob_runtime.tick_life(clock.day,region)
-		elif region=="surface" and birth_due(clock.day):
-			tick_births(clock.day)
+		elif region=="surface" and population_due(clock.day):
+			tick_population(clock.day)
 	needs.tick(delta)
 	if needs.hunger<=0 or needs.thirst<=0:
 		hp = maxf(0,hp-delta*2.0*(int(needs.hunger<=0)+int(needs.thirst<=0)))
@@ -1485,32 +1490,47 @@ func spawn_mob(species: String,record: Dictionary) -> String:
 		if materialize_mob(id,record): return id
 	return ""
 
-# One herd per tick only after the day-age queue finishes. No new AI loop.
-func birth_due(day: int) -> bool:
-	return birth_day!=day or birth_cursor<prey_groups.size()+int(is_instance_valid(hunting)) or mob_runtime.now>=birth_retry_at
+# One census per region/day; each subsequent tick handles one group.
+# No parent-pair searches, repeated save serialization or 30-second retries.
+func population_due(day: int) -> bool:
+	return population_day!=day or population_cursor<prey_groups.size()+int(is_instance_valid(hunting))
 
-func tick_births(day: int) -> void:
-	if day!=birth_day:
-		birth_day=day; birth_cursor=0; birth_retry_at=mob_runtime.now
-		# Canonical corpse decay: expiry is persisted with the existing
-		# carcass record; no second corpse authority or respawn of old IDs.
+func census_member(id: String,a: Dictionary,dormant: bool=false) -> void:
+	var species := MobConfig.instance_species(id,region)
+	if species.is_empty() or species=="core:legacy_enemy" or float(a.get("health",0.0))<=0.0: return
+	var key := MobConfig.population_key(id,region)
+	population_live[key]=int(population_live.get(key,0))+1
+	population_occupied[key]=int(population_occupied.get(key,0))+1
+	var age := str(a.get("age","adult"))
+	if dormant and a.has("life"): age=MobConfig.life_stage(MobConfig.SPECIES[species],int(a["life"]["days"]))
+	if age=="adult": population_adults[key]=int(population_adults.get(key,0))+1
+	if MobConfig.SPECIES[species]["category"]=="prey": population_prey+=1
+
+func tick_population(day: int) -> void:
+	if not ready_world or legacy_generation or region!="surface" or day!=clock.day: return
+	if population_day!=day:
+		population_day=day; population_cursor=0; population_passes+=1
 		if is_instance_valid(hunting): hunting.decay_carcasses(day)
-		# Old born IDs never recur because their birth day is part of the ID.
-		# Retain today's tombstones and all remaining edible corpses.
 		var removed: Dictionary=state()["removed"]
 		var corpses: Dictionary=state().get("carcasses",{})
-		for key: Variant in removed.keys():
-			if key is String and MobConfig.is_birth_id(key) and MobConfig.instance_species(key,region)!="" and int(String(key).get_slice(":",4))<day and not corpses.has(key):
-				removed.erase(key)
+		for id: Variant in removed.keys():
+			if id is String and MobConfig.is_birth_id(id) and MobConfig.instance_species(id,region)!="" and int(String(id).get_slice(":",4))<day and not corpses.has(id):
+				removed.erase(id)
+		population_live.clear(); population_adults.clear(); population_occupied.clear(); population_prey=0
+		for source: Dictionary in mob_runtime.sources:
+			for id: String in source["actors"]: census_member(id,source["actors"][id])
+		for id: String in dormant_mobs: census_member(id,dormant_mobs[id],true)
+		for id: String in corpses:
+			var key := MobConfig.population_key(id,region)
+			population_occupied[key]=int(population_occupied.get(key,0))+1
 	var total := prey_groups.size()+int(is_instance_valid(hunting))
-	if birth_cursor>=total:
-		if mob_runtime.now<birth_retry_at: return
-		birth_cursor=0
-	if birth_cursor>=total: birth_retry_at=mob_runtime.now+30.0; return
-	if birth_cursor<prey_groups.size(): try_birth(prey_groups[birth_cursor],day)
-	else: try_hunter_birth(day)
-	birth_cursor+=1
-	if birth_cursor>=total: birth_retry_at=mob_runtime.now+30.0
+	if population_cursor>=total: return
+	if population_cursor<prey_groups.size():
+		var provider: Node=prey_groups[population_cursor]
+		try_population(provider.mob_species(),int(provider.group_index),provider,day)
+	else:
+		for species: String in MobConfig.hunter_species(region): try_population(species,0,hunting,day)
+	population_cursor+=1
 
 func birth_outcome(species: String,reason: String) -> String:
 	if observe_births:
@@ -1519,97 +1539,65 @@ func birth_outcome(species: String,reason: String) -> String:
 		counts[reason]=int(counts.get(reason,0))+1
 	return ""
 
-func try_birth(provider: Node,day: int) -> String:
-	if not ready_world or legacy_generation or region!="surface" or day!=clock.day or not is_instance_valid(provider) or not prey_groups.has(provider): return ""
-	var species: String=provider.mob_species()
-	var entry: Dictionary=MobConfig.SPECIES[species]
-	var interval := int(entry.get("life",{}).get("birth_interval",0))
-	if interval<=0 or day%interval!=0: return ""
-	var id := MobConfig.birth_id(species,provider.group_index,day,region)
-	var counts: Dictionary=state().get("mob_counts",{})
-	if id.is_empty() or not MobConfig.valid_live_id(id,region,counts) or state()["removed"].has(id) or dormant_mobs.has(id) or mob_runtime.contains_id(id): return birth_outcome(species,"id_used")
-	var actors: Dictionary=capture_mob_state()["actors"]
-	var corpses: Dictionary=state().get("carcasses",{})
-	var group: String=provider.mob_group()
-	var occupied := 0
-	for records: Dictionary in [actors,corpses]:
-		for member: String in records:
-			if MobConfig.instance_group(member,region)==group: occupied+=1
-	if occupied>=MobConfig.population_limit(species,counts): return birth_outcome(species,"capacity")
-	if species=="core:kabuk_sirti" and float(provider.alarm_time)>0.0: return birth_outcome(species,"alarm")
-	var parents: Array[String]=[]
-	for member: String in provider.animals:
-		var a: Dictionary=provider.animals[member]
-		if MobConfig.birth_ready(entry,a) and is_instance_valid(a["body"]) and a["body"].position.distance_to(player.position)>float(entry["alert"]): parents.append(member)
-	if parents.size()<2: return birth_outcome(species,"parents_unready")
-	var pair_close := false
-	var site_found := false
-	var pair_distance := float(entry["life"].get("birth_distance",MobConfig.GUARD_RADIUS))
-	var site_radius := int(entry["life"].get("birth_radius",3))
-	var offsets: Array[Vector2i]=[]
-	for direction: Vector2i in MobConfig.DIRECTIONS: offsets.append(direction)
-	if site_radius>3: offsets.append_array([Vector2i(1,1),Vector2i(-1,1),Vector2i(-1,-1),Vector2i(1,-1)])
-	for first: int in range(parents.size()):
-		var mother: Dictionary=provider.animals[parents[first]]
-		var origin: Vector2i=mother["cell"]
-		for second: int in range(first+1,parents.size()):
-			var other: Dictionary=provider.animals[parents[second]]
-			if mother["body"].position.distance_squared_to(other["body"].position)>pair_distance*pair_distance: continue
-			pair_close=true
-			var home: Array=actors[parents[first]]["home"]
-			for radius: int in range(1,site_radius+1):
-				for d: Vector2i in offsets:
-					var p := origin+d*radius
-					if site_radius>3 and world.center(p).distance_squared_to(mother["body"].position)>pair_distance*pair_distance: continue
-					if not provider.site_ok(p,id) or not world.flat_patch(p) or not provider.food_at(p): continue
-					if world.center(p).distance_to(player.position)<=float(entry["alert"]): continue
-					site_found=true
-					var record := MobConfig.newborn_record(species,p,home,day)
-					if mob_runtime.activate_record(id,record,region,counts,state()["removed"]):
-						mob_runtime.begin_step(0.0,player.position)
-						birth_outcome(species,"born")
-						return id
-	return birth_outcome(species,"parents_separated" if not pair_close else ("activation" if site_found else "no_site"))
+func population_hidden(p: Vector3) -> bool:
+	if p.distance_squared_to(player.position)<MobConfig.POPULATION_PLAYER_CLEARANCE*MobConfig.POPULATION_PLAYER_CLEARANCE: return false
+	# Conservative body/canopy margin; no appearance inside the actual camera.
+	if camera.is_position_in_frustum(p+Vector3(0,1,0)): return false
+	for x: float in [-2.0,2.0]:
+		for z: float in [-2.0,2.0]:
+			if camera.is_position_in_frustum(p+Vector3(x,1,z)): return false
+	return true
 
-func try_hunter_birth(day: int) -> String:
-	if not ready_world or legacy_generation or region!="surface" or day!=clock.day or not is_instance_valid(hunting): return ""
-	var species := "core:iz_avcisi"
+func try_population(species: String,group: int,provider: Node,day: int) -> String:
 	var entry: Dictionary=MobConfig.SPECIES[species]
-	if day%int(entry["life"]["birth_interval"])!=0: return ""
-	var id := MobConfig.birth_id(species,0,day,region)
-	if state()["removed"].has(id) or dormant_mobs.has(id) or mob_runtime.contains_id(id): return birth_outcome(species,"id_used")
-	var actors: Dictionary=capture_mob_state()["actors"]
+	var predator: bool=entry["category"]=="hunter"
+	var key := species if predator else MobConfig.group_id(species,group,region)
 	var counts: Dictionary=state().get("mob_counts",{})
-	var occupied := 0
-	for records: Dictionary in [actors,state().get("carcasses",{})]:
-		for member: String in records:
-			if MobConfig.instance_species(member,region)==species: occupied+=1
-	if occupied>=MobConfig.population_limit(species,counts): return birth_outcome(species,"capacity")
-	var parents: Array[String]=[]
-	for member: String in hunting.hunters:
-		var a: Dictionary=hunting.hunters[member]
-		if MobConfig.instance_species(member,region)!=species or a.get("age","adult")!="adult" or float(a["health"])<float(entry["health"])*0.65 or float(a.get("hunger",MobConfig.HUNT_INITIAL_HUNGER))>MobConfig.HUNT_BREED_HUNGER: continue
-		if not is_instance_valid(a["body"]) or a.has("terrain_motion") or str(a["mode"]) not in ["idle","sated","patrol"]: continue
-		if a["body"].position.distance_to(player.position)<=MobConfig.HUNT_SIGHT: continue
-		parents.append(member)
-	if parents.size()<2: return birth_outcome(species,"parents_unready")
-	var close_pair := false
-	for first: int in range(parents.size()):
-		var a: Dictionary=hunting.hunters[parents[first]]
-		for second: int in range(first+1,parents.size()):
-			var b: Dictionary=hunting.hunters[parents[second]]
-			if a["body"].position.distance_squared_to(b["body"].position)>36.0: continue
-			close_pair=true
-			for radius: int in range(1,4):
-				for d: Vector2i in MobConfig.DIRECTIONS:
-					var p: Vector2i=a["cell"]+d*radius
-					if not hunting.c05_open(p) or not hunting.c05_spawn_clear(p) or world.center(p).distance_to(player.position)<=MobConfig.HUNT_SIGHT: continue
-					var record := MobConfig.newborn_record(species,p,[],day)
-					if mob_runtime.activate_record(id,record,region,counts,state()["removed"]):
-						mob_runtime.begin_step(0.0,player.position)
-						birth_outcome(species,"born")
-						return id
-	return birth_outcome(species,"no_site" if close_pair else "parents_separated")
+	var limits := MobConfig.regional_population(species,counts,population_prey)
+	var live := int(population_live.get(key,0))
+	if live>=limits.y: return birth_outcome(species,"target")
+	if int(population_occupied.get(key,0))>=limits.z: return birth_outcome(species,"capacity")
+	var migrant := live<limits.x or int(population_adults.get(key,0))<2
+	if live>=limits.x and day%int(entry["life"]["birth_interval"])!=0: return ""
+	var born := MobConfig.birth_id(species,group,day,region)
+	var arrival := MobConfig.migration_id(species,group,day,region)
+	for id: String in [born,arrival]:
+		if id.is_empty() or state()["removed"].has(id) or dormant_mobs.has(id) or mob_runtime.contains_id(id): return birth_outcome(species,"id_used")
+	var id := arrival if migrant else born
+	var anchor := Vector2i.ZERO
+	var has_anchor := false
+	var members: Dictionary=provider.hunters if predator else provider.animals
+	for member: Dictionary in members.values():
+		if float(member.get("health",0.0))<=0.0: continue
+		anchor=member["cell"]; has_anchor=true; break
+	# Empty herds may receive an adult migrant even after every old ID died.
+	# Keep the shared armored home exactly as stored, including dormant saves.
+	var rng := RandomNumberGenerator.new()
+	rng.seed=hash(id)+SEED
+	for attempt: int in range(MobConfig.POPULATION_SITE_BUDGET):
+		var p := Vector2i.ZERO
+		if has_anchor and attempt<MobConfig.POPULATION_LOCAL_SAMPLES:
+			p=anchor+Vector2i(rng.randi_range(-9,9),rng.randi_range(-9,9))
+		else:
+			if not migrant and has_anchor: break
+			p=Vector2i(rng.randi_range(-S.NAV_HALF+1,S.NAV_HALF-2),rng.randi_range(-S.NAV_HALF+1,S.NAV_HALF-2))
+		population_site_checks+=1
+		if not world.inside(p) or not population_hidden(world.center(p)): continue
+		if predator:
+			if not hunting.c05_open(p) or not hunting.c05_spawn_clear(p): continue
+		elif not provider.site_ok(p,id) or not world.flat_patch(p) or not provider.food_at(p): continue
+		var home := MobConfig.cell_data(p)
+		if species=="core:kabuk_sirti" and bool(provider.has_herd_home): home=MobConfig.cell_data(provider.herd_home)
+		var record := MobConfig.newborn_record(species,p,home,day,migrant)
+		if not mob_runtime.activate_record(id,record,region,counts,state()["removed"]): continue
+		population_live[key]=live+1
+		population_occupied[key]=int(population_occupied.get(key,0))+1
+		if migrant: population_adults[key]=int(population_adults.get(key,0))+1
+		if not predator: population_prey+=1
+		mob_runtime.begin_step(0.0,player.position)
+		birth_outcome(species,"migrant" if migrant else "born")
+		return id
+	return birth_outcome(species,"no_hidden_site")
 
 func capture_mob_state() -> Dictionary:
 	var actors := dormant_mobs.duplicate(true)
