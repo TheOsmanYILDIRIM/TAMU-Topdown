@@ -155,6 +155,16 @@ func exercise_flight_and_defense() -> void:
 	deer.spawn(id,Vector2i.ZERO); deer.spawn(second,Vector2i(0,2))
 	var a: Dictionary=deer.animals[id]; var b: Dictionary=deer.animals[second]
 	var danger := w.center(Vector2i(-5,0))
+	var observer := R.new()
+	observer.records["stalking_cat"]={"c05":true,"mode":"stalk"}
+	deer.runtime=observer
+	var far_player := w.center(Vector2i(-35,0))
+	check(deer.nearest_danger(a["body"],far_player,{"stalking_cat":danger})==far_player,"distant stalking is not detected as a charge")
+	var close_stalk: Vector3=a["body"].position+Vector3(0,0,2.0)
+	check(deer.nearest_danger(a["body"],far_player,{"stalking_cat":close_stalk})==close_stalk,"close stalking still triggers flight")
+	observer.records["stalking_cat"]["mode"]="chase"
+	check(deer.nearest_danger(a["body"],far_player,{"stalking_cat":danger})==danger,"normal chase remains visible at ordinary alert distance")
+	deer.runtime=null
 	deer.decide(id,a,danger)
 	check(a["state"]=="flee" and a["clip"]=="run","adult deer flees before bite range")
 	deer.decide(second,b,w.center(Vector2i(-35,0)))

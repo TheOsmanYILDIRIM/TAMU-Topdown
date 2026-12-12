@@ -30,6 +30,11 @@ func nearest_danger(body: Node3D,player_at: Vector3,other_threats: Dictionary) -
 	for key: String in other_threats:
 		var p: Vector3=other_threats[key]
 		var d := body.position.distance_squared_to(p)
+		# A creeping predator is detected at short range; a charge, attack,
+		# player or already remembered alarm still uses normal perception.
+		if runtime!=null and d>C.C05_STALK_DETECT*C.C05_STALK_DETECT:
+			var threat: Dictionary=runtime.records.get(key,{})
+			if bool(threat.get("c05",false)) and threat.get("mode")=="stalk": continue
 		if d<best: best=d; nearest=p
 	return nearest
 

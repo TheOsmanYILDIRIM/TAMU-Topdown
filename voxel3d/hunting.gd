@@ -625,7 +625,8 @@ func c05_plan(_id: String,a: Dictionary,live: Dictionary) -> bool:
 	var target := C05Tactics.select(at,live,str(a["locked"]),avoided if elapsed<float(a.get("avoid_until",0.0)) else "")
 	if target.is_empty(): a["locked"]=""; a["pressure_since"]=-1.0; a.erase("pursuit_since"); return false
 	var victim_at: Vector3=live[target]["body"].position
-	if not a.has("hunt_window_until"): a["hunt_window_until"]=elapsed+C.C05_HUNT_WINDOW
+	if not a.has("hunt_window_until"):
+		a["hunt_window_until"]=elapsed+lerpf(C.C05_HUNT_WINDOW,C.C05_HUNGRY_WINDOW,clampf((float(a.get("hunger",C.HUNT_INITIAL_HUNGER))-0.65)/0.35,0.0,1.0))
 	if elapsed>=float(a["hunt_window_until"]):
 		a.erase("hunt_window_until"); a["hunt_rest_started"]=elapsed; a["hunt_rest_until"]=elapsed+lerpf(C.C05_HUNT_REST,12.0,clampf((float(a.get("hunger",C.HUNT_INITIAL_HUNGER))-0.65)/0.35,0.0,1.0))
 		a["locked"]=""; a["pressure_since"]=-1.0; a.erase("pursuit_since")
@@ -662,6 +663,9 @@ func c05_plan(_id: String,a: Dictionary,live: Dictionary) -> bool:
 	# prey still have a longer, bounded pursuit window. Close successful
 	# attacks reset the window; the calf-pressure timer is separate.
 	var pursuit_limit := 5.0 if C05Tactics.healthy_deer(live[target]) else 14.0
+	# Stalking is an approach, not the sprint itself. Start the bounded
+	# pursuit clock when the prey detects the hunter and the chase begins.
+	if a["mode"]=="stalk" and gap>C.C05_STALK_DETECT: a["pursuit_since"]=elapsed
 	if gap>REACH and elapsed-float(a.get("pursuit_since",elapsed))>=pursuit_limit:
 		a["avoid_target"]=target; a["avoid_until"]=elapsed+45.0; a["locked"]=""; a.erase("pursuit_since")
 		a["recover_until"]=elapsed+C05Tactics.RECOVERY
@@ -671,7 +675,7 @@ func c05_plan(_id: String,a: Dictionary,live: Dictionary) -> bool:
 			stop(a,"strike",target); c05_event(a,"bite",target,C.C05_BITE_IMPACT,C.C05_BITE_DURATION)
 		else: stop(a,"aim",target)
 	else:
-		c05_order(a,"stalk" if gap>5.0 else "chase",target,pos)
+		c05_order(a,"stalk" if gap>C.C05_STALK_DETECT else "chase",target,pos)
 	return true
 
 func c05_event(a: Dictionary,clip: String,target: String,impact: float,duration: float) -> void:

@@ -40,6 +40,8 @@ const PRESSURE_TIME := 6.0
 const RECOVERY := 3.0
 # Provisional ecological pacing: a bounded hunt session across target switches.
 const C05_HUNT_WINDOW := 20.0
+const C05_STALK_DETECT := 2.6
+const C05_HUNGRY_WINDOW := 36.0
 const C05_HUNT_REST := 90.0
 const NOISE_CAP := 16
 const NOISE_LIFETIME := 6.0

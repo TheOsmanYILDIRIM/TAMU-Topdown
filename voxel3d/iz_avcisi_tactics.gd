@@ -31,6 +31,8 @@ static func select(at: Vector3,live: Dictionary,locked: String,avoided: String="
 		if not eligible(id,victim,at,live,avoided,false): continue
 		var d := at.distance_squared_to(body.position)
 		var score := float(victim["vulnerability"])+(0.9 if victim["age"]=="juvenile" else (0.45 if victim["age"]=="old" else 0.0))-d/(SIGHT*SIGHT)*0.5
+		var defender := guard(id,live)
+		if not defender.is_empty() and armored_adult(live[defender]): score-=1.35
 		if healthy_deer(victim): score-=0.8
 		if str(body.get_meta("species_id",""))=="core:kabuk_sirti" and victim["age"]!="juvenile": score-=1.1
 		if score>best or (is_equal_approx(score,best) and id<result): best=score; result=id
