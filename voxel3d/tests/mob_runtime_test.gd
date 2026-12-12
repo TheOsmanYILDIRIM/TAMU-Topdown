@@ -145,7 +145,44 @@ func exercise_provider(species: String) -> void:
 		check(checked_edit and drew and a["cell"]==target and body.position.is_equal_approx(w.center(target)) and w.mob_step_reservations.is_empty(),"actual provider movement, renderer and exact landing "+species+" down="+str(descending))
 	w.free()
 
+func exercise_flight_and_defense() -> void:
+	var w := StepWorld.new(); root.add_child(w); w.riser_cell=100
+	w.objects_root=Node3D.new(); w.add_child(w.objects_root)
+	w.player_cell=Vector2i(-35,0)
+	var deer := DeerProvider.new(); w.add_child(deer); deer.world=w; deer.removed={}
+	var id := C.initial_id("core:woodland_deer",0)
+	var second := C.initial_id("core:woodland_deer",1)
+	deer.spawn(id,Vector2i.ZERO); deer.spawn(second,Vector2i(0,2))
+	var a: Dictionary=deer.animals[id]; var b: Dictionary=deer.animals[second]
+	var danger := w.center(Vector2i(-5,0))
+	deer.decide(id,a,danger)
+	check(a["state"]=="flee" and a["clip"]=="run","adult deer flees before bite range")
+	deer.decide(second,b,w.center(Vector2i(-35,0)))
+	check(b["state"]=="flee","neighbor follows herd alarm even without own close sight")
+	var start: Vector3=a["body"].position
+	var peak := 0.0
+	for frame: int in range(120):
+		deer.tick(DT,w.center(Vector2i(-35,0)),{"hunter":danger})
+		peak=maxf(peak,float(a["speed"]))
+	check(peak>C.C05_RUN and a["body"].position.distance_to(danger)>start.distance_to(danger)+1.0,"real provider adult escape gains distance at faster than hunter speed")
+	deer.queue_free()
+	var armor := KabukProvider.new(); w.add_child(armor); armor.world=w; armor.removed={}
+	var armored_id := C.initial_id("core:kabuk_sirti",0)
+	armor.spawn(armored_id,Vector2i(15,0))
+	var adult: Dictionary=armor.animals[armored_id]
+	var pos: Vector3=adult["body"].position
+	var threat := pos+Vector3(0,0,1.75)
+	adult["yaw"]=0.0
+	var impacts: Array[float]=[]
+	for frame: int in range(120):
+		armor.tick(DT,w.center(Vector2i(-35,0)),{"hunter":threat},func(_id: String,damage: float,_at: Vector3) -> bool: impacts.append(damage); return true)
+	check(adult["state"]=="defend" and impacts.size()==1 and is_equal_approx(impacts[0],C.KABUK_DEFENSE_DAMAGE),"actual armored adult counters a close predator with telegraphed damage")
+	w.free()
+
 func run() -> void:
+	check(C.deer_escape_speed("adult",1.0)>C.C05_RUN and C.deer_escape_speed("adult",0.0)>C.C05_RUN and C.deer_escape_speed("juvenile",1.0)<C.C05_RUN and C.deer_escape_speed("old",1.0)<C.C05_RUN,"healthy and tired adult deer outrun predator; calf and elder remain vulnerable")
+	check(C.KABUK_DEFENSE>C.HUNT_REACH,"armored adult can counter a predator within bite range")
+	exercise_flight_and_defense()
 	# Ecology rules share the existing records and real elapsed seconds.
 	var needs := {"hunger":0.6,"thirst":0.7,"energy":0.5,"state":"drink"}
 	check(C.grazer_need(needs)=="water","thirst priority")

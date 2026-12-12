@@ -1,4 +1,5 @@
 extends Node3D
+const C = preload("res://voxel3d/mob_config.gd")
 ## C02 quadruped base: approved V05 voxel skin, V03 IK, death V01.
 ## Gameplay owns position. Render-only, 5 cm lattice, +Z forward.
 const Data = preload("res://voxel3d/woodland_deer_data.gd")
@@ -306,7 +307,7 @@ func advance(at: Vector3,dt: float,clip: String,floor_at: Callable,precise: bool
 	var period: float = profile[0]
 	var duty: float = profile[1]
 	var old_phase := phase
-	phase+=dt/period*clampf(speed/(float(profile[2])*UNIT),0.0,1.8)
+	phase+=dt/period*clampf(speed/(float(profile[2])*UNIT),0.0,C.DEER_ESCAPE_ADULT/C.DEER_RUN+0.15 if gait=="run" else 1.8)
 	amount=move_toward(amount,1.0 if speed>0.02 else 0.0,dt*4.0)
 	graze=move_toward(graze,1.0 if clip in ["graze","graze_enter","drink","drink_enter"] and speed<0.02 else 0.0,dt*1.6)
 	var e := _smooth_step(graze)

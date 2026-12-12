@@ -1,4 +1,5 @@
 extends SceneTree
+const C = preload("res://voxel3d/mob_config.gd")
 const Visual = preload("res://voxel3d/woodland_deer.gd")
 const Data = preload("res://voxel3d/woodland_deer_data.gd")
 const Definition = preload("res://voxel3d/woodland_deer_definition.gd")
@@ -127,6 +128,21 @@ func run() -> void:
 				if old_planted[i] and b.planted[i]: slide=maxf(slide,old[i].distance_to(b.anchors[i]))
 		check(is_finite(peak) and peak<0.035 and steady<0.002 and slide<0.0001,"%s flat gait reach peak %.5f steady %.5f stance slide %.5f"%[clip,peak,steady,slide])
 		b.queue_free()
+	# Fast flight uses original stride and a faster phase, not skating.
+	var fast := Visual.new(); root.add_child(fast)
+	var fast_at := Vector3.ZERO; fast.reset_motion(fast_at,Callable(self,"floor_at"))
+	var fast_slide := 0.0; var fast_reach := 0.0
+	for frame: int in range(300):
+		var old: Array[Vector3]=fast.anchors.duplicate()
+		var planted_before: Array[bool]=fast.planted.duplicate()
+		fast_at.z+=minf(C.DEER_ESCAPE_ADULT,float(frame)/60.0*C.DEER_ESCAPE_ACCEL)/60.0
+		fast.advance(fast_at,1.0/60.0,"run",Callable(self,"floor_at"))
+		if frame>90: fast_reach=maxf(fast_reach,fast.reach_error)
+		for i: int in range(4):
+			if planted_before[i] and fast.planted[i]: fast_slide=maxf(fast_slide,old[i].distance_to(fast.anchors[i]))
+	check(is_finite(fast_reach) and fast_reach<0.035 and fast_slide<0.0001,"fast flight gait has bounded reach and planted feet")
+	print("DEER_FLIGHT_METRICS ",JSON.stringify({"speed":C.DEER_ESCAPE_ADULT,"reach":fast_reach,"slide":fast_slide}))
+	fast.queue_free()
 	# Same real mesh/gait, same flat support, no fine terrain calls while
 	# distant. Returning to precise anchors must restore terrain sampling.
 	var lod := Visual.new(); root.add_child(lod)

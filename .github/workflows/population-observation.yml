@@ -5,6 +5,11 @@ on:
     paths:
       - 'voxel3d/tests/population_observation.gd'
       - '.github/workflows/population-observation.yml'
+      - 'voxel3d/mob_config.gd'
+      - 'voxel3d/woodland_deer_population.gd'
+      - 'voxel3d/kabuk_sirti_population.gd'
+      - 'voxel3d/hunting.gd'
+      - 'voxel3d/mob_runtime.gd'
   workflow_dispatch:
 permissions:
   contents: read

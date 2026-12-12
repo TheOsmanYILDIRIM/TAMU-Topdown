@@ -222,7 +222,10 @@ func begin_step(dt: float,at: Vector3) -> void:
 		urgent_flags[i]=int(is_urgent(id,body.position))
 		if float(a.get("health",0.0))<=0.0 or profiles[id]["profile"]=="enemy" or a.has("terrain_motion"): continue
 		if now+0.000001<due[i]: continue
-		if profiles[id]["profile"]!="hunter" and (a.get("target")!=a.get("cell") or not a.get("route",[]).is_empty()): continue
+		if profiles[id]["profile"]!="hunter" and (a.get("target")!=a.get("cell") or not a.get("route",[]).is_empty()):
+			# Only deer with an active local danger notification can spend a
+			# decision while walking; same global Top-K limit applies.
+			if str(body.get_meta("species_id",""))!="core:woodland_deer" or not active_threat_ids.has(id): continue
 		var score := (now-due[i])*8.0+(0.65 if urgent_flags[i]!=0 else 0.0)
 		insert_candidate(best_ids,best_scores,i,score,ai_quota)
 	for i: int in best_ids: granted[ids[i]]=true

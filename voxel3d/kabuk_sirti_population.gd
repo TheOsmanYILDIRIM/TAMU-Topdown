@@ -365,8 +365,10 @@ func decide(id: String,a: Dictionary,player_at: Vector3) -> void:
 	if alarm_time>0.0 and danger(body.position,focus)>0.0:
 		var escape := choose_neighbor(id,a,focus,"retreat")
 		var guarding := juvenile_near(id,body.position)
-		var can_defend: bool=a["age"]=="adult" and not nearby.is_empty() and distance<=DEFENSE_RANGE and (escape==p or guarding)
-		if can_defend and (float(a["hit_cooldown"])<=0.0 or a["state"]=="defend" and float(a["time"])<1.4):
+		var can_defend: bool=a["age"]=="adult" and not nearby.is_empty() and distance<=DEFENSE_RANGE and (nearby!="player" or escape==p or guarding)
+		# Adults hold ground against a close predator, including during the
+		# strike cooldown. The existing telegraph, facing and damage remain.
+		if can_defend:
 			change(a,"defend","threat"); return
 		if escape!=p:
 			change(a,"retreat","charge")
@@ -469,7 +471,7 @@ func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {},hurt_preda
 		if a["state"]=="defend" and float(a["time"])>=0.75 and a["hit_cooldown"]<=0.0:
 			var target_id := nearest_threat(body.position,DEFENSE_RANGE)
 			var guarding := juvenile_near(id,body.position)
-			if not target_id.is_empty() and (guarding or choose_neighbor(id,a,threats[target_id],"retreat")==a["cell"]):
+			if not target_id.is_empty() and (target_id!="player" or guarding or choose_neighbor(id,a,threats[target_id],"retreat")==a["cell"]):
 				var toward: Vector3=threats[target_id]-body.position
 				if absf(angle_difference(float(a["yaw"]),atan2(toward.x,toward.z)))<0.5:
 					if target_id=="player": damage+=C.KABUK_DEFENSE_DAMAGE

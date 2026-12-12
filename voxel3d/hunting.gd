@@ -63,7 +63,7 @@ func threats() -> Dictionary:
 	for id: String in hunters:
 		var a: Dictionary=hunters[id]
 		if float(a["health"])<=0.0 or not is_instance_valid(a["body"]): continue
-		if a["mode"] in ["chase","intercept","strike","contest","drive","aim"]: result[id]=a["body"].position
+		if a["mode"] in ["chase","intercept","strike","contest","drive","aim","stalk"]: result[id]=a["body"].position
 	return result
 
 func prey(at: Vector3=Vector3.INF) -> Dictionary:

@@ -16,6 +16,28 @@ var removed: Dictionary
 var animals: Dictionary = {}
 var carcasses: Dictionary = {}
 var rng := RandomNumberGenerator.new()
+var herd_alarm := 0.0
+var herd_danger := Vector3.ZERO
+
+func gait_speed(a: Dictionary,gait: String) -> float:
+	if gait=="run" and a["state"] in ["flee","hit"]:
+		return C.deer_escape_speed(str(a.get("age","adult")),float(a["energy"]))
+	return definition.run_speed if gait=="run" else (definition.trot_speed if gait=="trot" else definition.walk_speed)
+
+func nearest_danger(body: Node3D,player_at: Vector3,other_threats: Dictionary) -> Vector3:
+	var nearest := player_at
+	var best := body.position.distance_squared_to(nearest)
+	for key: String in other_threats:
+		var p: Vector3=other_threats[key]
+		var d := body.position.distance_squared_to(p)
+		if d<best: best=d; nearest=p
+	return nearest
+
+func raise_flight(a: Dictionary,at: Vector3) -> void:
+	herd_alarm=definition.memory_seconds; herd_danger=at
+	a["threat_memory"]=definition.memory_seconds; a["threat_at"]=at
+	change(a,"flee","run")
+
 
 func mob_species() -> String:
 	return str(definition.id)
@@ -125,6 +147,12 @@ func change(a: Dictionary,state: String,clip: String) -> void:
 func choose_neighbor(id: String,a: Dictionary,mode: String,player_at: Vector3) -> Vector2i:
 	var p: Vector2i = a["cell"]
 	var best := p; var score := -INF
+	var herd_center: Vector3=a["body"].position
+	var herd_count := 0
+	if mode=="flee" and runtime!=null:
+		var group := runtime.group_snapshot(mob_group(),animals)
+		herd_count=int(group["count"])
+		if herd_count>1: herd_center=(group["center"]*float(herd_count)-a["body"].position)/float(herd_count-1)
 	for d: Vector2i in DIRECTIONS:
 		var q := p+d
 		var macro := runtime.traversal_option(world,p,d,mob_species(),id) if runtime!=null and runtime.initialized else p
@@ -133,7 +161,22 @@ func choose_neighbor(id: String,a: Dictionary,mode: String,player_at: Vector3) -
 		var target := world.center(q)
 		var value := rng.randf()*0.2
 		match mode:
-			"flee": value+=target.distance_to(player_at)*2.0
+			"flee":
+				value+=target.distance_to(player_at)*3.0
+				# Cohesion is secondary to gaining distance. Do not pull the
+				# escaping adult toward a hunter to follow a calf.
+				if herd_count>1: value-=maxf(0.0,target.distance_to(herd_center)-definition.herd_distance*0.65)*0.45
+				if q==a.get("last_cell",p): value-=0.65
+				# Prefer an exit with another legal direction, rather than a
+				# dead end. One shallow lookahead only at a scheduled decision.
+				if macro==p:
+					var escape := -INF
+					for next_dir: Vector2i in DIRECTIONS:
+						var next := q+next_dir
+						if next==p or not travel(q,next) or not site_ok(next,id): continue
+						escape=maxf(escape,world.center(next).distance_to(player_at))
+					value+=clampf(escape-target.distance_to(player_at),-1.0,1.6)*1.5
+
 			"food": value+=3.0 if food_at(q) else 0.0
 			"water":
 				value+=4.0 if water_at(q) else 0.0
@@ -161,15 +204,17 @@ func decide(id: String,a: Dictionary,player_at: Vector3) -> void:
 	var body: StaticBody3D = a["body"]
 	var p: Vector2i = a["cell"]
 	var distance := body.position.distance_to(player_at)
-	if distance<definition.panic_range:
-		a["threat_memory"]=definition.memory_seconds; a["threat_at"]=player_at
-	if a["threat_memory"]>0.0 and (distance<definition.panic_range or a["state"]=="flee" or a["state"]=="hit"):
-		change(a,"flee","run" if a["energy"]>0.08 else "trot")
+	if distance<definition.alert_range:
+		raise_flight(a,player_at)
+	elif herd_alarm>0.0 and body.position.distance_to(herd_danger)<definition.safe_range:
+		a["threat_memory"]=maxf(float(a["threat_memory"]),herd_alarm)
+		a["threat_at"]=herd_danger
+	if a["threat_memory"]>0.0 and body.position.distance_to(a["threat_at"])<definition.safe_range:
+		change(a,"flee","run")
 		a["target"]=choose_neighbor(id,a,"flee",a["threat_at"])
 		if a["target"]==p: change(a,"alert","idle")
 		return
-	if distance<definition.alert_range:
-		change(a,"alert","idle"); return
+	if body.position.distance_to(a["threat_at"])>=definition.safe_range: a["threat_memory"]=0.0
 	if a["state"] in ["graze","drink"] and a["time"]<5.0 and ((a["state"]=="graze" and a["hunger"]>0.18 and food_at(p)) or (a["state"]=="drink" and a["thirst"]>0.12 and water_at(p))): return
 	if a["thirst"]>0.55 and water_at(p): change(a,"drink","drink"); return
 	if a["hunger"]>0.45 and food_at(p): change(a,"graze","graze"); return
@@ -202,6 +247,7 @@ func decide(id: String,a: Dictionary,player_at: Vector3) -> void:
 
 func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {}) -> void:
 	var frame_dt := dt
+	herd_alarm=maxf(0.0,herd_alarm-frame_dt)
 	for id: Variant in animals:
 		var a: Dictionary = animals[id]
 		var body: StaticBody3D = a["body"]
@@ -212,36 +258,45 @@ func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {}) -> void:
 		a["time"]+=dt; a["decision"]+=dt
 		C.advance_grazer_needs(a,dt,definition.hunger_rate,definition.thirst_rate)
 		a["threat_memory"]=maxf(0,a["threat_memory"]-dt)
+		# A scheduled danger decision can interrupt a walking edge; never
+		# wait 2.7 seconds to reach its endpoint before running.
+		if not a.has("terrain_motion") and a["target"]!=a["cell"] and a["decision"]>=C.HERB_DECISION and (runtime==null or runtime.take_decision(str(id))):
+			a["decision"]=0.0
+			var danger := nearest_danger(body,player_at,other_threats)
+			if body.position.distance_to(danger)<definition.alert_range:
+				raise_flight(a,danger)
+				var toward: Vector3=world.center(a["target"])-body.position
+				if toward.dot(danger-body.position)>0.0 and maxi(absi(a["target"].x-a["cell"].x),absi(a["target"].y-a["cell"].y))<=1:
+					a["escape_return"]=true
+			if runtime!=null: runtime.finish_decision()
 		if runtime!=null and not a.has("terrain_motion") and a["target"]!=a["cell"]:
 			var delta: Vector2i=a["target"]-a["cell"]
 			if maxi(absi(delta.x),absi(delta.y))>1 and not runtime.begin_traversal(world,a,str(id),mob_species(),a["target"],str(a["clip"])):
 				a["target"]=a["cell"]
 		if runtime!=null and a.has("terrain_motion"):
 			var gait_name: String=a["terrain_motion"]["gait"]
-			var cruise := definition.run_speed if gait_name=="run" else (definition.trot_speed if gait_name=="trot" else definition.walk_speed)
-			runtime.advance_traversal(world,a,str(id),mob_species(),dt,cruise,5.5,1.6)
+			var cruise := gait_speed(a,gait_name)
+			runtime.advance_traversal(world,a,str(id),mob_species(),dt,cruise,5.5,C.DEER_ESCAPE_ACCEL if a["state"]=="flee" else 1.6)
 			continue
 		if a["target"]!=a["cell"]:
 			var from: Vector2i = a["cell"]; var to: Vector2i = a["target"]
-			if not travel(from,to) or not site_ok(to,id):
+			if bool(a.get("escape_return",false)) or not travel(from,to) or not site_ok(to,id):
 				# Return smoothly to the last reached valid center.
 				to=from
 			var target := world.center(to)
-			var speed := definition.run_speed if a["clip"]=="run" else (definition.trot_speed if a["clip"]=="trot" else definition.walk_speed)
-			a["speed"]=move_toward(float(a["speed"]),speed,dt*1.6)
+			var speed := gait_speed(a,str(a["clip"]))
+			a["speed"]=move_toward(float(a["speed"]),speed,dt*(C.DEER_ESCAPE_ACCEL if a["state"]=="flee" else 1.6))
 			body.position=world.move_on_surface(body.position,target,float(a["speed"])*dt)
 			if body.position.distance_to(target)<0.001:
+				if to!=from: a["last_cell"]=from
+				a.erase("escape_return")
 				body.position=target; a["cell"]=to; a["target"]=to; body.set_meta("cell",to)
 				a["decision"]=C.HERB_DECISION
 		if a["cell"]==a["target"]:
 			a["speed"]=move_toward(float(a["speed"]),0.0,dt*2.0)
 		if a["cell"]==a["target"] and a["decision"]>=C.HERB_DECISION and (runtime==null or runtime.take_decision(str(id))):
 			a["decision"]=0.0
-			var nearest := player_at
-			for key: String in other_threats:
-				var pos: Vector3=other_threats[key]
-				if body.position.distance_to(pos)<body.position.distance_to(nearest): nearest=pos
-			decide(id,a,nearest)
+			decide(id,a,nearest_danger(body,player_at,other_threats))
 			if runtime!=null: runtime.finish_decision()
 
 func render(dt: float,alpha: float,paused: bool) -> void:
@@ -282,7 +337,7 @@ func hurt(id: String,damage: float,attacker: Vector3) -> Dictionary:
 	if a["health"]<=0.0:
 		expire_life(id)
 		return {"ok":true,"dead":true}
-	change(a,"hit","idle")
+	raise_flight(a,attacker)
 	return {"ok":true,"dead":false}
 
 func expire_life(id: String) -> bool:
