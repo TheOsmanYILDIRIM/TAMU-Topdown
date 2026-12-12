@@ -1,4 +1,5 @@
 extends Resource
+const C = preload("res://voxel3d/mob_config.gd")
 ## Data-only first-party species definition. Source policy: TAMU-K-K core:herd_herbivore.
 @export var id: StringName = &"core:woodland_deer"
 @export var label := "Orman Geyiği"
@@ -6,17 +7,17 @@ extends Resource
 @export var diet := "herbivore"
 @export var temperament := "timid"
 @export var social := true
-@export var max_health := 45.0
+@export var max_health: float = C.DEER_HEALTH
 # Authored V03 gait speeds, expressed in metres/sec.
-@export var walk_speed := 0.30
-@export var trot_speed := 0.62
-@export var run_speed := 1.15
-@export var alert_range := 6.5
-@export var panic_range := 3.25
-@export var safe_range := 11.5
-@export var memory_seconds := 7.0
-@export var home_radius := 27.5
-@export var herd_distance := 5.5
-@export var hunger_rate := 0.0015
-@export var thirst_rate := 0.0022
-@export var spawn_count := 2
+@export var walk_speed: float = C.DEER_WALK
+@export var trot_speed: float = C.DEER_TROT
+@export var run_speed: float = C.DEER_RUN
+@export var alert_range: float = C.DEER_ALERT
+@export var panic_range: float = C.DEER_PANIC
+@export var safe_range: float = C.DEER_SAFE
+@export var memory_seconds: float = C.DEER_MEMORY
+@export var home_radius: float = C.DEER_HOME
+@export var herd_distance: float = C.DEER_HERD_DISTANCE
+@export var hunger_rate: float = C.DEER_HUNGER
+@export var thirst_rate: float = C.DEER_THIRST
+@export var spawn_count: int = C.DEER_COUNT

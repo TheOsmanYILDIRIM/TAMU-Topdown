@@ -1,17 +1,21 @@
 extends Node3D
 ## Shared hunting runtime. Species supply approved bodies, groups and stats.
 const World = preload("res://voxel3d/world.gd")
+const C = preload("res://voxel3d/mob_config.gd")
+const Runtime = preload("res://voxel3d/mob_runtime.gd")
+var runtime: Runtime
+var pack_targets_cache: Dictionary = {}
 const C05Visual = preload("res://voxel3d/iz_avcisi.gd")
 const C05Tactics = preload("res://voxel3d/iz_avcisi_tactics.gd")
 const C05_ID := "surface:iz_avcisi:0"
-const C05_DIRS := [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]
+const C05_DIRS = C.DIRECTIONS
 var c05_removed: Dictionary = {}
-const DECISION := 0.35
-const SMELL := 12.0
-const HEARING := 18.0
-const SIGHT := 10.0
-const REACH := 1.8
-const MEAL := 30.0
+const DECISION = C.HUNT_DECISION
+const SMELL = C.HUNT_SMELL
+const HEARING = C.HUNT_HEARING
+const SIGHT = C.HUNT_SIGHT
+const REACH = C.HUNT_REACH
+const MEAL = C.HUNT_MEAL
 var world: World
 var populations: Array[Node] = []
 var carcasses: Dictionary = {}
@@ -42,8 +46,8 @@ func register(id: String,body: Node3D,pack: String,scavenger: bool,health: float
 	return true
 
 func noise(at: Vector3) -> void:
-	if noises.size()>=16: noises.pop_front()
-	noises.append({"at":at,"expires":elapsed+6.0})
+	if noises.size()>=C.NOISE_CAP: noises.pop_front()
+	noises.append({"at":at,"expires":elapsed+C.NOISE_LIFETIME})
 
 func threats() -> Dictionary:
 	var result: Dictionary={}
@@ -53,14 +57,19 @@ func threats() -> Dictionary:
 		if a["mode"] in ["chase","intercept","strike","contest","drive","aim"]: result[id]=a["body"].position
 	return result
 
-func prey() -> Dictionary:
+func prey(at: Vector3=Vector3.INF) -> Dictionary:
 	var result: Dictionary={}
+	var local := runtime!=null and runtime.initialized and at.is_finite()
+	var nearby: Array[String]=[]
+	if local: nearby=runtime.nearby_ids(at,SIGHT+C.GUARD_RADIUS,"prey")
 	for population: Node in populations:
-		for id: String in population.animals:
+		var ids: Array=nearby if local else population.animals.keys()
+		for id: String in ids:
+			if not population.animals.has(id): continue
 			var a: Dictionary=population.animals[id]
 			if float(a["health"])<=0.0: continue
 			var body: Node3D=a["body"]
-			var vulnerability: float=population.prey_vulnerability(id) if population.has_method("prey_vulnerability") else 1.0-float(a["health"])/45.0
+			var vulnerability: float=population.prey_vulnerability(id) if population.has_method("prey_vulnerability") else 1.0-float(a["health"])/C.DEER_HEALTH
 			result[id]={"body":body,"vulnerability":vulnerability,"population":population,"age":str(body.get_meta("age_class","adult")),"herd":str(body.get_meta("herd_id",""))}
 	return result
 
@@ -119,13 +128,20 @@ func goal_near(at: Vector3) -> Vector2i:
 
 func actor_cell_taken(p: Vector2i,body: Node3D) -> bool:
 	if p==world.player_cell: return true
+	var indexed := runtime!=null and runtime.initialized
+	var near_prey: Array[String]=[]
+	if indexed: near_prey=runtime.nearby_ids(world.center(p),4.8,"prey")
 	for population: Node in populations:
-		for id: String in population.animals:
+		var ids: Array=near_prey if indexed else population.animals.keys()
+		for id: String in ids:
+			if not population.animals.has(id): continue
 			var animal: Dictionary=population.animals[id]
 			if float(animal["health"])>0.0:
 				if animal["cell"]==p: return true
 				if is_instance_valid(body) and body.get_meta("species_id",&"")==&"core:iz_avcisi" and (animal.get("target")==p or p in animal.get("route",[])): return true
-	for id: String in hunters:
+	var hunter_ids: Array=runtime.nearby_ids(world.center(p),2.4,"hunter") if indexed else hunters.keys()
+	for id: String in hunter_ids:
+		if not hunters.has(id): continue
 		var other: Dictionary=hunters[id]
 		if float(other["health"])>0.0 and other["body"]!=body and (other["cell"]==p or other.get("edge")==p): return true
 	return false
@@ -281,6 +297,7 @@ func move_agent(id: String,a: Dictionary,dt: float) -> void:
 			if int(a["token"])>=0: world.cancel_path(channel)
 			a["token"]=-1; a["route"]=PackedVector2Array(); a["requested"]=Vector2i(999,999); return
 		if a["requested"]!=goal or int(a["nav_revision"])!=world.nav_revision:
+			if runtime!=null and not runtime.take_path(): return
 			if int(a["token"])>=0: world.cancel_path(channel)
 			a["token"]=world.request_path(channel,cell,[goal])
 			a["requested"]=goal; a["nav_revision"]=world.nav_revision
@@ -300,14 +317,14 @@ func move_agent(id: String,a: Dictionary,dt: float) -> void:
 		var best := INF
 		for direction: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]:
 			var q := cell+direction
-			if not world.can_travel(cell,q) or not world.dry(q) or actor_cell_taken(q,body): continue
+			if not travel(cell,q) or not world.dry(q) or actor_cell_taken(q,body): continue
 			var distance: float=float(q.distance_squared_to(goal))
 			if distance<best: best=distance; alternate=q
 		a["requested"]=Vector2i(999,999)
 		route.clear()
 		if alternate==cell: a["route"]=route; return
 		route.append(Vector2(alternate)); next=alternate
-	if not world.can_travel(cell,next) or not world.dry(next):
+	if not travel(cell,next) or not world.dry(next):
 		body.position=world.center(cell); a["route"]=PackedVector2Array(); a["requested"]=Vector2i(999,999); return
 	var point := world.center(next)
 	var direction := point-body.position; direction.y=0.0
@@ -324,22 +341,35 @@ func tick(dt: float,player_at: Vector3,player_health: float) -> float:
 	if hunters.is_empty(): return 0.0
 	decision_timer-=dt
 	var damage := 0.0
-	if decision_timer<=0.0:
-		decision_timer=DECISION
-		var live := prey()
-		var pack_targets: Dictionary={}
+	var due: Array[String]=[]
+	if runtime==null:
+		if decision_timer<=0.0:
+			decision_timer=DECISION
+			for id: String in hunters: due.append(id)
+			pack_targets_cache.clear()
+	else:
 		for id: String in hunters:
-			plan(id,live,pack_targets,player_at,player_health)
-		for id: String in hunters:
+			if runtime.take_decision(id): due.append(id)
+	if not due.is_empty():
+		var live_by_id: Dictionary={}
+		for id: String in due:
+			var a: Dictionary=hunters[id]
+			if float(a["health"])<=0.0 or not is_instance_valid(a["body"]): continue
+			var live := prey(a["body"].position)
+			live_by_id[id]=live
+			plan(id,live,pack_targets_cache,player_at,player_health)
+		for id: String in due:
+			if not live_by_id.has(id): continue
+			var live: Dictionary=live_by_id[id]
 			var a: Dictionary=hunters[id]
 			if float(a["health"])<=0.0 or elapsed<float(a["ready_at"]): continue
 			if bool(a.get("c05",false)):
 				if elapsed>=float(a["anim_until"]) and a["body"].position.distance_to(world.center(a["cell"]))<0.001:
 					var c05_target: String=a["target"]
-					if a["mode"]=="eat": c05_event(a,"feed",c05_target,1.1,2.8)
+					if a["mode"]=="eat": c05_event(a,"feed",c05_target,C.C05_FEED_IMPACT,C.C05_FEED_DURATION)
 					elif a["mode"]=="contest":
 						var rival_at: Vector3=player_at if c05_target=="player" else (hunters[c05_target]["body"].position if hunters.has(c05_target) and is_instance_valid(hunters[c05_target]["body"]) else Vector3(INF,INF,INF))
-						if a["body"].position.distance_to(rival_at)<=REACH: c05_event(a,"bite",c05_target,0.43,1.2)
+						if a["body"].position.distance_to(rival_at)<=REACH: c05_event(a,"bite",c05_target,C.C05_BITE_IMPACT,C.C05_BITE_DURATION)
 				continue
 			var at: Vector3=a["body"].position
 			var target: String=a["target"]
@@ -392,7 +422,7 @@ func spawn_c05(removed: Dictionary,protected: Vector2i) -> bool:
 					if q.distance_squared_to(protected)<25 or not c05_open(q): continue
 					var exits := 0
 					for d: Vector2i in C05_DIRS:
-						if c05_open(q+d) and world.can_travel(q,q+d) and world.height_at(q)==world.height_at(q+d): exits+=1
+						if c05_open(q+d) and travel(q,q+d) and world.height_at(q)==world.height_at(q+d): exits+=1
 					if exits==0: continue
 					var score := float(exits)*2.0-absf(world.center(q).distance_to(focus)-6.0)
 					if score>best: best=score; p=q
@@ -400,7 +430,7 @@ func spawn_c05(removed: Dictionary,protected: Vector2i) -> bool:
 	if not world.inside(p): return false
 	var body := StaticBody3D.new(); body.name="IzAvcisi"; body.collision_layer=2; body.collision_mask=0
 	world.objects_root.add_child(body); body.position=world.center(p)
-	if not register(id,body,"",false,85.0,2.2,22.0): body.queue_free(); return false
+	if not register(id,body,"",false,C.C05_HEALTH,C.C05_RUN,C.C05_DAMAGE): body.queue_free(); return false
 	body.set_meta("species_id",&"core:iz_avcisi")
 	var pick := CollisionShape3D.new(); var box := BoxShape3D.new(); box.size=Vector3(0.74,1.25,1.55)
 	pick.shape=box; pick.position=Vector3(0,0.62,0.12); body.add_child(pick)
@@ -414,7 +444,7 @@ func spawn_c05(removed: Dictionary,protected: Vector2i) -> bool:
 	return true
 
 func c05_open(p: Vector2i,body: Node3D=null) -> bool:
-	return world.passable(p) and world.dry(p) and not world.reserved.has(p) and world.flat_patch(p) and not actor_cell_taken(p,body)
+	return world.passable(p) and world.dry(p) and not world.reserved.has(p) and flat(p) and not actor_cell_taken(p,body)
 
 func c05_order(a: Dictionary,mode: String,target: String,point: Vector3) -> void:
 	a["mode"]=mode; a["target"]=target; a["goal"]=world.cell_at(point)
@@ -453,7 +483,7 @@ func c05_plan(_id: String,a: Dictionary,live: Dictionary) -> bool:
 	var gap := at.distance_to(pos)
 	if gap<=REACH and body.position.distance_to(world.center(a["cell"]))<0.001:
 		if c05_aligned(a,pos):
-			stop(a,"strike",target); c05_event(a,"bite",target,0.43,1.2)
+			stop(a,"strike",target); c05_event(a,"bite",target,C.C05_BITE_IMPACT,C.C05_BITE_DURATION)
 		else: stop(a,"aim",target)
 	else:
 		c05_order(a,"stalk" if gap>5.0 else "chase",target,pos)
@@ -474,7 +504,7 @@ func c05_apply_event(id: String,a: Dictionary,player_at: Vector3) -> float:
 		if hunters.has(target) and is_instance_valid(hunters[target]["body"]) and at.distance_to(hunters[target]["body"].position)<=REACH: hurt(target,float(a["damage"]),at)
 		return 0.0
 	# One fresh bounded snapshot at impact: a returning adult cancels the bite.
-	var live := prey()
+	var live := prey(at)
 	if live.has(target) and C05Tactics.guard(target,live).is_empty():
 		var victim: Dictionary=live[target]
 		if at.distance_to(victim["body"].position)<=REACH and c05_aligned(a,victim["body"].position) and victim["population"].hurt(target,float(a["damage"]),at).get("ok",false): noise(at)
@@ -488,7 +518,7 @@ func c05_choose_edge(a: Dictionary) -> Vector2i:
 		var q := cell+d
 		# Four bounded neighbor checks per completed edge, no A*/HPA requests.
 		a["edge_checks"]=int(a["edge_checks"])+1
-		if not c05_open(q,body) or world.height_at(q)!=world.height_at(cell) or not world.can_travel(cell,q): continue
+		if not c05_open(q,body) or world.height_at(q)!=world.height_at(cell) or not travel(cell,q): continue
 		var score := float(q.distance_squared_to(goal))+(1.5 if q==a["last_cell"] else 0.0)+absf(angle_difference(float(a["yaw"]),atan2(float(d.x),float(d.y))))*0.3
 		if score<best: best=score; result=q
 	# Never run endlessly in place around a blocked objective.
@@ -502,7 +532,7 @@ func c05_face(a: Dictionary,target: Vector3,dt: float) -> float:
 	var body: Node3D=a["body"]; var diff := target-body.position; diff.y=0.0
 	if diff.length_squared()<0.000001: return 0.0
 	var wanted := atan2(diff.x,diff.z); var angle := angle_difference(float(a["yaw"]),wanted)
-	a["yaw"]=wrapf(float(a["yaw"])+clampf(angle,-1.5*dt,1.5*dt),-PI,PI)
+	a["yaw"]=wrapf(float(a["yaw"])+clampf(angle,-C.C05_TURN*dt,C.C05_TURN*dt),-PI,PI)
 	# Rotate the pick shape, not the separately animated visual/root.
 	var pick := body.get_child(0) as CollisionShape3D
 	if pick!=null: pick.rotation.y=float(a["yaw"]); pick.position=Basis(Vector3.UP,float(a["yaw"]))*Vector3(0,0.62,0.12)
@@ -525,14 +555,14 @@ func c05_move(a: Dictionary,dt: float) -> void:
 			edge=c05_choose_edge(a); a["edge"]=edge; body.set_meta("hunt_edge",edge); a["edge_revision"]=world.nav_revision
 			if edge==cell: a["velocity"]=0.0; a["next_edge_at"]=elapsed+DECISION; return
 	if edge==cell: return
-	if int(a["edge_revision"])!=world.nav_revision and not world.can_travel(cell,edge):
+	if int(a["edge_revision"])!=world.nav_revision and not travel(cell,edge):
 		body.position=world.center(cell); a["edge"]=cell; a["velocity"]=0.0; return
 	if centered and actor_cell_taken(edge,body): a["edge"]=cell; body.set_meta("hunt_edge",cell); a["next_edge_at"]=elapsed+DECISION; return
 	var point := world.center(edge); var angle := c05_face(a,point,dt)
-	var speed := 2.2 if a["mode"] in ["chase","drive"] else (1.25 if a["mode"] in ["withdraw","contest","scavenge"] else (0.58 if a["mode"]=="stalk" else 0.85))
+	var speed := C.C05_RUN if a["mode"] in ["chase","drive"] else (C.C05_TROT if a["mode"] in ["withdraw","contest","scavenge"] else (C.C05_STALK if a["mode"]=="stalk" else C.C05_WALK))
 	if angle>0.32: speed*=clampf(1.0-angle/1.0,0.0,1.0)
 	if centered and angle>0.65: speed=0.0
-	a["velocity"]=move_toward(float(a["velocity"]),speed,dt*2.4)
+	a["velocity"]=move_toward(float(a["velocity"]),speed,dt*C.C05_ACCEL)
 	body.position=world.move_on_surface(body.position,point,minf(body.position.distance_to(point),float(a["velocity"])*dt))
 	if body.position.distance_to(point)<0.001:
 		body.position=point; a["last_cell"]=cell; a["cell"]=edge; body.set_meta("cell",edge)
@@ -558,9 +588,23 @@ func render_c05(dt: float,alpha: float,paused: bool) -> void:
 		elif absf(angle_difference(v.heading,yaw))>0.004: requested="walk"
 		elif a["mode"]=="drive": requested="threat"
 		elif a["mode"]=="watch" or a["mode"]=="investigate": requested="listen"
-	# No per-frame pose work for distant actors; resume on visibility.
-	if at.distance_squared_to(world.center(world.player_cell))>35.0*35.0:
-		v.visible=false; v.reset_motion(at,yaw); return
-	v.visible=true
-	if requested=="death" and v.clip=="death" and v.time>=2.5: return
-	v.advance(at,yaw,dt,requested,int(a["serial"]),Callable(world,"surface_y_at"))
+	var pose_dt := dt
+	if runtime!=null:
+		v.visible=runtime.drawn(C05_ID)
+		if float(a["health"])>0.0 and runtime.consume_wake(C05_ID): v.reset_motion(at,yaw)
+		pose_dt=runtime.pose_delta(C05_ID,dt,at)
+	else:
+		v.visible=true
+	if requested=="death" and v.clip=="death" and v.time>=2.5:
+		a["visual_done"]=true; return
+	if pose_dt<=0.0: return
+	v.advance(at,yaw,pose_dt,requested,int(a["serial"]),Callable(world,"surface_y_at"))
+
+func travel(a: Vector2i,b: Vector2i) -> bool:
+	return runtime.travel(world,a,b) if runtime!=null and runtime.initialized else world.can_travel(a,b)
+
+func flat(p: Vector2i) -> bool:
+	return runtime.flat(world,p) if runtime!=null and runtime.initialized else world.flat_patch(p)
+
+func mob_tick(dt: float,at: Vector3,health: float,_threats: Dictionary,_defend: Callable) -> float:
+	return tick(dt,at,health)

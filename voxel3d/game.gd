@@ -9,6 +9,10 @@ const TREAD_DEPTH := 1.45
 const WoodlandDeerPopulation = preload("res://voxel3d/woodland_deer_population.gd")
 const KabukSirtiPopulation = preload("res://voxel3d/kabuk_sirti_population.gd")
 const Hunting = preload("res://voxel3d/hunting.gd")
+const MobConfig = preload("res://voxel3d/mob_config.gd")
+const MobRuntime = preload("res://voxel3d/mob_runtime.gd")
+var mob_runtime: MobRuntime
+var enemy_records: Dictionary = {}
 const Appearance = preload("res://voxel3d/appearance.gd")
 const Customization = preload("res://voxel3d/character_customization.gd")
 const S = preload("res://voxel3d/scale.gd")
@@ -185,6 +189,8 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 	wildlife = null
 	armored_wildlife = null
 	hunting = null
+	mob_runtime = null
+	enemy_records.clear()
 	enemy_route.clear()
 	enemy_repath = 0.0
 	enemy_nav_revision = -1
@@ -286,6 +292,7 @@ func switch_region(next: String, spawn: Vector2i) -> void:
 		if not state().has("carcasses"): state()["carcasses"]={}
 		hunting.setup(world,[armored_wildlife,wildlife],state()["carcasses"])
 		hunting.spawn_c05(state()["removed"],spawn)
+	setup_mob_runtime()
 	world.rebuild_navigation()
 	world.rebuild_decor()
 	if VoxelTrees.baked.size()==VoxelTrees.BAKE_FAMILIES.size():
@@ -323,7 +330,7 @@ func populate() -> void:
 		if not legacy_generation and kind=="stone" and i%3!=0: continue
 		spawn_resource(p, kind)
 	var enemy_id := region + ":enemy"
-	enemy_hp = 30
+	enemy_hp = MobConfig.ENEMY_HEALTH
 	enemy_mode = "roam"
 	enemy_timer = 0.0
 	if not state()["removed"].has(enemy_id) and world.passable(Vector2i(4,3)):
@@ -486,26 +493,18 @@ func render_motion(delta: float, fraction: float) -> void:
 		update_ambient_visual(pose,delta,busy,afloat,moving,water)
 	elif is_instance_valid(player_character) and death and not paused_game:
 		update_player_death_visual(delta)
+	if mob_runtime!=null and not paused_game and not death: mob_runtime.begin_render(delta,pose)
 	if is_instance_valid(enemy) and is_instance_valid(enemy_visual):
+		if mob_runtime!=null: enemy_visual.visible=mob_runtime.drawn(str(enemy.get_meta("id")))
 		var enemy_pose := enemy_previous.lerp(enemy.position,alpha)
 		enemy_visual_height = smooth_ground_height(enemy_visual_height,enemy_pose,delta)
 		enemy_pose.y = enemy_visual_height
 		enemy_visual.position = enemy_pose-enemy.position
-	if is_instance_valid(wildlife): wildlife.render(delta,alpha,paused_game or death)
-	if is_instance_valid(armored_wildlife): armored_wildlife.render(delta,alpha,paused_game or death)
-	if is_instance_valid(hunting): hunting.render_c05(delta,alpha,paused_game or death)
+	if mob_runtime!=null: mob_runtime.render(delta,alpha,paused_game or death)
 	update_camera(pose,delta)
 	if is_instance_valid(world.vegetation):
-		var actors: Dictionary={"player":pose}
-		if is_instance_valid(enemy) and is_instance_valid(enemy_visual): actors["enemy"]=enemy_visual.global_position
-		if is_instance_valid(wildlife):
-			for id: Variant in wildlife.animals:
-				var animal: Dictionary = wildlife.animals[id]
-				if animal["health"]>0.0: actors[id]=animal["visual"].global_position
-		if is_instance_valid(armored_wildlife):
-			for id: Variant in armored_wildlife.animals:
-				var animal: Dictionary=armored_wildlife.animals[id]
-				if animal["health"]>0.0: actors[id]=animal["visual"].global_position
+		var actors: Dictionary=mob_runtime.contact_positions() if mob_runtime!=null else {}
+		actors["player"]=pose
 		world.vegetation.tick(delta,actors,camera)
 	visibility_timer += delta
 	if visibility_timer >= 0.1:
@@ -649,6 +648,9 @@ func update_performance() -> void:
 		performance_hud.text += "\nGreedy | Impostor %d/%d · %s" % [world.tree_impostor_count,world.tree_impostor_total,mode]
 	if is_instance_valid(world):
 		performance_hud.text += "\n%s %.1f ms | ilk %.1f ms | %d/%d" % [world.nav_last_mode,world.nav_last_usec/1000.0,world.nav_last_first_usec/1000.0,world.nav_last_abstract,world.nav_last_expanded]
+	if mob_runtime!=null:
+		var m := mob_runtime.metrics()
+		performance_hud.text += "\nMob %d/%d | AI %d/%d | Pose %d/%d | Nav %d" % [m["visible"],m["actors"],m["decisions"],MobConfig.DECISIONS_PER_TICK,m["poses"],MobConfig.POSES_PER_FRAME,m["paths"]]
 	performance_elapsed = 0.0
 	performance_frames = 0
 	performance_worst = 0.0
@@ -1073,6 +1075,7 @@ func attack() -> void:
 		enemy_path_token=-1
 		enemy = null
 		enemy_visual = null
+		enemy_records.erase(id)
 		selected = ""
 		award_xp(15)
 	message("Saldırı")
@@ -1084,18 +1087,18 @@ func tick_enemy(delta: float) -> void:
 	var distance := enemy.position.distance_to(player.position)
 	if enemy_mode == "windup":
 		if enemy_timer <= 0:
-			if distance < 2.2:
-				hp = maxf(0,hp-8)
+			if distance < MobConfig.ENEMY_HIT_REACH:
+				hp = maxf(0,hp-MobConfig.ENEMY_DAMAGE)
 				if hp>0: hurt_visual_time=0.0
 			enemy_mode = "recover"
-			enemy_timer = 1.2
+			enemy_timer = MobConfig.ENEMY_RECOVER
 		return
 	if enemy_mode == "recover" and enemy_timer > 0:
 		return
-	if distance < 1.8:
+	if distance < MobConfig.ENEMY_ATTACK:
 		enemy_mode = "windup"
-		enemy_timer = 0.6
-	elif distance < 7.0:
+		enemy_timer = MobConfig.ENEMY_WINDUP
+	elif distance < MobConfig.ENEMY_ALERT:
 		enemy_mode = "chase"
 		advance_enemy(delta)
 	else:
@@ -1123,10 +1126,11 @@ func advance_enemy(delta: float) -> void:
 					enemy_route=response.path
 					if not enemy_route.is_empty(): enemy_route.remove_at(0)
 		if at_center and (enemy_nav_revision!=world.nav_revision or (enemy_repath<=0.0 and enemy_target_cell!=world.player_cell)):
+			if mob_runtime!=null and not mob_runtime.take_path(): break
 			enemy_target_cell=world.player_cell
 			enemy_route.clear()
 			enemy_path_token=world.request_path("enemy",enemy_nav_cell,[enemy_target_cell])
-			enemy_repath=0.25
+			enemy_repath=MobConfig.ENEMY_REPATH
 			enemy_nav_revision=world.nav_revision
 		if enemy_path_token>=0: break
 		if enemy_route.is_empty():
@@ -1134,9 +1138,9 @@ func advance_enemy(delta: float) -> void:
 		var next := Vector2i(enemy_route[0])
 		var target := world.center(next)
 		var distance := Vector2(enemy.position.x,enemy.position.z).distance_to(Vector2(target.x,target.z))
-		var travel := minf(distance,remaining*2.0)
+		var travel := minf(distance,remaining*MobConfig.ENEMY_SPEED)
 		enemy.position = world.move_on_surface(enemy.position,target,travel)
-		remaining = maxf(0.0,remaining-travel/2.0)
+		remaining = maxf(0.0,remaining-travel/MobConfig.ENEMY_SPEED)
 		if distance-travel<=0.000001:
 			enemy.position = target
 			enemy_nav_cell = next
@@ -1284,18 +1288,13 @@ func _physics_process(delta: float) -> void:
 				finish_harvest(harvest["id"],harvest["kind"])
 				harvest.clear()
 	attack_cooldown = maxf(0,attack_cooldown-delta)
-	var enemy_before := enemy.position if is_instance_valid(enemy) else Vector3.ZERO
-	var mode_before := enemy_mode
-	tick_enemy(delta)
-	perceive_enemy(delta,enemy_before,mode_before)
-	var animal_threats: Dictionary={}
-	if is_instance_valid(hunting):
-		hp=maxf(0.0,hp-hunting.tick(delta,player.position,hp))
-		animal_threats=hunting.threats()
-	if is_instance_valid(wildlife): wildlife.tick(delta,player.position,animal_threats)
-	if is_instance_valid(armored_wildlife):
-		var defend := Callable(hunting,"hurt") if is_instance_valid(hunting) else Callable()
-		hp=maxf(0.0,hp-armored_wildlife.tick(delta,player.position,animal_threats,defend))
+	if mob_runtime!=null:
+		if is_instance_valid(enemy):
+			var id := str(enemy.get_meta("id"))
+			if not enemy_records.has(id): enemy_records[id]={"body":enemy,"health":enemy_hp}
+			enemy_records[id]["health"]=enemy_hp
+		mob_runtime.begin_step(delta,player.position)
+	if mob_runtime!=null: hp=mob_runtime.simulate(delta,player.position,hp)
 	clock.tick(delta)
 	needs.tick(delta)
 	if needs.hunger<=0 or needs.thirst<=0:
@@ -1475,3 +1474,31 @@ func load_game(slot: int = -1) -> Error:
 	if not result.get("ok",false):
 		return int(result.get("err",ERR_CANT_OPEN)) as Error
 	return restore(result.state)
+
+# Region-scoped coordinator, sharing the existing authoritative dictionaries.
+# New biological species register once; their own policy/HP/save remains theirs.
+func setup_mob_runtime() -> void:
+	mob_runtime=MobRuntime.new()
+	enemy_records.clear()
+	if is_instance_valid(enemy):
+		enemy_records[str(enemy.get_meta("id"))]={"body":enemy,"health":enemy_hp}
+	mob_runtime.register_source(enemy_records,"enemy","enemy",false,Callable(self,"mob_tick_enemy"))
+	if is_instance_valid(hunting):
+		hunting.runtime=mob_runtime
+		mob_runtime.register_source(hunting.hunters,"hunter","hunter",true,Callable(hunting,"mob_tick"),Callable(hunting,"render_c05"),Callable(hunting,"threats"),Callable(hunting,"hurt"))
+	if is_instance_valid(wildlife):
+		wildlife.runtime=mob_runtime
+		mob_runtime.register_source(wildlife.animals,"herbivore","prey",true,Callable(wildlife,"mob_tick"),Callable(wildlife,"render"))
+	if is_instance_valid(armored_wildlife):
+		armored_wildlife.runtime=mob_runtime
+		mob_runtime.register_source(armored_wildlife.animals,"herbivore","prey",true,Callable(armored_wildlife,"mob_tick"),Callable(armored_wildlife,"render"))
+	mob_runtime.begin_step(0.0,player.position)
+
+# Legacy enemy keeps its existing combat authority and real-time windup.
+func mob_tick_enemy(dt: float,_at: Vector3,_health: float,_threats: Dictionary,_defend: Callable) -> float:
+	var before := hp
+	var enemy_before := enemy.position if is_instance_valid(enemy) else Vector3.ZERO
+	var mode_before := enemy_mode
+	tick_enemy(dt)
+	perceive_enemy(dt,enemy_before,mode_before)
+	return maxf(0.0,before-hp)

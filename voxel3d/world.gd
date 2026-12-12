@@ -34,6 +34,8 @@ var occupied: Dictionary = {}
 var reserved: Dictionary = {}
 var heights: Dictionary = {}
 var objects: Dictionary = {}
+# Static world-object membership revision, not a second occupancy map.
+var object_revision := 0
 var roofs: Dictionary = {}
 var tree_canopies: Dictionary = {}
 var pine_bark_uv_scale: float = 0.5
@@ -517,6 +519,7 @@ func spawn_object(id: String, kind: String, p: Vector2i, block: bool = true, fam
 		_:
 			solid_box(root, Vector3(0.7, 1.1, 0.7), Vector3(0, 0.55, 0), Color("#b04b48"))
 	objects[id] = root
+	object_revision+=1
 	if block:
 		occupied[p] = id
 	return root
@@ -574,6 +577,7 @@ func spawn_fallen(id: String, p: Vector2i, family: String, turn: int, layout: Di
 		root.add_child(pick)
 		occupied[q]=id
 	objects[id]=root
+	object_revision+=1
 	return root
 
 # Loose branches are pickable but do not block navigation. Reserve only their
@@ -624,6 +628,7 @@ func spawn_branch(record: Dictionary) -> StaticBody3D:
 	root.add_child(pick)
 	reserved[p]=id
 	objects[id]=root
+	object_revision+=1
 	return root
 
 func interaction_position(body: Node3D, actor: Vector3) -> Vector3:
@@ -662,6 +667,7 @@ func remove_object(id: String) -> void:
 		if occupied.get(q)==id: occupied.erase(q)
 	if reserved.get(p)==id and body.has_meta("branch_source"): reserved.erase(p)
 	objects.erase(id)
+	object_revision+=1
 	tree_canopies.erase(id)
 	if body.has_meta("voxel_batched"):
 		rebuild_tree_batches()

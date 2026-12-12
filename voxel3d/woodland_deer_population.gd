@@ -2,10 +2,13 @@ extends Node3D
 ## Surface-only wildlife. Owns stable instance IDs, perception and movement;
 ## rendering is separate. No second player/enemy authority or save schema.
 const World = preload("res://voxel3d/world.gd")
+const C = preload("res://voxel3d/mob_config.gd")
+const Runtime = preload("res://voxel3d/mob_runtime.gd")
+var runtime: Runtime
 const Visual = preload("res://voxel3d/woodland_deer.gd")
 const Definition = preload("res://voxel3d/woodland_deer_definition.gd")
 const S = preload("res://voxel3d/scale.gd")
-const DIRECTIONS := [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]
+const DIRECTIONS = C.DIRECTIONS
 var definition := Definition.new()
 var world: World
 var removed: Dictionary
@@ -21,7 +24,7 @@ func setup(target: World, consumed: Dictionary, protected: Vector2i, seed_value:
 			for x: int in range(-radius,radius+1):
 				if maxi(absi(x),absi(z))!=radius: continue
 				var p := protected+Vector2i(x,z)
-				if site_ok(p) and world.flat_patch(p) and food_at(p): candidates.append(p)
+				if site_ok(p) and flat(p) and food_at(p): candidates.append(p)
 		if candidates.size()>=definition.spawn_count*3: break
 	for i: int in range(mini(definition.spawn_count,candidates.size())):
 		var id := "surface:woodland_deer:%d"%i
@@ -35,6 +38,7 @@ func site_ok(p: Vector2i, except: String = "") -> bool:
 		if id==except: continue
 		var a: Dictionary = animals[id]
 		if a["health"]>0.0 and (a["cell"]==p or a["target"]==p): return false
+	if runtime!=null and runtime.initialized: return not runtime.object_near(world,p,0,except)
 	for id: Variant in world.objects:
 		if id==except: continue
 		var o: Node3D = world.objects[id]
@@ -74,10 +78,10 @@ func choose_neighbor(id: String,a: Dictionary,mode: String,player_at: Vector3) -
 	var best := p; var score := -INF
 	for d: Vector2i in DIRECTIONS:
 		var q := p+d
-		if not site_ok(q,id) or not world.can_travel(p,q): continue
+		if not site_ok(q,id) or not travel(p,q): continue
 		# The initial rig's confirmed locomotion is flat ground. Use only flat
 		# cells of equal height rather than claiming unverified stepped-terrain IK.
-		if not world.flat_patch(q) or world.height_at(p)!=world.height_at(q): continue
+		if not flat(q) or world.height_at(p)!=world.height_at(q): continue
 		var target := world.center(q)
 		var value := rng.randf()*0.2
 		match mode:
@@ -141,7 +145,7 @@ func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {}) -> void:
 		a["energy"]=clampf(a["energy"]+(-0.018 if a["state"]=="flee" else 0.008)*dt,0,1)
 		if a["target"]!=a["cell"]:
 			var from: Vector2i = a["cell"]; var to: Vector2i = a["target"]
-			if not world.can_travel(from,to) or not site_ok(to,id):
+			if not travel(from,to) or not site_ok(to,id):
 				# Return smoothly to the last reached valid center.
 				to=from
 			var target := world.center(to)
@@ -150,10 +154,10 @@ func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {}) -> void:
 			body.position=world.move_on_surface(body.position,target,float(a["speed"])*dt)
 			if body.position.distance_to(target)<0.001:
 				body.position=target; a["cell"]=to; a["target"]=to; body.set_meta("cell",to)
-				a["decision"]=0.2
+				a["decision"]=C.HERB_DECISION
 		if a["cell"]==a["target"]:
 			a["speed"]=move_toward(float(a["speed"]),0.0,dt*2.0)
-		if a["cell"]==a["target"] and a["decision"]>=0.2:
+		if a["cell"]==a["target"] and a["decision"]>=C.HERB_DECISION and (runtime==null or runtime.take_decision(str(id))):
 			a["decision"]=0.0
 			var nearest := player_at
 			for key: String in other_threats:
@@ -166,11 +170,18 @@ func render(dt: float,alpha: float,paused: bool) -> void:
 	for id: Variant in animals:
 		var a: Dictionary = animals[id]
 		var body: StaticBody3D = a["body"]; var visual: Visual = a["visual"]
-		if a["health"]<=0.0 and visual.death_time>=1.8: continue
 		var previous: Vector3 = a["previous"]
 		var pose := previous.lerp(body.position,alpha)
 		visual.position=pose-body.position
-		visual.advance(pose,dt,a["clip"],Callable(world,"surface_y_at"))
+		var pose_dt := dt
+		if runtime!=null:
+			visual.visible=runtime.drawn(str(id))
+			if a["health"]>0.0 and runtime.consume_wake(str(id)): visual.reset_motion(pose,Callable(world,"surface_y_at"))
+			pose_dt=runtime.pose_delta(str(id),dt,pose)
+		if a["health"]<=0.0 and visual.death_time>=1.8:
+			a["visual_done"]=true; continue
+		if pose_dt<=0.0: continue
+		visual.advance(pose,pose_dt,a["clip"],Callable(world,"surface_y_at"))
 		# Rotate only the pick shape with the visual, not the actor/nav root.
 		var pick: CollisionShape3D = a["pick"]
 		pick.rotation.y=visual.heading
@@ -222,3 +233,13 @@ func consume_carcass(id: String) -> bool:
 		body.queue_free()
 		animals.erase(id)
 	return true
+
+func travel(a: Vector2i,b: Vector2i) -> bool:
+	return runtime.travel(world,a,b) if runtime!=null and runtime.initialized else world.can_travel(a,b)
+
+func flat(p: Vector2i) -> bool:
+	return runtime.flat(world,p) if runtime!=null and runtime.initialized else world.flat_patch(p)
+
+func mob_tick(dt: float,at: Vector3,_health: float,threats: Dictionary,_defend: Callable) -> float:
+	tick(dt,at,threats)
+	return 0.0

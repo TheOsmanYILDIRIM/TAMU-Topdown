@@ -40,6 +40,9 @@ jobs:
           set -o pipefail
           timeout 75 godot --headless --editor --path . --import 2>&1 | tee "$RUNNER_TEMP/import.log"
           if grep -E 'SCRIPT ERROR|Parse Error|Shader compilation failed|SHADER ERROR|Failed loading resource' "$RUNNER_TEMP/import.log"; then exit 1; fi
+          timeout 100 godot --headless --path . -s res://voxel3d/tests/mob_runtime_test.gd 2>&1 | tee "$RUNNER_TEMP/mob_runtime.log"
+          grep -F 'MOB_RUNTIME_FAILURES=0' "$RUNNER_TEMP/mob_runtime.log"
+          if grep -E 'SCRIPT ERROR|Parse Error|FAIL:' "$RUNNER_TEMP/mob_runtime.log"; then exit 1; fi
           timeout 75 godot --headless --path . -s res://voxel3d/tests/kabuk_sirti_test.gd 2>&1 | tee "$RUNNER_TEMP/kabuk_sirti.log"
           grep -F 'KABUK_SIRTI_FAILURES=0' "$RUNNER_TEMP/kabuk_sirti.log"
           if grep -E 'SCRIPT ERROR|Parse Error|FAIL:' "$RUNNER_TEMP/kabuk_sirti.log"; then exit 1; fi

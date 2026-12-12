@@ -1,10 +1,11 @@
 extends RefCounted
+const C = preload("res://voxel3d/mob_config.gd")
 ## C05 only. A single retained prey ID, one nearby adult, and a pressure timer.
 ## No search tree, flock simulation, physics queries or navigation requests.
-const GUARD_RADIUS := 4.0
-const SIGHT := 10.0
-const PRESSURE_TIME := 6.0
-const RECOVERY := 3.0
+const GUARD_RADIUS = C.GUARD_RADIUS
+const SIGHT = C.HUNT_SIGHT
+const PRESSURE_TIME = C.PRESSURE_TIME
+const RECOVERY = C.RECOVERY
 
 static func select(at: Vector3,live: Dictionary,locked: String) -> String:
 	if live.has(locked) and at.distance_squared_to(live[locked]["body"].position)<=SIGHT*SIGHT: return locked

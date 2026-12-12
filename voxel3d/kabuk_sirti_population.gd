@@ -1,29 +1,32 @@
 extends Node3D
 ## C02 medium defensive herbivore. Independent surface population and stable save ID.
 const World = preload("res://voxel3d/world.gd")
+const C = preload("res://voxel3d/mob_config.gd")
+const Runtime = preload("res://voxel3d/mob_runtime.gd")
+var runtime: Runtime
 const Visual = preload("res://voxel3d/kabuk_sirti.gd")
 const S = preload("res://voxel3d/scale.gd")
-const DIRECTIONS := [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]
+const DIRECTIONS = C.DIRECTIONS
 const SPECIES := &"core:kabuk_sirti"
 const POLICY := &"core:defensive_herbivore"
-const MAX_HEALTH := 120.0
-const PLATE_HEALTH := 24.0
-const SPEEDS := {"walk":0.45,"trot":0.8,"charge":1.25}
-const TURN_RATE := 1.0
-const ACCEL := 1.4
-const BRAKE := 1.8
-const MAX_SEGMENT := 3
+const MAX_HEALTH = C.KABUK_HEALTH
+const PLATE_HEALTH = C.KABUK_PLATE_HEALTH
+const SPEEDS = C.KABUK_SPEEDS
+const TURN_RATE = C.KABUK_TURN
+const ACCEL = C.KABUK_ACCEL
+const BRAKE = C.KABUK_BRAKE
+const MAX_SEGMENT = C.KABUK_SEGMENT
 # Initial tuning, not canonical biological lifespan. Original TAMU policy:
 # core:defensive_herbivore, herbivore, defensive, social=true, bravery=0.75.
-const HERD_SIZE := 5
-const AGES := ["adult","juvenile","old","adult","adult"]
-const AGE_HEALTH := {"juvenile":0.60,"adult":1.0,"old":0.75}
-const ALERT_RANGE := 5.5
-const PANIC_RANGE := 3.0
-const MEMORY_SECONDS := 8.0
-const HERD_DISTANCE := 5.0
-const DEFENSE_RANGE := 1.65
-const SENSE_INTERVAL := 0.35
+const HERD_SIZE = C.KABUK_COUNT
+const AGES = C.KABUK_AGES
+const AGE_HEALTH = C.KABUK_AGE_HEALTH
+const ALERT_RANGE = C.KABUK_ALERT
+const PANIC_RANGE = C.KABUK_PANIC
+const MEMORY_SECONDS = C.KABUK_MEMORY
+const HERD_DISTANCE = C.KABUK_HERD_DISTANCE
+const DEFENSE_RANGE = C.KABUK_DEFENSE
+const SENSE_INTERVAL = C.HERD_SENSE
 var sense_timer := 0.0
 # One routine and one alarm for the entire herd, not a needs simulator.
 var routine_time := 0.0
@@ -52,7 +55,7 @@ func setup(target: World,consumed: Dictionary,protected: Vector2i,seed_value: in
 				var exits := 0
 				for direction: Vector2i in DIRECTIONS:
 					var q := p+direction
-					if site_ok(q,id) and world.can_travel(p,q) and world.height_at(q)==world.height_at(p): exits+=1
+					if site_ok(q,id) and travel(p,q) and world.height_at(q)==world.height_at(p): exits+=1
 				if exits==0: continue
 				var score := float(exits)*0.4 + -float(radius)*0.25 + (2.0 if food_at(p) else 0.0) + (3.0 if water_near(p) else 0.0)
 				if score>best_score: best=p; best_score=score
@@ -75,7 +78,7 @@ func setup(target: World,consumed: Dictionary,protected: Vector2i,seed_value: in
 				if not spaced: continue
 				var has_exit := false
 				for d: Vector2i in DIRECTIONS:
-					if site_ok(q+d,id) and world.can_travel(q,q+d) and world.height_at(q)==world.height_at(q+d):
+					if site_ok(q+d,id) and travel(q,q+d) and world.height_at(q)==world.height_at(q+d):
 						has_exit=true; break
 				if has_exit: slots.append(q)
 			if slots.size()>=HERD_SIZE: break
@@ -98,7 +101,8 @@ func site_ok(p: Vector2i,except: String) -> bool:
 	for z: int in range(-1,2):
 		for x: int in range(-1,2):
 			var q := p+Vector2i(x,z)
-			if not world.passable(q) or not world.dry(q) or world.reserved.has(q) or q==world.player_cell or world.height_at(q)!=h or not world.flat_patch(q): return false
+			if not world.passable(q) or not world.dry(q) or world.reserved.has(q) or q==world.player_cell or world.height_at(q)!=h or not flat(q): return false
+	if runtime!=null and runtime.initialized: return not runtime.object_near(world,p,1,except)
 	for key: Variant in world.objects:
 		if key==except: continue
 		var obj: Node3D=world.objects[key]
@@ -239,7 +243,7 @@ func choose_neighbor(id: String,a: Dictionary,player_at: Vector3,mode: String) -
 	var origin := world.center(p)
 	for d: Vector2i in DIRECTIONS:
 		var q := p+d
-		if not site_ok(q,id) or not world.can_travel(p,q) or world.height_at(p)!=world.height_at(q): continue
+		if not site_ok(q,id) or not travel(p,q) or world.height_at(p)!=world.height_at(q): continue
 		var pos := world.center(q); var value := rng.randf()*0.25
 		var wanted := atan2(float(d.x),float(d.y))
 		value-=absf(angle_difference(float(a["yaw"]),wanted))*0.26
@@ -265,7 +269,7 @@ func plan_segment(id: String,a: Dictionary,first: Vector2i,player_at: Vector3) -
 		var from := p
 		for i: int in range(MAX_SEGMENT):
 			var q := from+direction
-			if not site_ok(q,id) or not world.can_travel(from,q) or world.height_at(q)!=world.height_at(p): break
+			if not site_ok(q,id) or not travel(from,q) or world.height_at(q)!=world.height_at(p): break
 			if a["state"]=="retreat" and danger(world.center(q),player_at)>=danger(world.center(from),player_at)-0.0001: break
 			route.append(q); from=q
 			if a["state"]=="food" and food_at(q): break
@@ -311,7 +315,7 @@ func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {},hurt_preda
 	routine_time=fposmod(routine_time+dt,60.0)
 	alarm_time=maxf(0.0,alarm_time-dt)
 	sense_timer-=dt
-	if sense_timer<=0.0:
+	if (runtime==null and sense_timer<=0.0) or (runtime!=null and runtime.take_sense(str(name),SENSE_INTERVAL)):
 		sense_timer=SENSE_INTERVAL
 		perceive(player_at,other_threats)
 	for id: Variant in animals:
@@ -322,7 +326,7 @@ func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {},hurt_preda
 		var route: Array=a["route"]
 		var from: Vector2i=a["cell"]
 		var to: Vector2i=a["target"]
-		if to!=from and (not site_ok(to,id) or not world.can_travel(from,to) or world.height_at(from)!=world.height_at(to)):
+		if to!=from and (not site_ok(to,id) or not travel(from,to) or world.height_at(from)!=world.height_at(to)):
 			# Abort blocked route without crossing the obstacle. Return to the
 			# last safe centre, turning on the already validated flat footprint.
 			route.clear(); route.append(from); a["target"]=from; to=from; a["velocity"]=0.0
@@ -344,7 +348,7 @@ func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {},hurt_preda
 					# Consume remaining distance across same-direction waypoints.
 					while not route.is_empty() and travel>0.0000001:
 						to=route[0]; point=world.center(to)
-						if to!=a["cell"] and (not site_ok(to,id) or not world.can_travel(a["cell"],to) or world.height_at(a["cell"])!=world.height_at(to)):
+						if to!=a["cell"] and (not site_ok(to,id) or not travel(a["cell"],to) or world.height_at(a["cell"])!=world.height_at(to)):
 							route.clear(); a["target"]=a["cell"]; a["velocity"]=0.0; break
 						var edge := Vector2(point.x-body.position.x,point.z-body.position.z).length()
 						var step := minf(travel,edge)
@@ -352,12 +356,12 @@ func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {},hurt_preda
 						if edge-step<=0.000001:
 							body.position=point; a["cell"]=to; body.set_meta("cell",to); route.pop_front()
 							a["target"]=route[0] if not route.is_empty() else to
-							if route.is_empty(): a["velocity"]=0.0; a["decision"]=0.2
+							if route.is_empty(): a["velocity"]=0.0; a["decision"]=C.HERB_DECISION
 						else: break
 					a["speed"]=Vector2(body.position.x-before.x,body.position.z-before.z).length()/maxf(dt,0.00001)
 			else:
 				# Recovery may already be at the centre.
-				route.pop_front(); a["cell"]=to; a["target"]=route[0] if not route.is_empty() else to; a["decision"]=0.2
+				route.pop_front(); a["cell"]=to; a["target"]=route[0] if not route.is_empty() else to; a["decision"]=C.HERB_DECISION
 		elif a["state"] in ["threat","alert","defend"]:
 			var key := nearest_threat(body.position,ALERT_RANGE)
 			var focus: Vector3=threats[key] if not key.is_empty() else threat_at
@@ -376,10 +380,10 @@ func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {},hurt_preda
 			if not target_id.is_empty() and (guarding or choose_neighbor(id,a,threats[target_id],"retreat")==a["cell"]):
 				var toward: Vector3=threats[target_id]-body.position
 				if absf(angle_difference(float(a["yaw"]),atan2(toward.x,toward.z)))<0.5:
-					if target_id=="player": damage+=12.0
-					elif hurt_predator.is_valid(): hurt_predator.call(target_id,12.0,body.position)
+					if target_id=="player": damage+=C.KABUK_DEFENSE_DAMAGE
+					elif hurt_predator.is_valid(): hurt_predator.call(target_id,C.KABUK_DEFENSE_DAMAGE,body.position)
 					a["hit_cooldown"]=3.0
-		if route.is_empty() and a["decision"]>=0.2:
+		if route.is_empty() and a["decision"]>=C.HERB_DECISION and (runtime==null or runtime.take_decision(str(id))):
 			a["decision"]=0.0; decide(id,a,player_at)
 	return damage
 
@@ -387,13 +391,21 @@ func render(dt: float,alpha: float,paused: bool) -> void:
 	if paused: return
 	for id: Variant in animals:
 		var a: Dictionary=animals[id]; var body: StaticBody3D=a["body"]; var visual: Visual=a["visual"]
-		if visual.dead and visual.death_time>=1.8: continue
 		var previous: Vector3=a["previous"]; var point := previous.lerp(body.position,alpha)
-		var old: Vector3=a["render_position"]
 		var yaw := lerp_angle(float(a["previous_yaw"]),float(a["yaw"]),alpha)
+		visual.position=point-body.position; visual.heading=yaw; visual.rotation.y=yaw
+		var pose_dt := dt
+		if runtime!=null:
+			visual.visible=runtime.drawn(str(id))
+			if runtime.consume_wake(str(id)) or not visual.visible:
+				a["render_position"]=point; a["render_yaw"]=yaw
+			pose_dt=runtime.pose_delta(str(id),dt,point)
+		if visual.dead and visual.death_time>=1.8:
+			a["visual_done"]=true; continue
+		if pose_dt<=0.0: continue
+		var old: Vector3=a["render_position"]
 		var turn := angle_difference(float(a["render_yaw"]),yaw)
 		var travel := Vector2(point.x-old.x,point.z-old.z).length()
-		visual.position=point-body.position; visual.heading=yaw; visual.rotation.y=yaw
 		a["render_position"]=point; a["render_yaw"]=yaw
 		var mode: String=a["clip"]
 		if absf(turn)>0.00001 and travel<0.0001:
@@ -408,7 +420,7 @@ func render(dt: float,alpha: float,paused: bool) -> void:
 			# A duplicate render sample must not reset gait phase.
 			if not a["route"].is_empty(): mode=visual.clip if visual.clip in SPEEDS or visual.clip in ["turn_left","turn_right"] else "idle"
 			else: mode="idle"
-		visual.advance_motion(dt,mode,travel,turn)
+		visual.advance_motion(pose_dt,mode,travel,turn)
 
 func hurt(id: String,damage: float,attacker: Vector3) -> Dictionary:
 	if not animals.has(id) or damage<=0.0 or not is_finite(damage): return {"ok":false}
@@ -469,3 +481,12 @@ func consume_carcass(id: String) -> bool:
 		body.queue_free()
 		animals.erase(id)
 	return true
+
+func travel(a: Vector2i,b: Vector2i) -> bool:
+	return runtime.travel(world,a,b) if runtime!=null and runtime.initialized else world.can_travel(a,b)
+
+func flat(p: Vector2i) -> bool:
+	return runtime.flat(world,p) if runtime!=null and runtime.initialized else world.flat_patch(p)
+
+func mob_tick(dt: float,at: Vector3,_health: float,threats: Dictionary,defend: Callable) -> float:
+	return tick(dt,at,threats,defend)
