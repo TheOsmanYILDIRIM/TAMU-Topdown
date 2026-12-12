@@ -91,8 +91,9 @@ func site_ok(p: Vector2i,except: String) -> bool:
 	if not world.inside(p): return false
 	# Reserve other living members' route footprints, not just their last
 	# reached centers; movement remains on the existing validated grid.
-	for other_id: Variant in animals:
-		if other_id==except: continue
+	var ids: Array=runtime.nearby_ids(world.center(p),5.6,"prey") if runtime!=null and runtime.initialized else animals.keys()
+	for other_id: Variant in ids:
+		if other_id==except or not animals.has(other_id): continue
 		var other: Dictionary=animals[other_id]
 		if float(other["health"])<=0.0: continue
 		for cell: Vector2i in other["route"]:
@@ -199,8 +200,9 @@ func herd_anchor(id: String,a: Dictionary) -> Vector3:
 	var count := 0
 	var nearest := INF
 	var adult_at := body.position
-	for other_id: Variant in animals:
-		if other_id==id: continue
+	var ids: Array=runtime.nearby_ids(body.position,HERD_DISTANCE*2.0,"prey") if runtime!=null and runtime.initialized else animals.keys()
+	for other_id: Variant in ids:
+		if other_id==id or not animals.has(other_id): continue
 		var other: Dictionary=animals[other_id]
 		if float(other["health"])<=0.0: continue
 		var other_body: StaticBody3D=other["body"]
@@ -210,11 +212,16 @@ func herd_anchor(id: String,a: Dictionary) -> Vector3:
 		if other["age"]=="adult" and distance<nearest:
 			nearest=distance; adult_at=other_body.position
 	if a["age"]=="juvenile" and nearest<INF: return adult_at
-	return center/float(count) if count>0 else adult_at
+	if count>0: return center/float(count)
+	if runtime!=null:
+		var group := runtime.group_snapshot(str(name),animals)
+		if int(group["count"])>1: return group["center"]
+	return adult_at
 
 func juvenile_near(id: String,at: Vector3) -> bool:
-	for other_id: Variant in animals:
-		if other_id==id: continue
+	var ids: Array=runtime.nearby_ids(at,C.GUARD_RADIUS,"prey") if runtime!=null and runtime.initialized else animals.keys()
+	for other_id: Variant in ids:
+		if other_id==id or not animals.has(other_id): continue
 		var other: Dictionary=animals[other_id]
 		if float(other["health"])<=0.0 or other["age"]!="juvenile": continue
 		var body: StaticBody3D=other["body"]
@@ -229,8 +236,9 @@ func prey_vulnerability(id: String) -> float:
 	if float(a["health"])<=0.0: return -1.0
 	var body: StaticBody3D=a["body"]
 	var score := 1.0-float(a["health"])/MAX_HEALTH
-	for other_id: Variant in animals:
-		if other_id==id: continue
+	var ids: Array=runtime.nearby_ids(body.position,C.GUARD_RADIUS,"prey") if runtime!=null and runtime.initialized else animals.keys()
+	for other_id: Variant in ids:
+		if other_id==id or not animals.has(other_id): continue
 		var other: Dictionary=animals[other_id]
 		if float(other["health"])<=0.0 or other["age"]!="adult": continue
 		var guard: StaticBody3D=other["body"]
@@ -318,10 +326,13 @@ func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {},hurt_preda
 	if (runtime==null and sense_timer<=0.0) or (runtime!=null and runtime.take_sense(str(name),SENSE_INTERVAL)):
 		sense_timer=SENSE_INTERVAL
 		perceive(player_at,other_threats)
+	var frame_dt := dt
 	for id: Variant in animals:
 		var a: Dictionary=animals[id]; var body: StaticBody3D=a["body"]
 		a["previous"]=body.position; a["previous_yaw"]=a["yaw"]; a["speed"]=0.0
 		if a["health"]<=0.0: continue
+		dt=runtime.motion_delta(str(id),frame_dt,alarm_time>0.0) if runtime!=null else frame_dt
+		if dt<=0.0: continue
 		a["time"]+=dt; a["decision"]+=dt; a["hit_cooldown"]=maxf(0.0,a["hit_cooldown"]-dt)
 		var route: Array=a["route"]
 		var from: Vector2i=a["cell"]
@@ -385,6 +396,7 @@ func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {},hurt_preda
 					a["hit_cooldown"]=3.0
 		if route.is_empty() and a["decision"]>=C.HERB_DECISION and (runtime==null or runtime.take_decision(str(id))):
 			a["decision"]=0.0; decide(id,a,player_at)
+			if runtime!=null: runtime.finish_decision()
 	return damage
 
 func render(dt: float,alpha: float,paused: bool) -> void:
@@ -421,6 +433,7 @@ func render(dt: float,alpha: float,paused: bool) -> void:
 			if not a["route"].is_empty(): mode=visual.clip if visual.clip in SPEEDS or visual.clip in ["turn_left","turn_right"] else "idle"
 			else: mode="idle"
 		visual.advance_motion(pose_dt,mode,travel,turn)
+		if runtime!=null: runtime.finish_pose()
 
 func hurt(id: String,damage: float,attacker: Vector3) -> Dictionary:
 	if not animals.has(id) or damage<=0.0 or not is_finite(damage): return {"ok":false}

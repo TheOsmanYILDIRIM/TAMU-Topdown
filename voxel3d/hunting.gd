@@ -48,6 +48,7 @@ func register(id: String,body: Node3D,pack: String,scavenger: bool,health: float
 func noise(at: Vector3) -> void:
 	if noises.size()>=C.NOISE_CAP: noises.pop_front()
 	noises.append({"at":at,"expires":elapsed+C.NOISE_LIFETIME})
+	if runtime!=null and runtime.initialized: runtime.signal_threat(at,C.HUNT_HEARING)
 
 func threats() -> Dictionary:
 	var result: Dictionary={}
@@ -349,15 +350,17 @@ func tick(dt: float,player_at: Vector3,player_health: float) -> float:
 			pack_targets_cache.clear()
 	else:
 		for id: String in hunters:
-			if runtime.take_decision(id): due.append(id)
+			if runtime.granted.has(id): due.append(id)
 	if not due.is_empty():
 		var live_by_id: Dictionary={}
 		for id: String in due:
 			var a: Dictionary=hunters[id]
 			if float(a["health"])<=0.0 or not is_instance_valid(a["body"]): continue
+			if runtime!=null and not runtime.take_decision(id): continue
 			var live := prey(a["body"].position)
 			live_by_id[id]=live
 			plan(id,live,pack_targets_cache,player_at,player_health)
+			if runtime!=null: runtime.finish_decision()
 		for id: String in due:
 			if not live_by_id.has(id): continue
 			var live: Dictionary=live_by_id[id]
@@ -598,7 +601,9 @@ func render_c05(dt: float,alpha: float,paused: bool) -> void:
 	if requested=="death" and v.clip=="death" and v.time>=2.5:
 		a["visual_done"]=true; return
 	if pose_dt<=0.0: return
-	v.advance(at,yaw,pose_dt,requested,int(a["serial"]),Callable(world,"surface_y_at"))
+	var precise := runtime==null or not runtime.simplified_pose(C05_ID)
+	v.advance(at,yaw,pose_dt,requested,int(a["serial"]),Callable(world,"surface_y_at"),precise)
+	if runtime!=null: runtime.finish_pose()
 
 func travel(a: Vector2i,b: Vector2i) -> bool:
 	return runtime.travel(world,a,b) if runtime!=null and runtime.initialized else world.can_travel(a,b)

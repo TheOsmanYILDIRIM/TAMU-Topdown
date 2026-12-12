@@ -5,7 +5,34 @@ const C = preload("res://voxel3d/mob_config.gd")
 var sources: Array[Dictionary] = []
 var records: Dictionary = {}
 var profiles: Dictionary = {}
+# Dense scheduler components; records still own HP, position and save state.
 var slots: Dictionary = {}
+var ids: Array[String] = []
+var due := PackedFloat64Array()
+var pose_due := PackedFloat64Array()
+var pose_last := PackedFloat64Array()
+var drawn_flags := PackedByteArray()
+var wake_flags := PackedByteArray()
+var coarse_flags := PackedByteArray()
+var coarse_accum := PackedFloat64Array()
+var urgent_flags := PackedByteArray()
+var group_cache: Dictionary = {}
+var threat_cells: Dictionary = {}
+var active_threat_ids: Dictionary = {}
+var ai_usec := 0
+var pose_usec := 0
+var ai_start := 0
+var pose_start := 0
+var ai_quota := C.DECISIONS_PER_TICK
+var pose_quota := C.POSES_PER_FRAME
+var frame_ema := 1.0/60.0
+var adapt_elapsed := 0.0
+var coarse_count := 0
+var coarse_steps := 0
+var full_steps := 0
+var frustum_planes: Array[Plane] = []
+var frustum_inside := Vector3.ZERO
+var frustum_rejected := 0
 var buckets: Dictionary = {}
 var object_buckets: Dictionary = {}
 var actor_cell_buckets: Dictionary = {}
@@ -52,9 +79,19 @@ func simulate(dt: float,at: Vector3,health: float) -> float:
 		if not tick.is_valid(): continue
 		remaining=maxf(0.0,remaining-float(tick.call(dt,at,remaining,threats,defend)))
 		var sense: Callable=source["threats"]
-		if sense.is_valid(): threats.merge(sense.call(),true)
+		if sense.is_valid():
+			var fresh: Dictionary=sense.call()
+			threats.merge(fresh,true)
+			for id: String in fresh:
+				var pos: Vector3=fresh[id]
+				var key := spatial_key(pos)
+				if threat_cells.get(id,Vector2i(999,999))!=key:
+					signal_threat(pos)
+					threat_cells[id]=key
 		var hurt: Callable=source["hurt"]
 		if hurt.is_valid(): defend=hurt
+	for id: Variant in threat_cells.keys():
+		if not threats.has(id): threat_cells.erase(id)
 	return remaining
 
 func render(dt: float,alpha: float,paused: bool) -> void:
@@ -95,8 +132,6 @@ func begin_step(dt: float,at: Vector3) -> void:
 			if records.has(id):
 				push_error("Duplicate mob ID: "+id); continue
 			records[id]=a; profiles[id]=source
-			if not slots.has(id):
-				slots[id]={"due":now,"pose_due":render_now,"pose_last":render_now,"drawn":true,"wake":false}
 			if float(a.get("health",0.0))<=0.0: continue
 			var cell: Vector2i=body.get_meta("cell",Vector2i(999,999))
 			var ck := object_key(cell)
@@ -105,28 +140,42 @@ func begin_step(dt: float,at: Vector3) -> void:
 			var k := spatial_key(body.position)
 			if not buckets.has(k): buckets[k]=[]
 			buckets[k].append(id)
-	for id: Variant in slots.keys():
-		if not records.has(id): slots.erase(id)
-	var keys := records.keys(); var n := keys.size()
+	sync_components()
+	ai_usec=0; ai_start=0; coarse_count=0; group_cache.clear()
+	for id: Variant in active_threat_ids.keys():
+		if float(active_threat_ids[id])<=now or not records.has(id): active_threat_ids.erase(id)
+	var n := ids.size()
 	if n==0: cursor=0; return
-	cursor=posmod(cursor,n)
-	var scanned := 0
-	while scanned<n and granted.size()<C.DECISIONS_PER_TICK:
-		var id: String=keys[cursor]
-		cursor=(cursor+1)%n; scanned+=1
-		var a: Dictionary=records[id]
+	# Top-K selection, no sorting/allocation per actor. Age eventually outranks
+	# distance/state; cursor breaks equal scores fairly.
+	var best_ids: Array[int]=[]
+	var best_scores: Array[float]=[]
+	for k: int in range(n):
+		var i := (cursor+k)%n; var id := ids[i]
+		var a: Dictionary=records[id]; var body: Node3D=a["body"]
+		urgent_flags[i]=int(is_urgent(id,body.position))
 		if float(a.get("health",0.0))<=0.0 or profiles[id]["profile"]=="enemy": continue
-		if now+0.000001<float(slots[id]["due"]): continue
+		if now+0.000001<due[i]: continue
 		if profiles[id]["profile"]!="hunter" and (a.get("target")!=a.get("cell") or not a.get("route",[]).is_empty()): continue
-		granted[id]=true
+		var score := (now-due[i])*8.0+(0.65 if urgent_flags[i]!=0 else 0.0)
+		insert_candidate(best_ids,best_scores,i,score,ai_quota)
+	for i: int in best_ids: granted[ids[i]]=true
+	cursor=(cursor+maxi(1,best_ids.size()))%n
 
 func take_decision(id: String) -> bool:
 	if not granted.has(id): return false
 	granted.erase(id)
 	if not records.has(id) or float(records[id].get("health",0.0))<=0.0: return false
-	slots[id]["due"]=now+interval(id)
+	var i: int=slots[id]
+	if decisions>0 and ai_usec>=C.AI_BUDGET_USEC and urgent_flags[i]==0: return false
+	due[i]=now+interval(id)
 	decisions+=1; total_decisions+=1; peak_decisions=maxi(peak_decisions,decisions)
+	ai_start=Time.get_ticks_usec()
 	return true
+
+func finish_decision() -> void:
+	if ai_start>0:
+		ai_usec+=Time.get_ticks_usec()-ai_start; ai_start=0
 
 func take_sense(key: String,period: float=C.HERD_SENSE) -> bool:
 	if now+0.000001<float(sense_due.get(key,0.0)): return false
@@ -211,57 +260,74 @@ func flat(world: Node,p: Vector2i) -> bool:
 
 # Rendering has its own clock and fair global budget. Physics and combat
 # never depend on visibility or the number of pose updates.
-func begin_render(dt: float,at: Vector3) -> void:
+func begin_render(dt: float,at: Vector3,camera: Camera3D=null) -> void:
+	adapt(dt)
 	render_now+=maxf(dt,0.0); render_focus=at; render_granted.clear(); pose_updates=0; visible_count=0; hidden_count=0
-	var keys := records.keys(); var n := keys.size()
+	pose_usec=0; pose_start=0; frustum_rejected=0; frustum_planes.clear()
+	if is_instance_valid(camera) and camera.is_inside_tree():
+		frustum_planes=camera.get_frustum()
+		frustum_inside=camera.global_position-camera.global_basis.z*((camera.near+camera.far)*0.5)
+	var n := ids.size()
 	if n==0: render_cursor=0; return
-	for id: String in keys:
+	var best_ids: Array[int]=[]
+	var best_scores: Array[float]=[]
+	for k: int in range(n):
+		var i := (render_cursor+k)%n; var id := ids[i]
 		var a: Dictionary=records[id]; var value: Variant=a["body"]
 		if not is_instance_valid(value): continue
 		var body: Node3D=value
-		var slot: Dictionary=slots[id]; var d := distance_sq(at,body.position)
-		var cutoff := C.HIDE_DISTANCE if bool(slot["drawn"]) else C.SHOW_DISTANCE
-		var drawn := d<=cutoff*cutoff
-		if drawn and not bool(slot["drawn"]):
-			slot["wake"]=true; slot["pose_due"]=render_now; slot["pose_last"]=render_now-dt
-		slot["drawn"]=drawn
-		if drawn: visible_count+=1
+		var d := distance_sq(at,body.position)
+		var cutoff := C.HIDE_DISTANCE if drawn_flags[i]!=0 else C.SHOW_DISTANCE
+		var draw := d<=cutoff*cutoff
+		if draw and not in_view(body.position):
+			draw=false; frustum_rejected+=1
+		if draw and drawn_flags[i]==0:
+			wake_flags[i]=1; pose_due[i]=render_now; pose_last[i]=render_now-dt
+		drawn_flags[i]=int(draw)
+		if draw: visible_count+=1
 		else: hidden_count+=1
-		if not drawn and float(a.get("health",0.0))>0.0:
-			slot["pose_last"]=render_now
-	render_cursor=posmod(render_cursor,n)
-	var scanned := 0
-	while scanned<n and render_granted.size()<C.POSES_PER_FRAME:
-		var id: String=keys[render_cursor]; render_cursor=(render_cursor+1)%n; scanned+=1
-		var a: Dictionary=records[id]; var slot: Dictionary=slots[id]
+		if not draw and float(a.get("health",0.0))>0.0: pose_last[i]=render_now
 		if not bool(profiles[id]["pose"]) or bool(a.get("visual_done",false)): continue
-		if not bool(slot["drawn"]) and float(a.get("health",0.0))>0.0: continue
-		if render_now+0.000001<float(slot["pose_due"]): continue
-		render_granted[id]=true
+		if not draw and float(a.get("health",0.0))>0.0: continue
+		if render_now+0.000001<pose_due[i]: continue
+		# Overdue poses eventually outrank near poses; urgent animation wins
+		# the initial tie. Time is not tied to the render frame count.
+		var score := (render_now-pose_due[i])*20.0+(0.25 if d<C.PRIORITY_RADIUS*C.PRIORITY_RADIUS else 0.0)+(0.20 if urgent_flags[i]!=0 else 0.0)
+		insert_candidate(best_ids,best_scores,i,score,pose_quota)
+	for i: int in best_ids: render_granted[ids[i]]=true
+	render_cursor=(render_cursor+maxi(1,best_ids.size()))%n
 
 func drawn(id: String) -> bool:
-	return bool(slots[id]["drawn"]) if slots.has(id) else true
+	return drawn_flags[int(slots[id])]!=0 if slots.has(id) else true
 
 func consume_wake(id: String) -> bool:
-	if not slots.has(id) or not bool(slots[id]["wake"]): return false
-	slots[id]["wake"]=false
+	if not slots.has(id): return false
+	var i: int=slots[id]
+	if wake_flags[i]==0: return false
+	wake_flags[i]=0
 	return true
 
 func pose_delta(id: String,dt: float,at: Vector3) -> float:
 	if not slots.has(id): return dt
 	if not render_granted.has(id): return 0.0
 	render_granted.erase(id)
-	var slot: Dictionary=slots[id]
-	var elapsed := clampf(render_now-float(slot["pose_last"]),0.0,C.MAX_POSE_DT)
-	slot["pose_last"]=render_now
+	var i: int=slots[id]
+	if pose_updates>0 and pose_usec>=C.POSE_BUDGET_USEC and urgent_flags[i]==0: return 0.0
+	var elapsed := clampf(render_now-pose_last[i],0.0,C.MAX_POSE_DT)
+	pose_last[i]=render_now
 	var d := distance_sq(at,render_focus)
 	var period := 0.0 if d<=C.NEAR_DISTANCE*C.NEAR_DISTANCE else (C.MID_POSE_INTERVAL if d<=C.MID_DISTANCE*C.MID_DISTANCE else C.FAR_POSE_INTERVAL)
-	slot["pose_due"]=render_now+period
+	pose_due[i]=render_now+period
 	pose_updates+=1; peak_poses=maxi(peak_poses,pose_updates)
+	pose_start=Time.get_ticks_usec()
 	return elapsed
 
+func finish_pose() -> void:
+	if pose_start>0:
+		pose_usec+=Time.get_ticks_usec()-pose_start; pose_start=0
+
 func metrics() -> Dictionary:
-	return {"actors":records.size(),"visible":visible_count,"hidden":hidden_count,"decisions":decisions,"paths":paths,"poses":pose_updates,"total_decisions":total_decisions,"total_paths":total_paths,"peak_decisions":peak_decisions,"peak_poses":peak_poses,"static_index_builds":static_index_builds}
+	return {"actors":records.size(),"visible":visible_count,"hidden":hidden_count,"decisions":decisions,"paths":paths,"poses":pose_updates,"total_decisions":total_decisions,"total_paths":total_paths,"peak_decisions":peak_decisions,"peak_poses":peak_poses,"static_index_builds":static_index_builds,"ai_usec":ai_usec,"pose_usec":pose_usec,"ai_quota":ai_quota,"pose_quota":pose_quota,"coarse":coarse_count,"coarse_steps":coarse_steps,"full_steps":full_steps,"frustum_rejected":frustum_rejected}
 
 # One contact list for vegetation and future local environmental reactions.
 func contact_positions() -> Dictionary:
@@ -274,3 +340,109 @@ func contact_positions() -> Dictionary:
 		var visual: Variant=a.get("visual")
 		result[id]=visual.global_position if is_instance_valid(visual) else body.global_position
 	return result
+
+# Resize/repack only when membership changes; preserve all surviving timers.
+func sync_components() -> void:
+	var unchanged := records.size()==ids.size()
+	if unchanged:
+		for id: String in ids:
+			if not records.has(id): unchanged=false; break
+	if unchanged: return
+	var old_slots := slots
+	var old_due := due; var old_pose_due := pose_due; var old_pose_last := pose_last
+	var old_drawn := drawn_flags; var old_wake := wake_flags
+	var old_coarse := coarse_flags; var old_accum := coarse_accum
+	slots={}; ids.clear()
+	due=PackedFloat64Array(); pose_due=PackedFloat64Array(); pose_last=PackedFloat64Array()
+	drawn_flags=PackedByteArray(); wake_flags=PackedByteArray(); coarse_flags=PackedByteArray(); coarse_accum=PackedFloat64Array(); urgent_flags=PackedByteArray()
+	for id: String in records:
+		slots[id]=ids.size(); ids.append(id)
+		var i := int(old_slots.get(id,-1))
+		due.append(old_due[i] if i>=0 else now)
+		pose_due.append(old_pose_due[i] if i>=0 else render_now)
+		pose_last.append(old_pose_last[i] if i>=0 else render_now)
+		drawn_flags.append(old_drawn[i] if i>=0 else 1)
+		wake_flags.append(old_wake[i] if i>=0 else 0)
+		coarse_flags.append(old_coarse[i] if i>=0 else 0)
+		coarse_accum.append(old_accum[i] if i>=0 else 0.0)
+		urgent_flags.append(0)
+	cursor=0; render_cursor=0
+
+func insert_candidate(indices: Array[int],scores: Array[float],i: int,score: float,limit: int) -> void:
+	var pos := scores.size()
+	while pos>0 and score>scores[pos-1]+0.000001: pos-=1
+	if pos>=limit: return
+	indices.insert(pos,i); scores.insert(pos,score)
+	if indices.size()>limit: indices.pop_back(); scores.pop_back()
+
+func is_urgent(id: String,at: Vector3) -> bool:
+	var a: Dictionary=records[id]
+	return active_threat_ids.has(id) or distance_sq(at,focus)<=C.PRIORITY_RADIUS*C.PRIORITY_RADIUS or str(a.get("mode",a.get("state",""))) in C.PRIORITY_STATES
+
+func adapt(dt: float) -> void:
+	if dt<=0.0: return
+	frame_ema=lerpf(frame_ema,clampf(dt,0.001,0.10),0.06)
+	adapt_elapsed+=dt
+	if adapt_elapsed<C.ADAPT_INTERVAL: return
+	adapt_elapsed=0.0
+	if frame_ema>C.FRAME_PRESSURE:
+		ai_quota=maxi(C.MIN_AI_QUOTA,ai_quota-1); pose_quota=maxi(C.MIN_POSE_QUOTA,pose_quota-2)
+	elif frame_ema<C.FRAME_RECOVERY:
+		ai_quota=mini(C.DECISIONS_PER_TICK,ai_quota+1); pose_quota=mini(C.POSES_PER_FRAME,pose_quota+2)
+
+func in_view(at: Vector3) -> bool:
+	for plane: Plane in frustum_planes:
+		var sign_inside := 1.0 if plane.distance_to(frustum_inside)>=0.0 else -1.0
+		if sign_inside*plane.distance_to(at)<-C.FRUSTUM_MARGIN: return false
+	return true
+
+# Shared group snapshot. One centroid per provider per decision tick, not a
+# repeated all-herd scan for every member/candidate. Close-range protection
+# still uses exact local positions.
+func group_snapshot(key: String,members: Dictionary) -> Dictionary:
+	if group_cache.has(key): return group_cache[key]
+	var center := Vector3.ZERO; var count := 0
+	for a: Dictionary in members.values():
+		if float(a.get("health",0.0))<=0.0: continue
+		var body: Variant=a.get("body")
+		if not is_instance_valid(body): continue
+		center+=body.position; count+=1
+	var result := {"center":center/float(maxi(count,1)),"count":count}
+	group_cache[key]=result
+	return result
+
+# Coarse off-screen movement for calm herbivores only. Preserve accumulated
+# real seconds, never teleport or invent a kill. Nearby predator/alert/actor
+# wakes immediately; actual provider still validates each traversed edge.
+func motion_delta(id: String,dt: float,critical: bool=false) -> float:
+	if not slots.has(id): return dt
+	var i: int=slots[id]; var a: Dictionary=records[id]; var body: Node3D=a["body"]
+	var d := distance_sq(body.position,focus)
+	var limit := C.COARSE_EXIT if coarse_flags[i]!=0 else C.COARSE_ENTER
+	var coarse := not critical and not is_urgent(id,body.position) and d>limit*limit and profiles[id]["category"]=="prey"
+	if coarse:
+		coarse=nearby_ids(body.position,C.INTERACTION_RADIUS,"hunter").is_empty() and nearby_ids(body.position,C.INTERACTION_RADIUS,"enemy").is_empty()
+	coarse_flags[i]=int(coarse)
+	coarse_accum[i]+=dt
+	if coarse:
+		coarse_count+=1
+		if coarse_accum[i]+0.000001<C.COARSE_STEP and not granted.has(id): return 0.0
+		coarse_steps+=1
+	else: full_steps+=1
+	var elapsed := minf(coarse_accum[i],C.COARSE_STEP+dt)
+	coarse_accum[i]=0.0
+	return elapsed
+
+func simplified_pose(id: String) -> bool:
+	if not slots.has(id): return false
+	var i: int=slots[id]
+	return urgent_flags[i]==0 and distance_sq(records[id]["body"].position,render_focus)>C.MID_DISTANCE*C.MID_DISTANCE
+
+# A newly active threat or audible combat event wakes only nearby prey.
+# Repeated reports in the same spatial bucket do not reschedule the herd.
+func signal_threat(at: Vector3,radius: float=C.INTERACTION_RADIUS) -> void:
+	for id: String in nearby_ids(at,radius,"prey"):
+		active_threat_ids[id]=now+0.7
+		var i: int=slots[id]
+		urgent_flags[i]=1; due[i]=minf(due[i],now)
+	sense_due.clear()

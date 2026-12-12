@@ -87,3 +87,20 @@ const ENEMY_HIT_REACH := 2.2
 const ENEMY_WINDUP := 0.6
 const ENEMY_RECOVER := 1.2
 const ENEMY_REPATH := 0.25
+
+# ECS-Lite mobile simulation budgets. Time limits are soft (one atomic job
+# can finish over budget); hard operation counts remain the safety ceiling.
+const AI_BUDGET_USEC := 750
+const POSE_BUDGET_USEC := 1800
+const MIN_AI_QUOTA := 2
+const MIN_POSE_QUOTA := 4
+const FRAME_PRESSURE := 0.022
+const FRAME_RECOVERY := 0.0175
+const ADAPT_INTERVAL := 0.5
+const COARSE_ENTER := 42.0
+const COARSE_EXIT := 39.0
+const COARSE_STEP := 0.20
+const INTERACTION_RADIUS := 15.0
+const PRIORITY_RADIUS := 10.0
+const FRUSTUM_MARGIN := 3.0
+const PRIORITY_STATES := ["alert","flee","retreat","defend","hit","chase","intercept","strike","contest","drive","aim","stalk","eat","scavenge","withdraw","investigate","windup"]

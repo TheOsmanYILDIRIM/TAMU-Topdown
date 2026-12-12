@@ -493,7 +493,7 @@ func render_motion(delta: float, fraction: float) -> void:
 		update_ambient_visual(pose,delta,busy,afloat,moving,water)
 	elif is_instance_valid(player_character) and death and not paused_game:
 		update_player_death_visual(delta)
-	if mob_runtime!=null and not paused_game and not death: mob_runtime.begin_render(delta,pose)
+	if mob_runtime!=null and not paused_game and not death: mob_runtime.begin_render(delta,pose,camera)
 	if is_instance_valid(enemy) and is_instance_valid(enemy_visual):
 		if mob_runtime!=null: enemy_visual.visible=mob_runtime.drawn(str(enemy.get_meta("id")))
 		var enemy_pose := enemy_previous.lerp(enemy.position,alpha)
@@ -650,7 +650,7 @@ func update_performance() -> void:
 		performance_hud.text += "\n%s %.1f ms | ilk %.1f ms | %d/%d" % [world.nav_last_mode,world.nav_last_usec/1000.0,world.nav_last_first_usec/1000.0,world.nav_last_abstract,world.nav_last_expanded]
 	if mob_runtime!=null:
 		var m := mob_runtime.metrics()
-		performance_hud.text += "\nMob %d/%d | AI %d/%d | Pose %d/%d | Nav %d" % [m["visible"],m["actors"],m["decisions"],MobConfig.DECISIONS_PER_TICK,m["poses"],MobConfig.POSES_PER_FRAME,m["paths"]]
+		performance_hud.text += "\nMob %d/%d | Uzak %d | Nav %d\nAI %d/%d %.2fms | Pose %d/%d %.2fms" % [m["visible"],m["actors"],m["coarse"],m["paths"],m["decisions"],m["ai_quota"],float(m["ai_usec"])/1000.0,m["poses"],m["pose_quota"],float(m["pose_usec"])/1000.0]
 	performance_elapsed = 0.0
 	performance_frames = 0
 	performance_worst = 0.0

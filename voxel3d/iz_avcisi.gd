@@ -157,7 +157,7 @@ func phase_for(name: String) -> float:
 		if score<best: best=score; index=k
 	return float(index)*float(c["duration"])/float(int(c["count"])-1)
 
-func advance(at: Vector3,yaw: float,dt: float,requested: String,serial: int,ground: Callable) -> void:
+func advance(at: Vector3,yaw: float,dt: float,requested: String,serial: int,ground: Callable,precise: bool=true) -> void:
 	if rig==null or dt<=0.0: return
 	if not initialized: reset_motion(at,yaw)
 	var distance := Vector2(at.x-previous_at.x,at.z-previous_at.z).length(); previous_at=at
@@ -175,5 +175,6 @@ func advance(at: Vector3,yaw: float,dt: float,requested: String,serial: int,grou
 	var target := sample(clip,time); blend=minf(1.0,blend+dt/0.18)
 	var w := smoothstep(0.0,1.0,blend)
 	for i: int in range(target.size()): pose[i]=prior[i].interpolate_with(target[i],w) if blend<1.0 else target[i]
-	if clip in GAITS: ground_feet(at,ground)
+	if clip in GAITS and precise: ground_feet(at,ground)
+	elif not precise: planted.fill(false)
 	publish()

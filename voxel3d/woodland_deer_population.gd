@@ -34,8 +34,9 @@ func setup(target: World, consumed: Dictionary, protected: Vector2i, seed_value:
 
 func site_ok(p: Vector2i, except: String = "") -> bool:
 	if not world.passable(p) or not world.dry(p) or world.reserved.has(p) or p==world.player_cell: return false
-	for id: Variant in animals:
-		if id==except: continue
+	var ids: Array=runtime.nearby_ids(world.center(p),3.2,"prey") if runtime!=null and runtime.initialized else animals.keys()
+	for id: Variant in ids:
+		if id==except or not animals.has(id): continue
 		var a: Dictionary = animals[id]
 		if a["health"]>0.0 and (a["cell"]==p or a["target"]==p): return false
 	if runtime!=null and runtime.initialized: return not runtime.object_near(world,p,0,except)
@@ -90,9 +91,16 @@ func choose_neighbor(id: String,a: Dictionary,mode: String,player_at: Vector3) -
 			"water": value+=4.0 if water_at(q) else 0.0
 			"home": value-=target.distance_to(world.center(a["home"]))
 			"herd":
-				for other: Variant in animals:
-					if other==id or animals[other]["health"]<=0.0: continue
-					value-=target.distance_to(animals[other]["body"].position)
+				if runtime!=null:
+					var group := runtime.group_snapshot(str(name),animals)
+					var count := int(group["count"])
+					if count>1:
+						var center: Vector3=(group["center"]*float(count)-a["body"].position)/float(count-1)
+						value-=target.distance_to(center)*float(count-1)
+				else:
+					for other: Variant in animals:
+						if other==id or animals[other]["health"]<=0.0: continue
+						value-=target.distance_to(animals[other]["body"].position)
 			_:
 				value+=rng.randf()
 		if value>score: score=value; best=q
@@ -122,8 +130,15 @@ func decide(id: String,a: Dictionary,player_at: Vector3) -> void:
 	elif a["thirst"]>0.55: mode="water"
 	elif a["hunger"]>0.45: mode="food"
 	else:
-		for other: Variant in animals:
-			if other!=id and animals[other]["health"]>0.0 and body.position.distance_to(animals[other]["body"].position)>definition.herd_distance: mode="herd"
+		if runtime!=null:
+			var group := runtime.group_snapshot(str(name),animals)
+			var count := int(group["count"])
+			if count>1:
+				var center: Vector3=(group["center"]*float(count)-body.position)/float(count-1)
+				if body.position.distance_to(center)>definition.herd_distance: mode="herd"
+		else:
+			for other: Variant in animals:
+				if other!=id and animals[other]["health"]>0.0 and body.position.distance_to(animals[other]["body"].position)>definition.herd_distance: mode="herd"
 	if mode=="wander" and a["state"]=="idle" and a["time"]<2.5: return
 	if mode=="wander" and rng.randf()<0.3: change(a,"idle","idle"); a["time"]=0.0; return
 	a["target"]=choose_neighbor(id,a,mode,player_at)
@@ -131,11 +146,14 @@ func decide(id: String,a: Dictionary,player_at: Vector3) -> void:
 	else: change(a,mode,"trot" if mode=="herd" else "walk")
 
 func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {}) -> void:
+	var frame_dt := dt
 	for id: Variant in animals:
 		var a: Dictionary = animals[id]
 		var body: StaticBody3D = a["body"]
 		a["previous"]=body.position
 		if a["health"]<=0.0: continue
+		dt=runtime.motion_delta(str(id),frame_dt,float(a["threat_memory"])>0.0) if runtime!=null else frame_dt
+		if dt<=0.0: continue
 		a["time"]+=dt; a["decision"]+=dt
 		a["hunger"]=clampf(a["hunger"]+definition.hunger_rate*dt,0,1)
 		a["thirst"]=clampf(a["thirst"]+definition.thirst_rate*dt,0,1)
@@ -164,6 +182,7 @@ func tick(dt: float,player_at: Vector3,other_threats: Dictionary = {}) -> void:
 				var pos: Vector3=other_threats[key]
 				if body.position.distance_to(pos)<body.position.distance_to(nearest): nearest=pos
 			decide(id,a,nearest)
+			if runtime!=null: runtime.finish_decision()
 
 func render(dt: float,alpha: float,paused: bool) -> void:
 	if paused: return
@@ -182,6 +201,7 @@ func render(dt: float,alpha: float,paused: bool) -> void:
 			a["visual_done"]=true; continue
 		if pose_dt<=0.0: continue
 		visual.advance(pose,pose_dt,a["clip"],Callable(world,"surface_y_at"))
+		if runtime!=null: runtime.finish_pose()
 		# Rotate only the pick shape with the visual, not the actor/nav root.
 		var pick: CollisionShape3D = a["pick"]
 		pick.rotation.y=visual.heading

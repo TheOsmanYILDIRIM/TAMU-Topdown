@@ -100,6 +100,69 @@ func run() -> void:
 	print("MOB_LOD_METRICS ",JSON.stringify({"pose_counts":updates,"decision_counts":choices,"static_builds":lod.static_index_builds}))
 	for record: Dictionary in small.values(): record["body"].queue_free()
 	stone.queue_free(); w.queue_free()
+	# Priority with aging: a new combat request outranks equally due calm
+	# work, but repeated crowded scheduling still progresses all actors.
+	var priority := R.new(); var crowded: Dictionary={}
+	for i: int in range(12): crowded["calm%d"%i]=actor(Vector3(20,0,float(i)),Vector2i(20,i))
+	crowded["urgent"]=actor(Vector3(21,0,0),Vector2i(21,0)); crowded["urgent"]["state"]="defend"
+	priority.register_source(crowded,"herbivore","prey")
+	priority.begin_step(DT,Vector3.ZERO)
+	check(priority.granted.has("urgent"),"combat gets priority over equally due calm mobs")
+	priority.ai_usec=C.AI_BUDGET_USEC
+	check(priority.take_decision("urgent"),"urgent decision allowed despite soft time budget")
+	var skipped := false
+	for id: String in priority.granted.keys():
+		if not priority.take_decision(id): skipped=true
+	check(skipped,"optional work deferred when measured budget exhausted")
+	check(priority.due.size()==13 and priority.pose_due.size()==13 and priority.urgent_flags.size()==13,"packed scheduler columns match membership")
+	var old_due: float=priority.due[int(priority.slots["urgent"])]
+	crowded["calm0"]["body"].queue_free(); crowded.erase("calm0")
+	priority.begin_step(DT,Vector3.ZERO)
+	check(priority.due.size()==12 and is_equal_approx(priority.due[int(priority.slots["urgent"])],old_due),"packed compaction preserves surviving deadline")
+	for a: Dictionary in crowded.values(): a["body"].queue_free()
+	# Simulated load is deterministic; test adaptation without a wall-clock
+	# FPS assertion on shared CI hardware.
+	var adaptive := R.new()
+	for i: int in range(120): adaptive.begin_render(0.04,Vector3.ZERO)
+	check(adaptive.ai_quota==C.MIN_AI_QUOTA and adaptive.pose_quota==C.MIN_POSE_QUOTA,"sustained frame pressure reduces optional work")
+	for i: int in range(360): adaptive.begin_render(DT,Vector3.ZERO)
+	check(adaptive.ai_quota==C.DECISIONS_PER_TICK and adaptive.pose_quota==C.POSES_PER_FRAME,"recovered frame time restores quotas")
+	var coarse := R.new(); var herd: Dictionary={
+		"a":actor(Vector3(48,0,0),Vector2i(48,0)),
+		"b":actor(Vector3(50,0,0),Vector2i(50,0))}
+	var predators: Dictionary={}
+	coarse.register_source(herd,"herbivore","prey")
+	coarse.register_source(predators,"hunter","hunter")
+	var calls := 0; var seconds := 0.0
+	for i: int in range(120):
+		coarse.begin_step(DT,Vector3.ZERO)
+		# Consume the decision grant in this fixture to avoid artificial
+		# always-due wakeups; movement time remains independently tested.
+		for id: String in herd:
+			if coarse.take_decision(id): coarse.finish_decision()
+		var step := coarse.motion_delta("a",DT)
+		if step>0.0: calls+=1; seconds+=step
+	check(calls>=9 and calls<=12 and absf(seconds-2.0)<0.02,"calm far movement reduced to 5 Hz without losing elapsed time")
+	var summary := coarse.group_snapshot("herd",herd)
+	check(summary["center"]==Vector3(49,0,0) and summary["count"]==2,"shared herd aggregate")
+	predators["cat"]=actor(Vector3(49,0,0),Vector2i(49,0))
+	coarse.begin_step(DT,Vector3.ZERO)
+	check(coarse.motion_delta("a",DT)>0.0 and coarse.coarse_flags[int(coarse.slots["a"])]==0,"nearby hunter wakes distant prey")
+	predators["cat"]["body"].queue_free(); predators.clear()
+	coarse.begin_step(DT,Vector3.ZERO); coarse.signal_threat(Vector3(48,0,0),3.0)
+	check(coarse.motion_delta("a",DT)>0.0 and coarse.active_threat_ids.has("a"),"local event wakes prey immediately")
+	coarse.begin_step(DT,Vector3(48,0,0))
+	check(coarse.motion_delta("a",DT)>0.0 and coarse.coarse_flags[int(coarse.slots["a"])]==0,"player proximity wakes full simulation")
+	for a: Dictionary in herd.values(): a["body"].queue_free()
+	var view := R.new()
+	var camera := Camera3D.new(); root.add_child(camera); camera.position=Vector3(0,0,5); camera.far=50.0
+	camera.look_at(Vector3.ZERO)
+	var framed: Dictionary={"front":actor(Vector3.ZERO,Vector2i.ZERO),"back":actor(Vector3(0,0,15),Vector2i(0,15))}
+	view.register_source(framed,"herbivore","prey"); view.begin_step(DT,Vector3.ZERO)
+	view.begin_render(DT,Vector3.ZERO,camera)
+	check(view.drawn("front") and not view.drawn("back") and view.frustum_rejected==1,"real camera frustum rejects off-camera mob with conservative margin")
+	for a: Dictionary in framed.values(): a["body"].queue_free()
+	camera.queue_free()
 	# Integration: the main scene must have the same coordinator for all providers.
 	var game: Node3D=load("res://voxel3d/main.tscn").instantiate(); root.add_child(game)
 	game.set_process(false); game.set_physics_process(false)
