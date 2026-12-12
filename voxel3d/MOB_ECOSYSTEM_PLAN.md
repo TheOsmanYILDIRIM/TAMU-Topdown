@@ -136,6 +136,8 @@ Kabul: eski gameplay/save korunur; kayıt ve nüfus işlemleri merkezi; sabit t�
 
 **A3 ortak basamak adayının ikinci türü ve görsel teslim:** C05'in 480 pati vertex'inden tek seferde gerçek taban ölçüsü; ortak temas örnekleyicisinde türe göre stride; ön/arka yük ile gövde pitch, sınırlandırılmış analitik ek crouch, onaylı native kemik/skin. 30/60 Hz tanı ölçümü eklenir; 5 mm kalite kabulü henüz doğrulanmadı. Godot Compatibility renderer'da geyik ve avcının 20 cm çıkış/inişleri 600 kare, 30 FPS, 640x360 bağımsız rig sahnesi olarak video artifact üretilir. Bu oyun sahnesi/cihaz FPS kanıtı değil; canlı hareketi açmadan görsel onay için. Kabuk Sırtı vertex-baked ayağa özgü çözüm açık. CI henüz açık.
 
+**CI düzeltmesi:** `4d07f66` [48984869069](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48984869069) GDScript global `ease` isim çakışması nedeniyle import başarısız. Yardımcı fonksiyon `contact_ease` olarak değiştirildi; kalite kapıları aynen korundu. Yeniden CI doğrulaması gerekli.
+
 Kabul: mevcut animasyon ve düz zemin kalitesi gerilemez; geçersiz hücreye giriş olmaz; kullanıcı onaylı yeni arazi hareketi.
 
 ## 4. Doğal ekosistem ve yaşam döngüsü

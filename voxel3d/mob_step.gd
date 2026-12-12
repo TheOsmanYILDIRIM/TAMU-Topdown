@@ -5,7 +5,7 @@ const STRIDE := 0.20
 const SWING := 0.50
 const LIFT := 0.025
 
-static func ease(value: float) -> float:
+static func contact_ease(value: float) -> float:
 	var u := clampf(value,0.0,1.0)
 	return u*u*(3.0-2.0*u)
 
@@ -24,15 +24,15 @@ static func contact(progress: float,offset: Vector3,side: int,origin: Vector3,ba
 	var n := floorf(phase)
 	var u := phase-n
 	var start := (1.0-SWING)*0.5+(0.08 if side==1 else -0.08)
-	var f := ease((u-start)/SWING)
+	var f := contact_ease((u-start)/SWING)
 	var z := n*stride-stride*0.5
 	var a := origin+basis*Vector3(offset.x,0,z)
 	var b := a+basis*Vector3(0,0,stride)
 	var g := support(a,basis,half_width,half_length,floor_at)
 	var h := support(b,basis,half_width,half_length,floor_at)
-	var point := a.lerp(b,ease((f-0.25)/0.50))
+	var point := a.lerp(b,contact_ease((f-0.25)/0.50))
 	var top := maxf(g,h)+LIFT
-	if f<0.25: point.y=lerpf(g,top,ease(f/0.25))
-	elif f>0.75: point.y=lerpf(top,h,ease((f-0.75)/0.25))
+	if f<0.25: point.y=lerpf(g,top,contact_ease(f/0.25))
+	elif f>0.75: point.y=lerpf(top,h,contact_ease((f-0.75)/0.25))
 	else: point.y=top
 	return Vector4(point.x,point.y,point.z,lerpf(g,h,f))
