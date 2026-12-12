@@ -179,14 +179,14 @@ func run() -> void:
 	check(terrain_runtime.ledge_span(terrain,origin,east,"core:woodland_deer").is_empty() and not terrain_runtime.ledge_span_clear(terrain,span,"core:woodland_deer",""),"edited exit invalidates cached macro edge")
 	terrain.blocked.clear(); terrain.heights.clear(); terrain.nav_revision+=1
 	terrain.heights[east]=1; terrain.heights[Vector2i(2,0)]=2; terrain.heights[Vector2i(3,0)]=2
-	var adaptive := terrain_runtime.adaptive_span(terrain,origin,east,"core:woodland_deer")
-	check(not adaptive.is_empty() and adaptive.get("risers",PackedVector2Array()).size()==2,"two consecutive risers and flat landing accepted")
+	var stride_span := terrain_runtime.adaptive_span(terrain,origin,east,"core:woodland_deer")
+	check(not stride_span.is_empty() and stride_span.get("risers",PackedVector2Array()).size()==2,"two consecutive risers and flat landing accepted")
 	var query_count := terrain.travel_calls+terrain.flat_calls
 	var cached := terrain_runtime.adaptive_span(terrain,origin,east,"core:woodland_deer")
-	check(cached==adaptive and terrain.travel_calls+terrain.flat_calls==query_count,"cached corridor performs no geometry queries")
-	if not adaptive.is_empty():
+	check(cached==stride_span and terrain.travel_calls+terrain.flat_calls==query_count,"cached corridor performs no geometry queries")
+	if not stride_span.is_empty():
 		var gait := Step.AdaptiveGait.new()
-		check(gait.prepare(adaptive["origin"],adaptive["forward"],adaptive["base_height"],adaptive["risers"],C.DEER_RUN,0.5,0.45,true),"prepare bounded normal gait correction")
+		check(gait.prepare(stride_span["origin"],stride_span["forward"],stride_span["base_height"],stride_span["risers"],C.DEER_RUN,0.5,0.45,true),"prepare bounded normal gait correction")
 		var last := gait.height_at(-1.0)
 		var finite := true
 		for frame: int in range(360):
