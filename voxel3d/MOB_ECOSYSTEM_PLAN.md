@@ -189,6 +189,8 @@ Kabul: mevcut animasyon ve düz zemin kalitesi gerilemez; geçersiz hücreye gir
 
 **CI düzeltmesi:** `f3bb664` [48993510056](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48993510056) Godot import ve mob testleri ilerledi, smoke `central wake preserves identity and health` başarısız: eski life'sız kayıt explicit wake sırasında metadata kazanıyordu. Eski kayıt explicit wake'de aynen korunur; sonraki günlük kuyruğa katılır. Var olan life yalnız gün ilerlediyse değişir. Test kaldırılmadı. Yeni doğum ve yaş CI tekrar doğrulanacak.
 
+**A4 doğrulanan teslim:** `c3b5dd4` [48992654865](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48992654865) masaüstü ve Android tam başarılı. `f3b3fe4` [48993788368](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48993788368) gerçek mob_runtime testi 0 hata: doğum kapısı, gerçek geyik yavrusu, aynı gün ikinci doğum reddi, JSON gerçek save/load, yetişkin/yaşlı geçişi ve yara oranı, tek doğal ölüm ve leş. Ancak eski explicit wake smoke regresyonu başarısızdı; `2a3503c` [48993890388](https://github.com/TheOsmanYILDIRIM/TAMU-Topdown/actions/runs/48993890388) tüm gerçek Godot import/headless kapısı başarılı; eski kaydı wake'de değiştirmeme düzeltmesi doğrulandı. Bu son kodun tam Android workflow'u henüz doğrulanmadı. Geçici oyun günü tuning ve aynı mevcut modelle yaş sınıfı kullanımı bilinçli; yaşa özel görsel büyüme, etçil üreme, kaynak tüketimi/yenilenmesi, doğal dünyada çok düzenli av testleri, A4 uzun oyun zamanı nüfus ölçümü, fiziksel cihaz ve Beyin DirectSync açık. A4 bütünü tamamlanmış sayılmaz.
+
 Kabul: oyuncuya bağlı olmayan doğal yaşam; ölçülebilir düşük karar maliyeti; mevcut avlanma/leş kayıtlarında regresyon yok.
 
 ## 5. Bölgesel simülasyon
